@@ -27,11 +27,14 @@ public sealed class BackupWorkflowUiTests(SeekUiFixture fixture) : IDisposable
         {
             var data = await CreateSourceAsync();
             var source = Path.Combine(_directory, "source.img");
+            var safety = Substitute.For<IBackupDestinationSafety>();
+            safety.IsIndependentAsync(source, _directory, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
             using var vm = new SafeDestructiveTestViewModel(Substitute.For<INavigationService>(),
                 Substitute.For<ISelectedDiskService>(), Substitute.For<IDialogService>(),
                 Substitute.For<IDiskSanitizationService>(), null!, Substitute.For<ISmartaProvider>(), null!,
                 Substitute.For<IDiskCardRepository>(), Substitute.For<ICertificateGenerator>(), null!,
-                Substitute.For<IPowerManagementService>(), Substitute.For<IDiskTemperatureMonitor>())
+                Substitute.For<IPowerManagementService>(), Substitute.For<IDiskTemperatureMonitor>(),
+                backupDestinationSafety: safety)
             {
                 SelectedDrive = new CoreDriveInfo { Path = source, TotalSize = data.Length },
                 DiskPath = source, DiskTotalBytes = data.Length,
@@ -41,6 +44,7 @@ public sealed class BackupWorkflowUiTests(SeekUiFixture fixture) : IDisposable
             var method = typeof(SafeDestructiveTestViewModel).GetMethod("RunVhdxBackupPhaseAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
             await (Task)method.Invoke(vm, new object[] { CancellationToken.None })!;
 
+            await safety.Received(1).IsIndependentAsync(source, _directory, Arg.Any<CancellationToken>());
             Assert.True(vm.VhdxBackupVerified);
             AssertPayload(vm.VhdxBackupPath, data);
             var manifestPath = Directory.GetFiles(_directory, "backup_manifest.json", SearchOption.AllDirectories).Single();

@@ -60,6 +60,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private readonly IDialogService _dialogService;
    private readonly IDiskSanitizationService _sanitizationService;
    private readonly DestructiveTargetGuard? _targetGuard;
+   private readonly IBackupDestinationSafety _backupDestinationSafety;
    private DestructiveTargetIdentity? _confirmedTarget;
    private readonly SeekTestService _seekTestService;
    private readonly ISmartaProvider _smartaProvider;
@@ -316,13 +317,15 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
        TestCompletionNotificationService notificationService,
        IPowerManagementService powerManagementService,
        IDiskTemperatureMonitor temperatureMonitor,
-       DestructiveTargetGuard? targetGuard = null)
+       DestructiveTargetGuard? targetGuard = null,
+       IBackupDestinationSafety? backupDestinationSafety = null)
    {
       _navigationService = navigationService;
       _selectedDiskService = selectedDiskService;
       _dialogService = dialogService;
       _sanitizationService = sanitizationService;
       _targetGuard = targetGuard;
+      _backupDestinationSafety = backupDestinationSafety ?? new BackupDestinationSafety();
       _seekTestService = seekTestService;
       _smartaProvider = smartaProvider;
       _smartCheckService = smartCheckService;
@@ -837,24 +840,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
          throw new IOException("Backup destination is no longer mounted or accessible.");
 
-      bool independent;
-      if (OperatingSystem.IsWindows())
-      {
-         independent = WindowsBackupVolumeSafety.IsIndependentVolume(
-             DiskPath, WindowsBackupVolumeSafety.GetDiskNumbers(root));
-      }
-      else if (OperatingSystem.IsLinux())
-      {
-         var topology = await ExecuteCommandAsync("lsblk",
-             "--json --paths --output NAME,KNAME,PATH,TYPE,FSTYPE,RO,MOUNTPOINTS,MAJ:MIN");
-         independent = !string.IsNullOrEmpty(topology) &&
-             LinuxBackupTargetDiscovery.GetMountPoints(topology, DiskPath)
-                 .Contains(root, StringComparer.Ordinal);
-      }
-      else
-      {
-         independent = false;
-      }
+      bool independent = await _backupDestinationSafety.IsIndependentAsync(DiskPath, root, ct);
 
       ct.ThrowIfCancellationRequested();
       if (!independent)
