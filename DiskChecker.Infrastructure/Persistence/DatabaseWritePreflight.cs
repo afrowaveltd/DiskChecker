@@ -48,7 +48,8 @@ public static class DatabaseWritePreflight
             // volume, even when the configured database lives elsewhere.
             // Check BOTH locations. This is a safety guard, not a reason to
             // redirect SQLite TEMP to an unverified (possibly tested) disk.
-            var tempRoot = Path.GetPathRoot(Path.GetFullPath(Path.GetTempPath()));
+            var tempDirectory = Path.GetFullPath(Path.GetTempPath());
+            var tempRoot = OperatingSystem.IsWindows() ? Path.GetPathRoot(tempDirectory) : tempDirectory;
             if (!string.IsNullOrWhiteSpace(tempRoot))
             {
                 var tempVolume = new DriveInfo(tempRoot);
@@ -66,7 +67,7 @@ public static class DatabaseWritePreflight
                 !source.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
             {
                 var dbPath = Path.GetFullPath(source);
-                var root = Path.GetPathRoot(dbPath);
+                var root = OperatingSystem.IsWindows() ? Path.GetPathRoot(dbPath) : Path.GetDirectoryName(dbPath);
                 if (!string.IsNullOrWhiteSpace(root))
                 {
                     var volume = new DriveInfo(root);

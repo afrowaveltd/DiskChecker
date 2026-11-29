@@ -160,6 +160,30 @@ public class DiskTelemetryArchiveTests
         Assert.Equal(10, buffer.Samples[^1].ProgressPercent);
     }
     [Fact]
+    public void TruncatedPendingBlockIsRetainedInsteadOfPublished()
+    {
+        var id = Guid.NewGuid();
+        string pending;
+        using (var archive = new DiskTelemetryArchive())
+        {
+            pending = archive.PendingFilePath;
+            archive.Append(new SpeedSample { Phase = "Write", ProgressPercent = 10 });
+        }
+        try
+        {
+            using (var file = new FileStream(pending, FileMode.Open, FileAccess.Write))
+                file.SetLength(file.Length - 1);
+            Assert.False(DiskTelemetryArchive.TryRecoverPending(pending, id));
+            Assert.True(File.Exists(pending));
+            Assert.False(DiskTelemetryArchive.Exists(id));
+        }
+        finally
+        {
+            if (File.Exists(pending)) File.Delete(pending);
+        }
+    }
+
+    [Fact]
     public void ClosedPendingArchiveCanBeReattachedToExactSessionOnly()
     {
         var sessionId = Guid.NewGuid();

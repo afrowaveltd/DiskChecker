@@ -94,7 +94,10 @@ public sealed class DiskTelemetryArchive : IDisposable
                 }
             }
 
-            var root = Path.GetPathRoot(Path.GetFullPath(directory));
+            // On Unix DriveInfo queries the filesystem of the supplied path.
+            // Using "/" here would inspect the wrong volume for /home or /mnt.
+            var fullDirectory = Path.GetFullPath(directory);
+            var root = OperatingSystem.IsWindows() ? Path.GetPathRoot(fullDirectory) : fullDirectory;
             if (!string.IsNullOrWhiteSpace(root))
             {
                 var volume = new DriveInfo(root);
@@ -170,6 +173,24 @@ public sealed class DiskTelemetryArchive : IDisposable
                reader.ReadInt32() != BlockCapacity ||
                reader.ReadInt32() != RecordBytes)
                 return false;
+
+            // A valid header alone does not prove an interrupted write left
+            // a structurally complete archive. Retain damaged pending files.
+            while (stream.Position < stream.Length)
+            {
+                if (stream.Length - stream.Position < BlockHeaderBytes ||
+                    reader.ReadInt32() != BlockMagic)
+                    return false;
+                byte phase = reader.ReadByte();
+                int count = reader.ReadInt32();
+                double min = reader.ReadDouble();
+                double max = reader.ReadDouble();
+                if (phase is not (1 or 2) || count < 1 || count > BlockCapacity ||
+                    !double.IsFinite(min) || !double.IsFinite(max) || min > max ||
+                    stream.Length - stream.Position < count * RecordBytes)
+                    return false;
+                stream.Seek(count * RecordBytes, SeekOrigin.Current);
+            }
         }
         File.Move(full, target, overwrite: false);
         return File.Exists(target);
