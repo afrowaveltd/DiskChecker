@@ -911,8 +911,10 @@ public class DiskCardTestService
             await _dbContext.SaveChangesAsync(cancellationToken);
          }
       }
-      catch(Exception ex) when (ex is not OperationCanceledException)
+      catch(Exception ex)
       {
+         // Cancellation of an optional chart after COMMIT does not undo
+         // the authoritative session. Return its persisted identity.
          if(_logger != null)
             LogChartSaveFailed(_logger, session.Id, ex);
          // The test record is durable, and the chart can be regenerated.

@@ -10,6 +10,57 @@ namespace DiskChecker.Tests;
 public class DiskTelemetryArchiveTests
 {
     [Fact]
+    public void FailedFinalFlushClosesStreamAndCannotPublishOrRepeatBlock()
+    {
+        var stream = new FailingFlushStream();
+        var pending = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dat");
+        var id = Guid.NewGuid();
+        using var archive = new DiskTelemetryArchive((pending, stream));
+        archive.Append(new SpeedSample { Phase = "Write", ProgressPercent = 1 });
+        stream.Fail = true;
+        Assert.Throws<IOException>(() => archive.Dispose());
+        Assert.True(stream.Closed);
+        var attempts = stream.FlushAttempts;
+        archive.Dispose();
+        Assert.Equal(attempts, stream.FlushAttempts);
+        Assert.Throws<IOException>(() => archive.Complete(id));
+        Assert.False(DiskTelemetryArchive.Exists(id));
+    }
+
+    [Fact]
+    public void FailedAppendCannotBeRetriedDuringDisposal()
+    {
+        var stream = new FailingFlushStream();
+        using var archive = new DiskTelemetryArchive(("unused", stream));
+        stream.Fail = true;
+        for (int i = 0; i < 19; i++)
+            archive.Append(new SpeedSample { Phase = "Write", ProgressPercent = i });
+        Assert.Throws<IOException>(() => archive.Append(new SpeedSample { Phase = "Write", ProgressPercent = 19 }));
+        Assert.Throws<IOException>(() => archive.Append(new SpeedSample { Phase = "Read" }));
+        // BinaryWriter disposal may flush once more, but no block is re-emitted.
+        Assert.Throws<IOException>(() => archive.Dispose());
+        Assert.True(stream.Closed);
+    }
+
+    private sealed class FailingFlushStream : MemoryStream
+    {
+        public bool Fail { get; set; }
+        public bool Closed { get; private set; }
+        public int FlushAttempts { get; private set; }
+        public override void Flush()
+        {
+            FlushAttempts++;
+            if (Fail) throw new IOException("Injected storage failure.");
+            base.Flush();
+        }
+        protected override void Dispose(bool disposing)
+        {
+            Closed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
     public void FiftyThousandSamples_UseSmallFileAndSupportPreciseZoom()
     {
         var sessionId = Guid.NewGuid();

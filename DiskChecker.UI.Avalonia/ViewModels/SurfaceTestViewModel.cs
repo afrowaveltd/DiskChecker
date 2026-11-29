@@ -1072,8 +1072,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
 
    private void ResetTestState()
    {
-      _telemetryArchive?.Dispose();
-      _telemetryArchive = null;
+      CloseTelemetryArchive(discardReference: true);
       // Never delete an unconfirmed recovery snapshot. A new physical
       // attempt always receives a fresh RunId and separate journal file.
       _recoveryJournal = null;
@@ -1356,6 +1355,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       }
       finally
       {
+         CloseTelemetryArchive(discardReference: true);
          IsTesting = false;
          CurrentSpeed = 0;
          IsWriteSamplePulseVisible = false;
@@ -1383,8 +1383,11 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
          _telemetryArchive = new DiskTelemetryArchive();
          _recoveryJournal.AttachTelemetryPath(_telemetryArchive.PendingFilePath);
       }
-      catch(IOException ex) { _telemetryArchiveWarning = ex.Message; }
-      catch(UnauthorizedAccessException ex) { _telemetryArchiveWarning = ex.Message; }
+      catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+      {
+         _telemetryArchiveWarning = ex.Message;
+         CloseTelemetryArchive(discardReference: true);
+      }
 
       var progress = new CallbackProgress<SanitizationProgress>(p =>
       {
@@ -1427,8 +1430,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
             {
                _telemetryArchiveWarning = ex.Message;
-               _telemetryArchive.Dispose();
-               _telemetryArchive = null;
+               CloseTelemetryArchive(discardReference: true);
             }
          }
 
@@ -1520,7 +1522,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
          }
          throw;
       }
-      _telemetryArchive?.Dispose(); // Flush the last partial block.
+      CloseTelemetryArchive(discardReference: false); // Flush the last partial block, without losing the physical result.
 
       SmartaData? smartAfterSnapshot = null;
       if(result.Success)
@@ -1757,9 +1759,26 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
          _telemetryArchive.Complete(sessionGuid);
          _telemetryArchive = null;
       }
-      catch (IOException ex)
+      catch (Exception ex) when(ex is IOException or UnauthorizedAccessException)
       {
          _telemetryArchiveWarning = ex.Message;
+      }
+   }
+
+   private void CloseTelemetryArchive(bool discardReference)
+   {
+      var archive = _telemetryArchive;
+      if (archive == null) return;
+      try { archive.Dispose(); }
+      catch (Exception ex) when(ex is IOException or UnauthorizedAccessException)
+      {
+         _telemetryArchiveWarning = ex.Message;
+         discardReference = true;
+      }
+      finally
+      {
+         if (discardReference)
+            _telemetryArchive = null;
       }
    }
 
