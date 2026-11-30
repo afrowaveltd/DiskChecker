@@ -1,5 +1,15 @@
 # Active handoff — 2026-11-30 (before PR #44 merge)
 
+### New release blocker — absolute destructive result saving
+
+Maintainer reported that a completed absolute destructive test failed to save to the database. Exact exception and affected database schema are not available; root cause on that machine is unconfirmed. Source audit found path-only card resolution, premature DB operations while building the certificate, repository regeneration of session GUID/start time (incompatible with recovery), and loss of detailed error status. PR #44 branch now contains shared DiskCardTestService persistence, pre/post DB preflight, telemetry storage preflight, pinned original disk identity, full terminal session checkpoint before DB writes, stable GUID/start time, idempotent retry, exact session/certificate/PDF verification and distinct localized errors. The existing Show Certificate command retries frozen data without raw I/O after a failed save. No schema migration, no physical operations, no automatic absolute restart recovery; older journals are metadata-only. The failure-injection regression uses only isolated in-memory SQLite. Do not equate older CI success with current head.
+
+- Latest code head at handoff: `1e6a90a188c70ac67fbaf74eb59441a8d1086dd4` (PR #44, open).
+- Test-first commit `58b921e` demonstrated RED at compilation (missing APIs; test fixture also had ambiguous enum, subsequently corrected). Intermediate implementation `6efd081` passed surface/SMART workflow [46441005935](https://github.com/afrowaveltd/DiskChecker/actions/runs/46441005935); additional failure/identity regression tests and localized diagnostics were added afterwards. Final-head CI pending at this observation.
+- Next: verify current head all workflows and review, reproduce exact failure against old DB if possible without modifying production data, verify real UI retry/ PDF and physical acceptance. No merge or release performed. See A0a in plan.
+
+The earlier evidence below is for the preceding code baseline, not the current PR head.
+
 ## Verified repository state
 - Source: `afrowaveltd/DiskChecker`, default branch `master`. Code baseline at inspection: `94d69193723ad9f2b8e1d009aa7415ec588b8af8` (PRs #41–43 merged).
 - PR #44 is OPEN, mergeable at inspection, branch `fix/absolute-destructive-three-page-certificate`, head `5d1268c83e815ae0d36ddd458dbcaa9ebfa09022`. Do not assume it is merged or that future heads have the same results.
