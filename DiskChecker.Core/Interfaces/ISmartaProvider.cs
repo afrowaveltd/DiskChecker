@@ -5,6 +5,10 @@ namespace DiskChecker.Core.Interfaces
     public interface ISmartaProvider
     {
         Task<SmartaData?> GetSmartaDataAsync(string devicePath, CancellationToken cancellationToken = default);
+
+        /// <summary>Reads the current device directly, never returning a cached result. Unsupported providers fail closed.</summary>
+        Task<SmartaData?> GetFreshSmartaDataAsync(string devicePath, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SmartaData?>(null);
         Task<bool> IsDriveValidAsync(string devicePath, CancellationToken cancellationToken = default);
         Task<List<string>> ListDrivesAsync(CancellationToken cancellationToken = default);
         Task<string> GetDependencyInstructionsAsync(CancellationToken cancellationToken = default);

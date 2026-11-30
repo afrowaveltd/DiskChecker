@@ -1949,9 +1949,10 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             return null;
          }
 
-         if(!string.IsNullOrWhiteSpace(snapshot.SerialNumber))
+         if(DriveIdentityResolver.IsReliableSerialNumber(snapshot.SerialNumber))
          {
             SelectedDrive.SerialNumber = snapshot.SerialNumber;
+            SelectedDrive.SerialNumberFromSmart = true;
          }
 
          if(!string.IsNullOrWhiteSpace(snapshot.FirmwareVersion))

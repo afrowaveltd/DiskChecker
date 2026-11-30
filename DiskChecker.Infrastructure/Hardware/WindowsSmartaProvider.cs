@@ -116,6 +116,20 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
         return result;
     }
 
+    public async Task<SmartaData?> GetFreshSmartaDataAsync(string devicePath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await ExecuteSmartctlForSmartDataAsync(devicePath, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (result != null)
+        {
+            result.IsFromCache = false;
+            result.RetrievedAtUtc = DateTime.UtcNow;
+        }
+        // Do not read or populate the shared path-based cache.
+        return result;
+    }
+
     public async Task<SmartaData?> GetAdvancedSmartaDataAsync(string devicePath, CancellationToken cancellationToken = default)
     {
         return await GetSmartaDataAsync(devicePath, cancellationToken);

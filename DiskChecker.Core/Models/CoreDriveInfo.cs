@@ -51,6 +51,9 @@ public class CoreDriveInfo
     /// </summary>
     [MaxLength(100)]
     public string? SerialNumber { get; set; }
+
+    /// <summary>True when the selected serial was supplied by SMART rather than OS enumeration.</summary>
+    public bool SerialNumberFromSmart { get; set; }
     
     /// <summary>
     /// Manufacturer model name.
