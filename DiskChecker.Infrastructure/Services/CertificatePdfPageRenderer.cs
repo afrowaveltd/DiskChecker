@@ -150,6 +150,10 @@ internal sealed class CertificatePdfPageRenderer
             Text(canvas, F(report, "CertificateReport.Starts", observed ? NullableNumber(cert.PowerCycles, report) : "N/A"), 330, y + 247, small, Ink);
             var uncorrectable = cert.TestSession?.SmartAfter?.UncorrectableErrorCount ?? cert.TestSession?.SmartBefore?.UncorrectableErrorCount;
             Text(canvas, F(report, "CertificateReport.Uncorrectable", uncorrectable?.ToString() ?? "N/A"), 617, y + 247, small, Ink);
+            // ATA attribute 4 is spindle start/stop, distinct from power cycles (12).
+            var startStops = cert.TestSession?.SmartAfter?.Attributes.FirstOrDefault(a => a.Id == 4)?.RawValue
+                ?? cert.TestSession?.SmartBefore?.Attributes.FirstOrDefault(a => a.Id == 4)?.RawValue;
+            Text(canvas, F(report, "CertificateReport.StartStops", startStops?.ToString() ?? "N/A"), 910, y + 247, small, Ink);
             Wrapped(canvas, report.TranslateKnownRecommendation(cert.RecommendationNotes), 68, y + 278, 1090, tiny, Ink, 2);
         }
 
