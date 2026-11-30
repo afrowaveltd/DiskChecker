@@ -99,6 +99,13 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private DateTime _lastUiUpdate = DateTime.MinValue;
     private SanitizationPassCounters? _sanitizeCounters;
     private readonly ISettingsService? _appearanceSettings;
+    private readonly DiskCardTestService? _cardTestService;
+    private CoreDriveInfo? _resultDrive;
+    private string? _pendingSessionJson;
+    private bool _sessionPersisted;
+    private bool _certificatePersisted;
+    private string? _saveFailure;
+    private string? _recoveryWarning;
     private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
     private int _activeSanitizePass;
     private bool _activeSanitizeWrite;
@@ -289,7 +296,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         IPowerManagementService powerManagementService,
         IDiskTemperatureMonitor temperatureMonitor,
         DestructiveTargetGuard? targetGuard = null,
-        ISettingsService? appearanceSettings = null)
+        ISettingsService? appearanceSettings = null,
+        DiskCardTestService? cardTestService = null)
     {
         _navigationService = navigationService;
         _selectedDiskService = selectedDiskService;
@@ -297,6 +305,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         _sanitizationService = sanitizationService;
         _targetGuard = targetGuard;
         _appearanceSettings = appearanceSettings;
+        _cardTestService = cardTestService;
         _seekTestService = seekTestService;
         _smartaProvider = smartaProvider;
         _smartCheckService = smartCheckService;
@@ -527,6 +536,32 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             return;
         }
 
+        // Same persistence readiness checks as ordinary sanitization.
+        if (_cardTestService == null)
+        {
+            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), "Disk result persistence service is unavailable.");
+            return;
+        }
+        var databaseReady = await _cardTestService.CheckDatabaseWriteReadyAsync();
+        if (!databaseReady.IsReady)
+        {
+            StatusMessage = L.Get("SurfaceTest.Preflight.DatabaseFailed", databaseReady.Detail);
+            await _dialogService.ShowErrorAsync(L.Get("SurfaceTest.Preflight.Title"), StatusMessage);
+            return;
+        }
+        var telemetryReady = DiskTelemetryArchive.InspectStorage();
+        if (!telemetryReady.IsWritable)
+        {
+            StatusMessage = L.Get("SurfaceTest.Preflight.TelemetryFailed",
+                telemetryReady.DirectoryPath, telemetryReady.Failure ?? "unknown error");
+            await _dialogService.ShowErrorAsync(L.Get("SurfaceTest.Preflight.Title"), StatusMessage);
+            return;
+        }
+        if (telemetryReady.PendingCount > 0)
+            await _dialogService.ShowWarningAsync(L.Get("SurfaceTest.Preflight.Title"),
+                L.Get("SurfaceTest.Preflight.Pending", telemetryReady.PendingCount,
+                    telemetryReady.OlderThanOneDayCount, telemetryReady.DirectoryPath));
+
         // The checkpoint header must exist before any physical destructive I/O.
         try
         {
@@ -548,6 +583,12 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         HasResults = false;
         IsCertificateReady = false;
         Certificate = null;
+        _pendingSessionJson = null;
+        _sessionPersisted = false;
+        _certificatePersisted = false;
+        _saveFailure = null;
+        _recoveryWarning = null;
+        _resultDrive = SelectedDrive;
         OverallProgress = 0;
         ResetSanitizationCounters(_confirmedTarget!.Capacity);
 
@@ -635,14 +676,11 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         try
         {
             StatusMessage = L.Get("DestructiveTest.Status.GeneratingCert");
-            var card = await _diskCardRepository.GetByDevicePathAsync(SelectedDrive!.Path);
-            if (card == null)
+            if (!_certificatePersisted && !await SaveTestSessionAsync())
             {
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Common.CardNotFound"));
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), _saveFailure ?? L.Get("Notification.CertificateNotSaved"));
                 return;
             }
-
-            await _diskCardRepository.CreateCertificateAsync(Certificate);
             StatusMessage = L.Get("DestructiveTest.Status.CertSaved", Certificate.CertificateNumber);
 
             _selectedDiskService.SelectedCertificateId = Certificate.Id;
@@ -1101,30 +1139,34 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             // Generate certificate
             await BuildCertificateAsync();
 
-            // The two real physical sanitization passes and all seek phases
-            // returned. This is more authoritative than 100% on a progress bar.
-            TryRecoveryUpdate(j => j.SetPhaseMetadata("SanitizePass1Verified",
-                (_sanitize1Result?.Success == true).ToString()));
-            TryRecoveryUpdate(j => j.SetPhaseMetadata("SanitizePass2Verified",
-                (_sanitize2Result?.Success == true).ToString()));
-            if (_sanitize1Result?.Success == true && _sanitize2Result?.Success == true)
-                TryRecoveryUpdate(j => j.FinishWorkflow(
-                    "Both destructive write/read-verification passes and seek phases completed; database commit pending."));
-            else
-                TryRecoveryUpdate(j => j.RecordFailure(
-                    "At least one destructive verification pass did not report Success; preserve actual test outcome."));
+            // Freeze actual result data before any database operation.
+            var session = BuildTestSession();
+            _pendingSessionJson = JsonSerializer.Serialize(session);
+            try
+            {
+                _recoveryJournal?.FinishAbsoluteDestructive(session);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or JsonException)
+            {
+                _recoveryWarning = "Recovery checkpoint: " + ex.Message;
+            }
 
-            // Persist before any notification.
+            // Persist the authoritative measurement before optional artifacts.
             certificatePersisted = await SaveTestSessionAsync();
 
-            SetPhase(6, TestPhaseStatus.Completed,
-                certificatePersisted ? "Hotovo — certifikát uložen" : "Test hotov, certifikát se nepodařilo uložit");
+            SetPhase(6, TestPhaseStatus.Completed, certificatePersisted
+                ? "Hotovo — certifikát uložen"
+                : _saveFailure ?? L.Get("Notification.CertificateNotSaved"));
             IsCompleted = true;
             HasResults = true;
             IsCertificateReady = Certificate != null;
             StatusMessage = certificatePersisted
                 ? L.Get("DestructiveTest.Completed")
-                : L.Get("Notification.CertificateNotSaved");
+                : _saveFailure ?? L.Get("Notification.CertificateNotSaved");
+            if (_recoveryWarning != null)
+                StatusMessage += Environment.NewLine + _recoveryWarning;
+            if (!certificatePersisted)
+                await _dialogService.ShowWarningAsync(L.Get("Common.Error"), StatusMessage);
         }, ct);
 
         // Phase 7: optional preparation, ONLY after test results and certificate
@@ -1683,24 +1725,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         IsGeneratingCertificate = true;
         CertificateProgressText = "Připravuji data certifikátu...";
 
-        var card = await _diskCardRepository.GetByDevicePathAsync(SelectedDrive!.Path);
-        if (card == null)
-        {
-            card = new DiskCard
-            {
-                DevicePath = SelectedDrive!.Path,
-                ModelName = SelectedDrive.Name,
-                SerialNumber = SelectedDrive.SerialNumber ?? "",
-                Capacity = SelectedDrive.TotalSize,
-                DiskType = _smartBaseline?.DeviceType ?? "Unknown",
-                CreatedAt = DateTime.UtcNow,
-                LastTestedAt = DateTime.UtcNow
-            };
-            card = await _diskCardRepository.CreateAsync(card);
-        }
-
-        // Capture all data needed for background computation (avoid cross-thread access)
-        var capturedCardId = card.Id;
+        // No database access until the terminal measurement is frozen.
+        // Foreign keys are assigned only after the actual session commit.
         var capturedDriveName = SelectedDrive.Name;
         var capturedInterface = SelectedDrive.Interface;
         var capturedSerial = SelectedDrive.SerialNumber ?? "-";
@@ -1732,7 +1758,6 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             var c = new DiskCertificate
             {
                 CertificateNumber = $"DEST-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid():N}"[..24],
-                DiskCardId = capturedCardId,
                 GeneratedAt = DateTime.UtcNow,
                 GeneratedBy = Environment.UserName,
                 DiskModel = capturedDriveName,
@@ -1891,107 +1916,97 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         }
     }
 
+    private TestSession BuildTestSession()
+    {
+        var complete = _sanitize1Result?.Success == true && _sanitize2Result?.Success == true &&
+            _seekFullStrokeResult != null && _seekRandomResult != null && _seekSkipResult != null;
+        var ended = DateTime.UtcNow;
+        var finalPass = _sanitize2Result ?? _sanitize1Result;
+        var session = new TestSession
+        {
+            SessionId = _recoveryJournal?.RunId ?? throw new InvalidOperationException("Missing recovery run identity."),
+            TestType = TestType.AbsoluteDestructive,
+            StartedAt = _testStartTime,
+            CompletedAt = ended,
+            Duration = ended - _testStartTime,
+            Status = complete ? TestStatus.Completed : TestStatus.Failed,
+            IsDestructive = true,
+            WasLocked = true,
+            SmartBefore = _smartBaseline,
+            SmartAfter = _smartFinal,
+            StartTemperature = _smartBaseline?.Temperature,
+            MaxTemperature = MaxTemperature,
+            AverageTemperature = (MinTemperature + MaxTemperature) / 2.0,
+            TemperatureSamples = _temperatureMonitor.GetSamples().ToList(),
+            BytesWritten = (_sanitize1Result?.BytesWritten ?? 0) + (_sanitize2Result?.BytesWritten ?? 0),
+            BytesRead = (_sanitize1Result?.BytesRead ?? 0) + (_sanitize2Result?.BytesRead ?? 0),
+            WriteDuration = (_sanitize1Result?.WriteDuration ?? TimeSpan.Zero) + (_sanitize2Result?.WriteDuration ?? TimeSpan.Zero),
+            ReadDuration = (_sanitize1Result?.ReadDuration ?? TimeSpan.Zero) + (_sanitize2Result?.ReadDuration ?? TimeSpan.Zero),
+            AverageWriteSpeedMBps = finalPass?.WriteSpeedMBps ?? 0,
+            AverageReadSpeedMBps = finalPass?.ReadSpeedMBps ?? 0,
+            Result = complete && Certificate?.ErrorCount == 0 ? TestResult.Pass : TestResult.Fail,
+            Grade = Certificate?.Grade ?? "?",
+            Score = Certificate?.Score ?? 0,
+            HealthAssessment = MapHealthAssessment(Certificate?.HealthStatus),
+            Notes = Certificate?.Notes,
+            SeekResultsJson = JsonSerializer.Serialize(new
+            {
+                FullStroke = _seekFullStrokeResult,
+                Random = _seekRandomResult,
+                Skip = _seekSkipResult
+            }),
+            Sanitize1ResultJson = JsonSerializer.Serialize(_sanitize1Result),
+            Sanitize2ResultJson = JsonSerializer.Serialize(_sanitize2Result),
+            AnomaliesJson = JsonSerializer.Serialize(
+                (_samplerPass1?.GetAnomalies() ?? new List<SpeedAnomaly>())
+                .Concat(_samplerPass2?.GetAnomalies() ?? new List<SpeedAnomaly>()).ToList())
+        };
+        if (_smartBaseline != null && _smartFinal != null)
+            session.SmartChanges = BuildSmartChanges(_smartBaseline, _smartFinal);
+        return session;
+    }
+
     private async Task<bool> SaveTestSessionAsync()
     {
         try
         {
-            var card = await _diskCardRepository.GetByDevicePathAsync(SelectedDrive!.Path);
-            if (card == null)
-            {
-                // Card must exist before we can attach a test session to it.
-                // Create it now so the foreign key is valid.
-                card = new DiskCard
-                {
-                    DevicePath = SelectedDrive!.Path,
-                    ModelName = SelectedDrive.Name ?? "Unknown",
-                    SerialNumber = SelectedDrive.SerialNumber ?? "",
-                    Capacity = SelectedDrive.TotalSize,
-                    DiskType = _smartBaseline?.DeviceType ?? "Unknown",
-                    CreatedAt = DateTime.UtcNow,
-                    LastTestedAt = DateTime.UtcNow
-                };
-                card = await _diskCardRepository.CreateAsync(card);
-            }
+            if (_cardTestService == null || _resultDrive == null || _pendingSessionJson == null || Certificate == null)
+                throw new InvalidOperationException("No terminal absolute result is available for saving.");
 
-            var session = new TestSession
-            {
-                DiskCardId = card.Id,
-                SessionId = _recoveryJournal?.RunId ?? Guid.NewGuid(),
-                TestType = TestType.AbsoluteDestructive,
-                StartedAt = _testStartTime,
-                CompletedAt = DateTime.UtcNow,
-                Duration = DateTime.UtcNow - _testStartTime,
-                Status = TestStatus.Completed,
-                IsDestructive = true,
-                WasLocked = true,
-                SmartBefore = _smartBaseline,
-                SmartAfter = _smartFinal,
-                StartTemperature = _smartBaseline?.Temperature,
-                MaxTemperature = MaxTemperature,
-                AverageTemperature = (MinTemperature + MaxTemperature) / 2.0,
-                TemperatureSamples = _temperatureMonitor.GetSamples().ToList(),
-                Result = Certificate?.ErrorCount > 0 ? TestResult.Fail : TestResult.Pass,
-                Grade = Certificate?.Grade ?? "?",
-                Score = Certificate?.Score ?? 0,
-                HealthAssessment = MapHealthAssessment(Certificate?.HealthStatus),
-                Notes = Certificate?.Notes,
-                SeekResultsJson = JsonSerializer.Serialize(new
-                {
-                    FullStroke = _seekFullStrokeResult,
-                    Random = _seekRandomResult,
-                    Skip = _seekSkipResult
-                }),
-                Sanitize1ResultJson = JsonSerializer.Serialize(_sanitize1Result),
-                Sanitize2ResultJson = JsonSerializer.Serialize(_sanitize2Result),
-                AnomaliesJson = JsonSerializer.Serialize(
-                    (_samplerPass1?.GetAnomalies() ?? new List<SpeedAnomaly>())
-                    .Concat(_samplerPass2?.GetAnomalies() ?? new List<SpeedAnomaly>())
-                    .ToList())
-            };
-
-            // Build SMART changes
-            if (_smartBaseline != null && _smartFinal != null)
-            {
-                session.SmartChanges = BuildSmartChanges(_smartBaseline, _smartFinal);
-            }
-
-            await _diskCardRepository.CreateTestSessionAsync(session);
+            // Retry only the frozen result, never any physical disk operation.
+            var session = JsonSerializer.Deserialize<TestSession>(_pendingSessionJson)
+                ?? throw new InvalidDataException("Unable to read the terminal absolute result.");
+            session = await _cardTestService.SaveAbsoluteDestructiveAsync(_resultDrive, session, CancellationToken.None);
+            _sessionPersisted = true;
             TryRecoveryUpdate(j => j.MarkDatabaseSaved(session.SessionId));
 
-            if (Certificate != null)
+            Certificate.TestSessionId = session.Id;
+            Certificate.DiskCardId = session.DiskCardId;
+            Certificate = await _diskCardRepository.CreateCertificateAsync(Certificate);
+            var pdfPath = await _certificateGenerator.GeneratePdfAsync(Certificate);
+            if (string.IsNullOrWhiteSpace(pdfPath) || !File.Exists(pdfPath) ||
+                !await _cardTestService.IsRecoveryRunDurableAsync(session.SessionId, Certificate.Id,
+                    CancellationToken.None, TestType.AbsoluteDestructive))
+                throw new IOException("The certificate and its PDF could not be independently verified.");
+
+            var recoveryDeleted = false;
+            TryRecoveryUpdate(j =>
             {
-                Certificate.TestSessionId = session.Id;
-                Certificate.DiskCardId = card.Id;
-                await _diskCardRepository.CreateCertificateAsync(Certificate);
-                // Export the same A4 PDF as the other test types before
-                // offering a separate destructive partition-preparation step.
-                var pdfPath = await _certificateGenerator.GeneratePdfAsync(Certificate);
-                if (!string.IsNullOrWhiteSpace(pdfPath) && File.Exists(pdfPath))
-                {
-                    // Independent DB retrieval, not merely trusting SaveAsync's return.
-                    var dbSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(session.Id);
-                    var dbCertificate = await _diskCardRepository.GetCertificateAsync(Certificate.Id);
-                    if (dbSession?.SessionId == session.SessionId &&
-                        dbCertificate?.TestSessionId == session.Id)
-                    {
-                        var recoveryDeleted = false;
-                        TryRecoveryUpdate(j =>
-                        {
-                            j.MarkArtifactsSaved(Certificate.Id, pdfPath);
-                            recoveryDeleted = j.DeleteAfterVerification(id => id == dbSession.SessionId);
-                        });
-                        if (recoveryDeleted)
-                            _recoveryJournal = null;
-                    }
-                }
-                StatusMessage = L.Get("DestructiveTest.Status.TestDoneCertSaved", Certificate.CertificateNumber);
-                return true;
-            }
-            return false;
+                j.MarkArtifactsSaved(Certificate.Id, pdfPath);
+                recoveryDeleted = j.DeleteAfterVerification(id => id == session.SessionId);
+            });
+            if (recoveryDeleted) _recoveryJournal = null;
+            _certificatePersisted = true;
+            _saveFailure = null;
+            StatusMessage = L.Get("DestructiveTest.Status.TestDoneCertSaved", Certificate.CertificateNumber);
+            return true;
         }
         catch (Exception ex)
         {
-            StatusMessage = L.Get("DestructiveTest.Status.SessionSaveFailed", ex.Message);
+            var storage = (_appearanceSettings as SettingsService)?.StartupDatabaseStorageSettings;
+            var detail = SanitizationSaveDiagnostics.Describe(ex, storage);
+            _saveFailure = L.Get(SanitizationSaveDiagnostics.FailureStatusKey(_sessionPersisted), detail);
+            StatusMessage = _saveFailure;
             return false;
         }
     }
