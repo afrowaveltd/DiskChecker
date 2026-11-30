@@ -588,7 +588,18 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         _certificatePersisted = false;
         _saveFailure = null;
         _recoveryWarning = null;
-        _resultDrive = SelectedDrive;
+        // Freeze the identity used to store/retry this measurement, not a
+        // mutable selection that can later point at a different physical disk.
+        _resultDrive = new CoreDriveInfo
+        {
+            Path = SelectedDrive.Path, Name = SelectedDrive.Name, Model = SelectedDrive.Model,
+            SerialNumber = SelectedDrive.SerialNumber, SerialNumberFromSmart = SelectedDrive.SerialNumberFromSmart,
+            FirmwareVersion = SelectedDrive.FirmwareVersion, TotalSize = SelectedDrive.TotalSize,
+            Interface = SelectedDrive.Interface, BusType = SelectedDrive.BusType,
+            IsPhysical = SelectedDrive.IsPhysical, IsRemovable = SelectedDrive.IsRemovable,
+            IsRotational = SelectedDrive.IsRotational, IsSolidState = SelectedDrive.IsSolidState,
+            MediaType = SelectedDrive.MediaType, SupportsSmart = SelectedDrive.SupportsSmart
+        };
         OverallProgress = 0;
         ResetSanitizationCounters(_confirmedTarget!.Capacity);
 
@@ -1727,10 +1738,11 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
         // No database access until the terminal measurement is frozen.
         // Foreign keys are assigned only after the actual session commit.
-        var capturedDriveName = SelectedDrive.Name;
-        var capturedInterface = SelectedDrive.Interface;
-        var capturedSerial = SelectedDrive.SerialNumber ?? "-";
-        var capturedCapacity = FormatBytes(SelectedDrive.TotalSize);
+        var drive = _resultDrive ?? throw new InvalidOperationException("Missing result disk identity.");
+        var capturedDriveName = drive.Name;
+        var capturedInterface = drive.Interface;
+        var capturedSerial = _smartBaseline?.SerialNumber ?? drive.SerialNumber ?? "-";
+        var capturedCapacity = FormatBytes(drive.TotalSize);
         var capturedDiskType = _smartBaseline?.DeviceType ?? "HDD";
         var capturedTestDuration = DateTime.UtcNow - _testStartTime;
         var capturedSmartFinal = _smartFinal;
