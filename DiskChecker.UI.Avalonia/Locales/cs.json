@@ -1647,7 +1647,7 @@
   "Report.Column.Score": "Skóre",
   "Report.Column.Serial": "Sériové číslo",
   "Report.Column.Type": "Typ testu",
-  "Report.DeleteConfirmMessage": "Opravdu chcete odstranit tento report?",
+  "Report.DeleteConfirmMessage": "Trvale odstranit toto měření, uložené vzorky a související certifikáty z databáze? Exportované soubory nebudou odstraněny.",
   "Report.Description": "Report",
   "Report.Empty": "Nejsou k dispozici žádné testy.",
   "Report.Filter": "Filtr: {0}",

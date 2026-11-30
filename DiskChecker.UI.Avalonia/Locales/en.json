@@ -1647,7 +1647,7 @@
   "Report.Column.Score": "Score",
   "Report.Column.Serial": "Serial number",
   "Report.Column.Type": "Test type",
-  "Report.DeleteConfirmMessage": "Do you really want to delete this report?",
+  "Report.DeleteConfirmMessage": "Permanently delete this measurement, its stored samples and associated database certificates? Exported files are not deleted.",
   "Report.Description": "Report",
   "Report.Empty": "No tests available.",
   "Report.Filter": "Filter: {0}",

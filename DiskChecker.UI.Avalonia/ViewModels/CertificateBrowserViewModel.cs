@@ -110,13 +110,13 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
             if (SetProperty(ref _selectedListItem, value))
             {
                 int generation = ++_detailSelectionGeneration;
+                _selectedSession = null;
+                SelectedCertificate = null;
+                ResetGraphToDefaults();
                 if (value != null)
                     _ = LoadCertificateDetailAsync(value.Id, generation);
                 else
-                {
-                    SelectedCertificate = null;
-                    ResetGraphToDefaults();
-                }
+                    IsLoading = false;
             }
         }
     }
@@ -586,7 +586,8 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
     [RelayCommand]
     private async Task ExportPdfAsync()
     {
-        if (SelectedCertificate == null)
+        var certificate = SelectedCertificate;
+        if (certificate == null)
         {
             StatusMessage = L.Get("CertificateBrowser.Status.SelectFirst");
             return;
@@ -595,11 +596,11 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
         try
         {
             IsLoading = true;
-            await HydrateCertificateForPdfAsync(SelectedCertificate);
-            var pdfPath = await _certificateGenerator.GeneratePdfAsync(SelectedCertificate);
-            SelectedCertificate.PdfPath = pdfPath;
-            SelectedCertificate.PdfGenerated = true;
-            await _diskCardRepository.UpdateCertificateAsync(SelectedCertificate);
+            await HydrateCertificateForPdfAsync(certificate);
+            var pdfPath = await _certificateGenerator.GeneratePdfAsync(certificate);
+            certificate.PdfPath = pdfPath;
+            certificate.PdfGenerated = true;
+            await _diskCardRepository.UpdateCertificateAsync(certificate);
 
             StatusMessage = string.Format(L.Get("CertificateBrowser.Status.PdfExported"), pdfPath);
             await _dialogService.ShowInfoAsync(L.Get("CertificateView.Dialog.PdfExport"),
@@ -753,8 +754,11 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
             // Try to load test session for graph data
             if (cert.TestSessionId > 0)
             {
-                _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(cert.TestSessionId);
+                var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(cert.TestSessionId);
                 if (generation != _detailSelectionGeneration) return;
+                if (session != null && session.DiskCardId != cert.DiskCardId)
+                    throw new InvalidOperationException("Certificate session belongs to a different disk card.");
+                _selectedSession = session;
             }
             else
             {
@@ -769,7 +773,8 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
         }
         catch (Exception ex)
         {
-            StatusMessage = string.Format(L.Get("Common.Error"), ex.Message);
+            if (generation == _detailSelectionGeneration)
+                StatusMessage = $"{L.Get("Common.Error")}: {ex.Message}";
         }
         finally
         {
@@ -863,7 +868,7 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
         ChartXAxisEndLabel = defaults.ChartXAxisEndLabel;
     }
 
-    private async Task<List<double>> LoadSeekLatencySamplesAsync(int sessionId)
+    private async Task<List<double>> LoadSeekLatencySamplesAsync(int sessionId, TestSession? session)
     {
         try
         {
@@ -897,7 +902,7 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
             // Fallback below for older DBs or partially migrated data.
         }
 
-        return ExtractSeekLatenciesFromSession(_selectedSession);
+        return ExtractSeekLatenciesFromSession(session);
     }
 
     private static List<double> ExtractSeekLatenciesFromSession(TestSession? session)
@@ -987,7 +992,8 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
         var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(certificate.TestSessionId);
         if (session != null)
         {
-            _selectedSession = session;
+            if (session.DiskCardId != certificate.DiskCardId)
+                throw new InvalidOperationException("Certificate session belongs to a different disk card.");
             certificate.ChartImagePath = session.ChartImagePath;
             if (certificate.ErrorCount == 0)
             {
@@ -1023,7 +1029,7 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
             (certificate.SeekAvgLatencyMs.HasValue ||
              certificate.TestType.Contains("Seek", StringComparison.OrdinalIgnoreCase)))
         {
-            certificate.SeekLatencyPoints = await LoadSeekLatencySamplesAsync(certificate.TestSessionId);
+            certificate.SeekLatencyPoints = await LoadSeekLatencySamplesAsync(certificate.TestSessionId, session);
         }
     }
 
