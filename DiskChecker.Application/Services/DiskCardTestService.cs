@@ -991,7 +991,6 @@ public class DiskCardTestService
       // physical path alone as the database card identity.
       var card = await GetOrCreateCardAsync(drive, session.SmartBefore, cancellationToken);
       session.DiskCardId = card.Id;
-      ApplySmartSnapshot(session, session.SmartBefore);
       ReactivateCardForTesting(card);
       card.TestCount++;
       card.LastTestedAt = session.CompletedAt.Value;
@@ -1017,9 +1016,13 @@ public class DiskCardTestService
    /// and, when required, that a specific certificate row was persisted.
    /// Does not create a card, issue raw I/O, or perform automatic cleanup.
    /// </summary>
+   public Task<bool> IsRecoveryRunDurableAsync(
+       Guid runId, int? certificateId = null, CancellationToken cancellationToken = default)
+       => IsRecoveryRunDurableAsync(runId, TestType.Sanitization, certificateId, cancellationToken);
+
+   /// <summary>Verify the exact run and test type, and optionally its certificate.</summary>
    public async Task<bool> IsRecoveryRunDurableAsync(
-       Guid runId, int? certificateId = null, CancellationToken cancellationToken = default,
-       TestType testType = TestType.Sanitization)
+       Guid runId, TestType testType, int? certificateId = null, CancellationToken cancellationToken = default)
    {
       if(runId == Guid.Empty) return false;
       var session = await _dbContext.TestSessions
