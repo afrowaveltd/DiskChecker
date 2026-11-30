@@ -989,17 +989,17 @@ public class DiskCardTestService
 
       // Resolve identity before attaching the measurement. Never use a reused
       // physical path alone as the database card identity.
-      var card = await GetOrCreateCardAsync(drive, session.SmartBefore, cancellationToken);
-      session.DiskCardId = card.Id;
-      ReactivateCardForTesting(card);
-      card.TestCount++;
-      card.LastTestedAt = session.CompletedAt.Value;
-      card.PowerOnHours = session.SmartAfter?.PowerOnHours ?? session.SmartBefore?.PowerOnHours ?? card.PowerOnHours;
-      card.PowerCycleCount = session.SmartAfter?.PowerCycleCount ?? session.SmartBefore?.PowerCycleCount ?? card.PowerCycleCount;
-      await UpdateCardGradeAsync(card, cancellationToken, session);
-      _dbContext.TestSessions.Add(session);
       try
       {
+         var card = await GetOrCreateCardAsync(drive, session.SmartBefore, cancellationToken);
+         session.DiskCardId = card.Id;
+         ReactivateCardForTesting(card);
+         card.TestCount++;
+         card.LastTestedAt = session.CompletedAt.Value;
+         card.PowerOnHours = session.SmartAfter?.PowerOnHours ?? session.SmartBefore?.PowerOnHours ?? card.PowerOnHours;
+         card.PowerCycleCount = session.SmartAfter?.PowerCycleCount ?? session.SmartBefore?.PowerCycleCount ?? card.PowerCycleCount;
+         await UpdateCardGradeAsync(card, cancellationToken, session);
+         _dbContext.TestSessions.Add(session);
          await _dbContext.SaveChangesAsync(cancellationToken);
       }
       catch
