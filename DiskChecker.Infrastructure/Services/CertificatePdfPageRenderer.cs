@@ -40,13 +40,13 @@ internal sealed class CertificatePdfPageRenderer
             var canvas = pdf.BeginPage(595f, 842f);
             canvas.Save();
             canvas.Scale(595f / W);
-            if (AbsoluteCertificateDetails.IsAbsolute(main))
+            if (AbsoluteCertificateDetails.IsAbsolute(main) && main.PairedCertificate == null)
                 renderer.DrawAbsoluteCover(canvas, main);
             else
                 renderer.Draw(canvas, main);
             canvas.Restore();
             pdf.EndPage();
-            if (AbsoluteCertificateDetails.IsAbsolute(main))
+            if (AbsoluteCertificateDetails.IsAbsolute(main) && main.PairedCertificate == null)
             {
                 var seek = pdf.BeginPage(595f, 842f);
                 seek.Save(); seek.Scale(595f / W);
@@ -182,7 +182,7 @@ internal sealed class CertificatePdfPageRenderer
         var renderer = new CertificatePdfPageRenderer(report);
         using var surface = SKSurface.Create(new SKImageInfo((int)W, (int)H))
             ?? throw new InvalidOperationException("Cannot allocate certificate preview.");
-        if (AbsoluteCertificateDetails.IsAbsolute(main))
+        if (AbsoluteCertificateDetails.IsAbsolute(main) && main.PairedCertificate == null)
             renderer.DrawAbsoluteCover(surface.Canvas, main);
         else
             renderer.Draw(surface.Canvas, main);
