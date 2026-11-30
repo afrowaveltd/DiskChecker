@@ -88,7 +88,7 @@ public class SanitizationProgressTests
     }
 
     [Fact]
-    public async Task LinuxReadVerify_RetriesWhenWriteHandleIsStillBeingReleased()
+    public async Task LinuxReadVerify_RefusesBusyPathUntilExplicitNewOperation()
     {
         var path = Path.GetTempFileName();
         const int fileSize = 1024 * 1024;
@@ -107,12 +107,13 @@ public class SanitizationProgressTests
                 fileSize,
                 new CallbackProgress<SanitizationProgress>(_ => { }));
 
-            await Task.Delay(100, cancellationToken);
-            Assert.False(readTask.IsCompleted);
+            // A delayed retry could open a replacement disk under the same path.
+            var refused = await readTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            Assert.False(GetProperty<bool>(refused, "Success"));
             writeLock.Dispose();
 
-            var readResult = await readTask;
-
+            var readResult = await InvokePhaseAsync(service, "ReadAndVerifyFileStreamAsync",
+                path, fileSize, new CallbackProgress<SanitizationProgress>(_ => { }));
             Assert.True(GetProperty<bool>(readResult, "Success"));
             Assert.Equal(fileSize, GetProperty<long>(readResult, "BytesRead"));
         }
