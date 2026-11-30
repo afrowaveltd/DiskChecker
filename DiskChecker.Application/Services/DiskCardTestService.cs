@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -947,17 +948,83 @@ public class DiskCardTestService
    }
 
    /// <summary>
+   /// Commits the completed absolute measurement using the same identity and
+   /// storage preflight as sanitization, before optional certificate/PDF work.
+   /// Retrying the same run must never create a second measurement.
+   /// </summary>
+   public async Task<TestSession> SaveAbsoluteDestructiveAsync(
+       CoreDriveInfo drive, TestSession session, CancellationToken cancellationToken = default)
+   {
+      ArgumentNullException.ThrowIfNull(drive);
+      ArgumentNullException.ThrowIfNull(session);
+      if (session.TestType != TestType.AbsoluteDestructive || session.SessionId == Guid.Empty ||
+          session.StartedAt == default || session.CompletedAt == null || session.Id != 0 ||
+          session.DiskCard != null)
+         throw new ArgumentException("Expected a new terminal absolute measurement with its original run identity.", nameof(session));
+
+      // Keep owned sample collections out of the identity query.
+      var existing = await _dbContext.TestSessions.AsNoTracking()
+          .Where(s => s.SessionId == session.SessionId)
+          .Select(s => new { s.Id, s.TestType, s.DiskCardId })
+          .FirstOrDefaultAsync(cancellationToken);
+      if (existing != null)
+      {
+         if (existing.TestType != TestType.AbsoluteDestructive)
+            throw new InvalidOperationException("Recovery GUID belongs to another test type.");
+         var expectedIdentity = BuildIdentityKey(drive, session.SmartBefore);
+         var legacyIdentity = DriveIdentityResolver.BuildLegacyIdentityKey(
+             drive.Path, GetPreferredSerialNumber(drive, session.SmartBefore),
+             GetPreferredModelName(drive, session.SmartBefore), GetPreferredFirmwareVersion(drive, session.SmartBefore));
+         if (!await _dbContext.DiskCards.AsNoTracking().AnyAsync(c => c.Id == existing.DiskCardId &&
+             (c.SerialNumber == expectedIdentity || c.SerialNumber == legacyIdentity), cancellationToken))
+            throw new InvalidOperationException("Recovery GUID belongs to another disk identity.");
+         return await _dbContext.TestSessions.AsNoTracking().AsSplitQuery()
+             .SingleAsync(s => s.Id == existing.Id, cancellationToken);
+      }
+
+      var readiness = await CheckDatabaseWriteReadyAsync(cancellationToken);
+      if (!readiness.IsReady)
+         throw new IOException("Final absolute result cannot be saved to the configured database: " +
+             readiness.Detail + " The completed recovery checkpoint is retained for later import.");
+
+      // Resolve identity before attaching the measurement. Never use a reused
+      // physical path alone as the database card identity.
+      var card = await GetOrCreateCardAsync(drive, session.SmartBefore, cancellationToken);
+      session.DiskCardId = card.Id;
+      ApplySmartSnapshot(session, session.SmartBefore);
+      ReactivateCardForTesting(card);
+      card.TestCount++;
+      card.LastTestedAt = session.CompletedAt.Value;
+      card.PowerOnHours = session.SmartAfter?.PowerOnHours ?? session.SmartBefore?.PowerOnHours ?? card.PowerOnHours;
+      card.PowerCycleCount = session.SmartAfter?.PowerCycleCount ?? session.SmartBefore?.PowerCycleCount ?? card.PowerCycleCount;
+      await UpdateCardGradeAsync(card, cancellationToken, session);
+      _dbContext.TestSessions.Add(session);
+      try
+      {
+         await _dbContext.SaveChangesAsync(cancellationToken);
+      }
+      catch
+      {
+         // Do not accidentally commit a failed measurement on a later save.
+         _dbContext.ChangeTracker.Clear();
+         throw;
+      }
+      return session;
+   }
+
+   /// <summary>
    /// Confirm that the exact recovery run exists in the authoritative database
    /// and, when required, that a specific certificate row was persisted.
    /// Does not create a card, issue raw I/O, or perform automatic cleanup.
    /// </summary>
    public async Task<bool> IsRecoveryRunDurableAsync(
-       Guid runId, int? certificateId = null, CancellationToken cancellationToken = default)
+       Guid runId, int? certificateId = null, CancellationToken cancellationToken = default,
+       TestType testType = TestType.Sanitization)
    {
       if(runId == Guid.Empty) return false;
       var session = await _dbContext.TestSessions
           .AsNoTracking()
-          .Where(s => s.SessionId == runId && s.TestType == TestType.Sanitization)
+          .Where(s => s.SessionId == runId && s.TestType == testType)
           .Select(s => new { s.Id })
           .FirstOrDefaultAsync(cancellationToken);
       if(session == null) return false;
@@ -1008,7 +1075,7 @@ public class DiskCardTestService
    /// <summary>
    /// Update the overall grade of a disk card based on all tests.
    /// </summary>
-   private async Task UpdateCardGradeAsync(DiskCard card, CancellationToken cancellationToken)
+   private async Task UpdateCardGradeAsync(DiskCard card, CancellationToken cancellationToken, TestSession? pending = null)
    {
       // TestSession owns potentially millions of historical read/write
       // samples, errors and temperature records. Materializing the entities
@@ -1018,6 +1085,11 @@ public class DiskCardTestService
       var sessions = await RecentCardGrades(_dbContext, card.Id)
           .ToListAsync(cancellationToken);
 
+      if (pending != null)
+      {
+         sessions.Insert(0, new CardGradeSnapshot(pending.TestType, pending.Score, pending.Grade));
+         if (sessions.Count > 10) sessions.RemoveAt(sessions.Count - 1);
+      }
       if(sessions.Count == 0) return;
 
       var totalWeight = 0.0;
