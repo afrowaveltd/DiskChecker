@@ -3130,6 +3130,7 @@
   "CertificateReport.Hours": "Hours: {0}",
   "CertificateReport.Starts": "Power cycles: {0}",
   "CertificateReport.Uncorrectable": "Uncorrectable: {0}",
+  "CertificateReport.StartStops": "Start/stop: {0}",
   "CertificateReport.Reallocated": "Reallocated: {0}",
   "CertificateReport.Pending": "Pending: {0}",
   "CertificateReport.Issued": "Issued: {0}",
