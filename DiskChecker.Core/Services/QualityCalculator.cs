@@ -10,6 +10,9 @@ namespace DiskChecker.Core.Services;
 /// </summary>
 public class QualityCalculator : IQualityCalculator
 {
+    // Product policy, not a guaranteed safe sector count.
+    public const int ReallocationWarningLimit = 10;
+
     private const string HistoricalThermalFailureExplanation =
         "SMART zaznamenal v minulosti překročení povoleného teplotního limitu. " +
         "Tato událost je historická a zůstává zaznamenána. " +
@@ -244,7 +247,7 @@ public class QualityCalculator : IQualityCalculator
             var value = smartaData.ReallocatedSectorCount.Value;
             var penalty = value switch
             {
-                <= 4 => category == MediaCategory.Hdd ? 10 : 8,
+                < ReallocationWarningLimit => category == MediaCategory.Hdd ? value : Math.Min(value, 8),
                 <= 19 => category == MediaCategory.Hdd ? 18 : 14,
                 <= 99 => category == MediaCategory.Hdd ? 30 : 24,
                 _ => 40
@@ -387,9 +390,9 @@ public class QualityCalculator : IQualityCalculator
 
         if (category == MediaCategory.Hdd)
         {
-            if (smartaData.ReallocatedSectorCount is > 0)
+            if (smartaData.ReallocatedSectorCount is >= ReallocationWarningLimit)
             {
-                grade = MaxGrade(grade, smartaData.ReallocatedSectorCount <= 10 ? QualityGrade.C : QualityGrade.D);
+                grade = MaxGrade(grade, QualityGrade.E);
             }
             if (smartaData.PowerOnHours is > 45_000)
             {
