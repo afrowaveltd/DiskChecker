@@ -458,6 +458,33 @@ public class SettingsServiceTests
     }
 
     [Fact]
+    public async Task ChartAppearanceSurvivesRestartAndResets()
+    {
+        var path = GetTempSettingsPath();
+        try
+        {
+            var service = new SettingsService(path);
+            var custom = DiskChecker.Core.Models.ChartAppearanceSettings.Default with
+            {
+                ActiveWrite = new("#7BDFFF", 4, DiskChecker.Core.Models.ChartLinePattern.Dotted),
+                PreviousRead = new("#557744", 2, DiskChecker.Core.Models.ChartLinePattern.Solid)
+            };
+            await service.SetChartAppearanceAsync(custom);
+            var restarted = new SettingsService(path);
+            Assert.Equal(custom, await restarted.GetChartAppearanceAsync());
+            await Assert.ThrowsAsync<ArgumentException>(() => restarted.SetChartAppearanceAsync(
+                custom with { ActiveWrite = new("#BAD", 0, DiskChecker.Core.Models.ChartLinePattern.Solid) }));
+            Assert.Equal(custom, await restarted.GetChartAppearanceAsync());
+            await restarted.ResetToDefaultsAsync();
+            Assert.Equal(DiskChecker.Core.Models.ChartAppearanceSettings.Default, await new SettingsService(path).GetChartAppearanceAsync());
+        }
+        finally
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task SettingsJsonContainingConnectionDetailsIsPrivateOnUnix()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
