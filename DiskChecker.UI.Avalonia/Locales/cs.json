@@ -3130,6 +3130,7 @@
   "CertificateReport.Hours": "Hodiny: {0}",
   "CertificateReport.Starts": "Zapnutí: {0}",
   "CertificateReport.Uncorrectable": "Neopravitelné: {0}",
+  "CertificateReport.StartStops": "Start/stop: {0}",
   "CertificateReport.Reallocated": "Realokace: {0}",
   "CertificateReport.Pending": "Pending: {0}",
   "CertificateReport.Issued": "Vystaveno: {0}",
