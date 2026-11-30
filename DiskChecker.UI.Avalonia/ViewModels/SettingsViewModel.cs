@@ -51,6 +51,48 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         private string _databaseConnectionString = DatabaseStorageSettings.Default.ConnectionString!;
         
         // Nastavení aplikace
+        public partial class ChartStyleEditor : ObservableObject
+        {
+            [ObservableProperty] private string _color = "#000000";
+            [ObservableProperty] private string _width = "2";
+            [ObservableProperty] private int _patternIndex;
+
+            public void Load(ChartLineStyle style)
+            {
+                Color = style.Color;
+                Width = style.Width.ToString(System.Globalization.CultureInfo.CurrentCulture);
+                PatternIndex = (int)style.Pattern;
+            }
+
+            public ChartLineStyle Read()
+            {
+                if (!double.TryParse(Width, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.CurrentCulture, out var width))
+                    width = double.NaN;
+                return new ChartLineStyle(Color?.Trim() ?? "", width, (ChartLinePattern)PatternIndex);
+            }
+        }
+
+        public ChartStyleEditor ActiveWriteStyle { get; } = new();
+        public ChartStyleEditor PreviousWriteStyle { get; } = new();
+        public ChartStyleEditor ActiveReadStyle { get; } = new();
+        public ChartStyleEditor PreviousReadStyle { get; } = new();
+        public ChartStyleEditor SeekStyle { get; } = new();
+        public string[] ChartPatternNames => new[] { L.Get("Settings.ChartSolid"), L.Get("Settings.ChartDashed"), L.Get("Settings.ChartDotted") };
+        public IRelayCommand ResetChartAppearanceCommand { get; }
+
+        private void LoadChartAppearance(ChartAppearanceSettings style)
+        {
+            ActiveWriteStyle.Load(style.ActiveWrite);
+            PreviousWriteStyle.Load(style.PreviousWrite);
+            ActiveReadStyle.Load(style.ActiveRead);
+            PreviousReadStyle.Load(style.PreviousRead);
+            SeekStyle.Load(style.Seek);
+        }
+
+        private ChartAppearanceSettings ReadChartAppearance() => new(
+            ActiveWriteStyle.Read(), PreviousWriteStyle.Read(), ActiveReadStyle.Read(), PreviousReadStyle.Read(), SeekStyle.Read());
+
         private bool _autoCheckForUpdates;
         private bool _runAtStartup;
         private bool _minimizeToTray;
@@ -77,6 +119,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             _emailSettingsService = emailSettingsService ?? throw new ArgumentNullException(nameof(emailSettingsService));
             _emailSender = emailSender ?? throw new ArgumentNullException(nameof(emailSender));
             
+            ResetChartAppearanceCommand = new RelayCommand(() => LoadChartAppearance(ChartAppearanceSettings.Default));
+            LoadChartAppearance(ChartAppearanceSettings.Default);
             SaveSettingsCommand = new AsyncRelayCommand(SaveSettingsAsync, () => !IsSaving);
             ResetSettingsCommand = new AsyncRelayCommand(ResetSettingsAsync, () => !IsSaving);
             BrowseExportPathCommand = new AsyncRelayCommand(BrowseExportPathAsync);
@@ -344,6 +388,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 Language = await _settingsService.GetLanguageAsync();
                 var reportLanguage = await _settingsService.GetReportLanguageAsync();
                 ReportLanguage = reportLanguage is "cs" or "en" ? reportLanguage : "follow";
+                LoadChartAppearance(ChartAppearanceSettings.Normalize(await _settingsService.GetChartAppearanceAsync()));
                 EnableLogging = await _settingsService.GetEnableLoggingAsync();
                 LogLevel = await _settingsService.GetLogLevelAsync();
                 ReportRecipientEmail = await _settingsService.GetReportRecipientEmailAsync();
@@ -423,6 +468,10 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 IsSaving = true;
                 StatusMessage = "Ukládám nastavení...";
                 
+                var chartAppearance = ReadChartAppearance();
+                if (!chartAppearance.IsValid)
+                    throw new InvalidOperationException(L.Get("Settings.ChartInvalidStyle"));
+
                 if (AutoSaveInterval is < 0 or > 1440 ||
                     SmartCacheTtlMinutes is < 1 or > 1440 ||
                     SmartProbeTimeoutSeconds is < 1 or > 300 ||
@@ -471,6 +520,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 await _settingsService.SetCertificatePathAsync(certificateRoot);
                 await _settingsService.SetLanguageAsync(Language);
                 await _settingsService.SetReportLanguageAsync(ReportLanguage);
+                await _settingsService.SetChartAppearanceAsync(chartAppearance);
                 await _settingsService.SetEnableLoggingAsync(EnableLogging);
                 await _settingsService.SetLogLevelAsync(LogLevel);
                 await _settingsService.SetReportRecipientEmailAsync(ReportRecipientEmail);
