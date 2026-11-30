@@ -1,5 +1,10 @@
 # Avalonia UI implementation status
 
+## 2026-11-30 — active release handoff
+
+Read root [AGENTS.md](../AGENTS.md), [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md) and [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md) first. PR #44 contains the new absolute test 3-page PDF, phase counters and persisted chart styles; its last inspected head passed four CI workflows, but is not merged and needs paired-export regression/review and physical/visual acceptance. Apply shared chart appearance to the remaining Avalonia graphs before 1.0 in small test-first slices; graphical picker, accessible line patterns, legend and active/reference layering. No PDF appearance redesign, no broad UI rewrite. Follow root A0–A4; older entries below are historical.
+
+
 ## 2026-11-22 — packaged Linux desktop startup investigation
 
 - Maintainer reports Windows app working and
