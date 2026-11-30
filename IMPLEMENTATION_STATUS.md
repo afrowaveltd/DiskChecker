@@ -1,3 +1,23 @@
+# Active handoff — 2026-11-30 (before PR #44 merge)
+
+## Verified repository state
+- Source: `afrowaveltd/DiskChecker`, default branch `master`. Code baseline at inspection: `94d69193723ad9f2b8e1d009aa7415ec588b8af8` (PRs #41–43 merged).
+- PR #44 is OPEN, mergeable at inspection, branch `fix/absolute-destructive-three-page-certificate`, head `5d1268c83e815ae0d36ddd458dbcaa9ebfa09022`. Do not assume it is merged or that future heads have the same results.
+- Verified CI for that exact head: [surface/SMART/TUI](https://github.com/afrowaveltd/DiskChecker/actions/runs/46427001056), [installers](https://github.com/afrowaveltd/DiskChecker/actions/runs/46426999722), [safety Win/Linux](https://github.com/afrowaveltd/DiskChecker/actions/runs/46426999883), [certificate Win/Linux](https://github.com/afrowaveltd/DiskChecker/actions/runs/46426999715) — 4/4 workflows, 7/7 jobs successful. Individual test counts not checked. Earlier compiler/analyzer failures were fixed.
+- One review thread remains unresolved but outdated: paired certificate preservation. Source now falls back to the original paired layout when PairedCertificate is present; add explicit regression/verify before resolving. Standalone absolute report is three pages; paired layout is an intentional compatibility exception pending verification.
+- No local execution, new physical test, visual PDF inspection, or new public release performed in this handoff. No merge performed.
+
+## Implemented code vs. pending acceptance
+- #41: bind report/certificate operations to the originally selected measurement, clear stale detail, real confirmed DB deletion. #42: source-aware fresh SMART identity check without weakening physical-device guards. #43: correct worse-grade selection, distinguish absolute SMART values from confirmed growth, threshold 10 HDD realocations, expanded combined cover. These are merged; do not duplicate them. Physical acceptance and score/recommendation audit remain open.
+- #44 (branch only): independent seek/sanitization evidence and 3-page absolute PDF; separate monotonically increasing write/read counters reset per pass; GiB units; configurable active/completed read/write and seek line styles, applied in absolute test only, persisted with existing settings. CS/EN controls, HEX colors, width and patterns; legend color/width binding. PDF palette unchanged. Older missing curves stay unavailable. Existing in-app preview shows cover only.
+- Maintainer approved extending accessibility styles to remaining Avalonia charts and adding a graphical color picker before 1.0; advanced presets/profiles and PDF styling deferred. See A1 in IMPLEMENTATION_PLAN.md.
+- Immediate next action: A0, then A1 in small tested slices; finish remaining audit and release gates A2–A4. TUI 1.0 follows Avalonia; web 2.0 follows TUI.
+
+## Handoff rules
+Update this active section with exact branch/commit/PR, next action, test evidence, blockers and maintainer acceptance after each slice. Keep earlier historical entries below intact; their older pending states do not supersede verified later evidence.
+
+---
+
 # DiskChecker implementation status
 
 ## 2026-11-22 — Linux package launcher and missing menu icon
