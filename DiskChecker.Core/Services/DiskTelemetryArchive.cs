@@ -32,12 +32,13 @@ public sealed class DiskTelemetryArchive : IDisposable
     private const int BlockHeaderBytes = 25;
 
     private readonly object _gate = new();
-    private readonly FileStream _stream;
+    private readonly Stream _stream;
     private readonly BinaryWriter _writer;
     private readonly string _temporaryPath;
     private readonly List<SpeedSample> _pending = new(BlockCapacity);
     private byte _pendingPhase;
     private bool _disposed;
+    private bool _faulted;
 
     public static string ArchiveDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -93,7 +94,10 @@ public sealed class DiskTelemetryArchive : IDisposable
                 }
             }
 
-            var root = Path.GetPathRoot(Path.GetFullPath(directory));
+            // On Unix DriveInfo queries the filesystem of the supplied path.
+            // Using "/" here would inspect the wrong volume for /home or /mnt.
+            var fullDirectory = Path.GetFullPath(directory);
+            var root = OperatingSystem.IsWindows() ? Path.GetPathRoot(fullDirectory) : fullDirectory;
             if (!string.IsNullOrWhiteSpace(root))
             {
                 var volume = new DriveInfo(root);
@@ -169,22 +173,56 @@ public sealed class DiskTelemetryArchive : IDisposable
                reader.ReadInt32() != BlockCapacity ||
                reader.ReadInt32() != RecordBytes)
                 return false;
+
+            // A valid header alone does not prove an interrupted write left
+            // a structurally complete archive. Retain damaged pending files.
+            while (stream.Position < stream.Length)
+            {
+                if (stream.Length - stream.Position < BlockHeaderBytes ||
+                    reader.ReadInt32() != BlockMagic)
+                    return false;
+                byte phase = reader.ReadByte();
+                int count = reader.ReadInt32();
+                double min = reader.ReadDouble();
+                double max = reader.ReadDouble();
+                if (phase is not (1 or 2) || count < 1 || count > BlockCapacity ||
+                    !double.IsFinite(min) || !double.IsFinite(max) || min > max ||
+                    stream.Length - stream.Position < count * RecordBytes)
+                    return false;
+                stream.Seek(count * RecordBytes, SeekOrigin.Current);
+            }
         }
         File.Move(full, target, overwrite: false);
         return File.Exists(target);
     }
 
-    public DiskTelemetryArchive()
+    public DiskTelemetryArchive() : this(CreatePendingStream()) { }
+
+    private static (string Path, Stream Stream) CreatePendingStream()
     {
         Directory.CreateDirectory(ArchiveDirectory);
-        _temporaryPath = Path.Combine(ArchiveDirectory, "pending_" + Guid.NewGuid().ToString("N") + ".dat");
-        _stream = new FileStream(_temporaryPath, FileMode.CreateNew, FileAccess.Write,
-            FileShare.Read, 32 * 1024);
-        _writer = new BinaryWriter(_stream);
-        _writer.Write(Magic);
-        _writer.Write(Version);
-        _writer.Write(BlockCapacity);
-        _writer.Write(RecordBytes);
+        var path = Path.Combine(ArchiveDirectory, "pending_" + Guid.NewGuid().ToString("N") + ".dat");
+        return (path, new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 32 * 1024));
+    }
+
+    internal DiskTelemetryArchive((string Path, Stream Stream) pending)
+    {
+        _temporaryPath = pending.Path;
+        _stream = pending.Stream;
+        _writer = new BinaryWriter(_stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        try
+        {
+            _writer.Write(Magic);
+            _writer.Write(Version);
+            _writer.Write(BlockCapacity);
+            _writer.Write(RecordBytes);
+        }
+        catch
+        {
+            try { _stream.Dispose(); } catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     public void Append(SpeedSample sample)
@@ -193,14 +231,24 @@ public sealed class DiskTelemetryArchive : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var phase = EncodePhase(sample.Phase);
-            if (_pending.Count > 0 && (phase != _pendingPhase || _pending.Count == BlockCapacity))
-                FlushBlock();
+            if (_faulted)
+                throw new IOException("Telemetry archive has already failed.");
+            try
+            {
+                var phase = EncodePhase(sample.Phase);
+                if (_pending.Count > 0 && (phase != _pendingPhase || _pending.Count == BlockCapacity))
+                    FlushBlock();
 
-            _pendingPhase = phase;
-            _pending.Add(sample);
-            if (_pending.Count == BlockCapacity)
-                FlushBlock();
+                _pendingPhase = phase;
+                _pending.Add(sample);
+                if (_pending.Count == BlockCapacity)
+                    FlushBlock();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _faulted = true;
+                throw;
+            }
         }
     }
 
@@ -209,6 +257,8 @@ public sealed class DiskTelemetryArchive : IDisposable
         if (sessionGuid == Guid.Empty)
             throw new ArgumentException("A persisted session GUID is required.", nameof(sessionGuid));
         Dispose();
+        if (_faulted)
+            throw new IOException("Incomplete telemetry cannot be published as a completed archive.");
         File.Move(_temporaryPath, GetSessionPath(sessionGuid), overwrite: false);
     }
 
@@ -241,10 +291,40 @@ public sealed class DiskTelemetryArchive : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            FlushBlock();
-            _writer.Dispose();
-            _stream.Dispose();
             _disposed = true;
+            // Never retry a possibly half-written block. Close the underlying
+            // stream even when the final buffered write fails (e.g. ENOSPC).
+            Exception? failure = null;
+            try
+            {
+                if (!_faulted)
+                    FlushBlock();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _faulted = true;
+                failure = ex;
+            }
+            finally
+            {
+                try { _writer.Dispose(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _faulted = true;
+                    failure ??= ex;
+                }
+                finally
+                {
+                    try { _stream.Dispose(); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        _faulted = true;
+                        failure ??= ex;
+                    }
+                }
+            }
+            if (failure != null)
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
     }
 
