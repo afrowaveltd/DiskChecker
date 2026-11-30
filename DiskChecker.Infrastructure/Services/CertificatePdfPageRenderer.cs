@@ -109,8 +109,10 @@ internal sealed class CertificatePdfPageRenderer
 
         Box(canvas, 48, 165, 1144, 170, Panel);
         Text(canvas, L(report, "CertificateReport.Device"), 67, 203, title, Blue);
-        Text(canvas, ClipHeaderText(disk.DiskModel, body, 870), 67, 252, body, Ink);
-        Text(canvas, $"S/N: {disk.SerialNumber}", 67, 299, small, Ink);
+        Wrapped(canvas, disk.DiskModel, 67, 242, 645, body, Ink, 2);
+        Text(canvas, $"S/N: {disk.SerialNumber}", 67, 306, small, Ink);
+        Text(canvas, F(report, "CertificateReport.CapacityType", disk.Capacity, disk.DiskType), 730, 242, small, Ink);
+        Text(canvas, F(report, "CertificateReport.InterfaceFirmware", Display(disk.Interface), Display(disk.Firmware)), 730, 282, small, Ink);
 
         Text(canvas, L(report, "CertificateReport.SelectedTests"), 67, 379, title, Blue);
         Text(canvas, L(report, "CertificateReport.SeparateTests"),
@@ -119,18 +121,36 @@ internal sealed class CertificatePdfPageRenderer
         for (int index = 0; index < items.Count; index++)
         {
             var cert = items[index];
-            float y = 452 + index * 310f;
-            Box(canvas, 48, y, 1144, 288, Panel);
-            Text(canvas, $"{index + 1}. {cert.TestType}", 68, y + 47, title, Blue);
+            float y = 440 + index * 340f;
+            Box(canvas, 48, y, 1144, 324, Panel);
+            Text(canvas, $"{index + 1}. {cert.TestType}", 68, y + 35, title, Blue);
             Text(canvas, F(report, "CertificateReport.GradeScore", cert.Grade, cert.Score),
-                68, y + 102, body, GradeColor(cert.Grade));
+                68, y + 69, body, GradeColor(cert.Grade));
+            Text(canvas, F(report, "CertificateReport.PageDetails", index + 2), 910, y + 69, tiny, Muted);
             Text(canvas, F(report, "CertificateReport.CertificateNumber", ClipHeaderText(cert.CertificateNumber, small, 760)),
-                68, y + 146, small, Ink);
+                68, y + 99, small, Ink);
             Text(canvas, F(report, "CertificateReport.BundleDateDuration", report.Date(BundleTestDate(cert)), cert.TestDuration.ToString(@"hh\:mm\:ss")),
-                68, y + 185, small, Ink);
-            Text(canvas, F(report, "CertificateReport.ErrorsRead", cert.ErrorCount, SpeedValue(cert.AvgReadSpeed, cert.SanitizationPerformed, report)),
-                68, y + 225, small, Ink);
-            Text(canvas, F(report, "CertificateReport.PageDetails", index + 2), 68, y + 263, small, Muted);
+                68, y + 129, small, Ink);
+            Text(canvas, F(report, "CertificateReport.ErrorsTemp", cert.ErrorCount, Display(cert.TemperatureRange)), 68, y + 159, small, Ink);
+            if (IsSeekOnly(cert))
+            {
+                Text(canvas, F(report, "CertificateReport.SeekAverage", Ms(cert.SeekAvgLatencyMs), Ms(cert.SeekP95LatencyMs)), 68, y + 190, small, Ink);
+                Text(canvas, F(report, "CertificateReport.SeekCount", Ms(cert.SeekP99LatencyMs), cert.SeekTotalCount?.ToString() ?? "N/A"), 617, y + 190, small, Ink);
+            }
+            else
+            {
+                Text(canvas, ReadAverageText(cert, report), 68, y + 190, small, Ink);
+                Text(canvas, WriteAverageText(cert, report), 617, y + 190, small, Ink);
+            }
+            bool observed = HasSmartData(cert);
+            Text(canvas, $"SMART: {(observed ? (cert.SmartPassed ? L(report, "CertificateReport.SmartOkay") : L(report, "CertificateReport.SmartWarning")) : L(report, "CertificateReport.SmartUnavailable"))}", 68, y + 220, small, observed && !cert.SmartPassed ? Red : Ink);
+            Text(canvas, F(report, "CertificateReport.Reallocated", observed ? cert.ReallocatedSectors.ToString() : "N/A"), 617, y + 220, small, Ink);
+            Text(canvas, F(report, "CertificateReport.Pending", observed ? cert.PendingSectors.ToString() : "N/A"), 910, y + 220, small, Ink);
+            Text(canvas, F(report, "CertificateReport.Hours", observed ? NullableNumber(cert.PowerOnHours, report) : "N/A"), 68, y + 247, small, Ink);
+            Text(canvas, F(report, "CertificateReport.Starts", observed ? NullableNumber(cert.PowerCycles, report) : "N/A"), 330, y + 247, small, Ink);
+            var uncorrectable = cert.TestSession?.SmartAfter?.UncorrectableErrorCount ?? cert.TestSession?.SmartBefore?.UncorrectableErrorCount;
+            Text(canvas, F(report, "CertificateReport.Uncorrectable", uncorrectable?.ToString() ?? "N/A"), 617, y + 247, small, Ink);
+            Wrapped(canvas, report.TranslateKnownRecommendation(cert.RecommendationNotes), 68, y + 278, 1090, tiny, Ink, 2);
         }
 
         Text(canvas, F(report, "CertificateReport.PartsPages", items.Count, items.Count + 1), 68, 1498, small, Ink);
