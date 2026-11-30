@@ -59,6 +59,9 @@ public interface ISettingsService
     /// </summary>
     Task SetEmailIncludeCertificateAttachmentAsync(bool value);
 
+    Task<ChartAppearanceSettings> GetChartAppearanceAsync() => Task.FromResult(ChartAppearanceSettings.Default);
+    Task SetChartAppearanceAsync(ChartAppearanceSettings value) => Task.CompletedTask;
+
     // Theme settings
     /// <summary>
     /// Gets whether dark theme is enabled.
