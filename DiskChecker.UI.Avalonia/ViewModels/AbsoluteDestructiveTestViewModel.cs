@@ -1727,6 +1727,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         // Capture all data needed for background computation (avoid cross-thread access)
         var capturedCardId = card.Id;
         var capturedDriveName = SelectedDrive.Name;
+        var capturedInterface = SelectedDrive.Interface;
         var capturedSerial = SelectedDrive.SerialNumber ?? "-";
         var capturedCapacity = FormatBytes(SelectedDrive.TotalSize);
         var capturedDiskType = _smartBaseline?.DeviceType ?? "HDD";
@@ -1763,6 +1764,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 SerialNumber = capturedSerial,
                 Capacity = capturedCapacity,
                 DiskType = capturedDiskType,
+                Interface = capturedInterface,
                 TestType = "Absolutní destruktivní test",
                 TestDuration = capturedTestDuration,
                 Grade = CalculateGrade(),
@@ -1779,7 +1781,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 PendingSectors = capturedSmartFinal?.PendingSectorCount ?? capturedSmartBaseline?.PendingSectorCount ?? 0,
                 SanitizationPerformed = true,
                 SanitizationMethod = "Zero-fill + verify (2×)",
-                DataVerified = capturedSanitize2Result?.Success ?? false,
+                DataVerified = capturedSanitize1Result?.Success == true && capturedSanitize2Result?.Success == true &&
+                    capturedSanitize1Result.ErrorsDetected == 0 && capturedSanitize2Result.ErrorsDetected == 0,
                 ErrorCount = (capturedSanitize1Result?.ErrorsDetected ?? 0) + (capturedSanitize2Result?.ErrorsDetected ?? 0),
                 TemperatureRange = $"{capturedMinTemperature}-{capturedMaxTemperature}°C"
             };
@@ -1843,7 +1846,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
 
             // Populate all 4 sanitization series for certificate chart
-            const int chartPoints = 32;
+            const int chartPoints = 512;
             c.Sanitize1WritePoints = DownsamplePoints(capturedSanitizePass1Write, chartPoints);
             c.Sanitize1ReadPoints = DownsamplePoints(capturedSanitizePass1Read, chartPoints);
             c.Sanitize2WritePoints = DownsamplePoints(capturedSanitizePass2Write, chartPoints);
@@ -1870,6 +1873,20 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
 
             c.SmartDeltaSummary = capturedSmartDeltaSummary;
+            c.Firmware = capturedSmartFinal?.FirmwareVersion ?? capturedSmartBaseline?.FirmwareVersion ?? "";
+            c.AbsoluteDetails = new AbsoluteCertificateDetails(
+                new[] { capturedSeekFullStrokeResult, capturedSeekRandomResult, capturedSeekSkipResult },
+                capturedSanitize1Result, capturedSanitize2Result, capturedSmartBaseline, capturedSmartFinal);
+            if (capturedSanitize1Result != null)
+            {
+                capturedSanitize1Result.CertificateWritePoints = c.Sanitize1WritePoints;
+                capturedSanitize1Result.CertificateReadPoints = c.Sanitize1ReadPoints;
+            }
+            if (capturedSanitize2Result != null)
+            {
+                capturedSanitize2Result.CertificateWritePoints = c.Sanitize2WritePoints;
+                capturedSanitize2Result.CertificateReadPoints = c.Sanitize2ReadPoints;
+            }
 
             return c;
         });
