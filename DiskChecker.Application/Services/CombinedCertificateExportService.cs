@@ -129,6 +129,7 @@ public sealed class CombinedCertificateExportService
             // source session supplies the distinct, original TEST date for
             // the cover page, without modifying the persisted test record.
             certificate.TestSession = session;
+            AbsoluteCertificateDetails.Hydrate(certificate, session);
 
             if (session.TestType == TestType.Seek)
             {
