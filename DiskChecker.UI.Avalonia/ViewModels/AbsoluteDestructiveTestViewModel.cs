@@ -1774,7 +1774,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 Recommended = DetermineRecommended(),
                 RecommendationNotes = BuildRecommendationNotes(),
                 Notes = BuildCertificateNotes(),
-                SmartPassed = capturedSmartFinal?.ReallocatedSectorCount == 0 && capturedSmartFinal?.PendingSectorCount == 0,
+                SmartPassed = capturedSmartFinal?.IsHealthy == true && capturedSmartFinal.IsFailing == false,
                 PowerOnHours = capturedSmartFinal?.PowerOnHours ?? capturedSmartBaseline?.PowerOnHours ?? 0,
                 PowerCycles = capturedSmartFinal?.PowerCycleCount ?? capturedSmartBaseline?.PowerCycleCount ?? 0,
                 ReallocatedSectors = capturedSmartFinal?.ReallocatedSectorCount ?? capturedSmartBaseline?.ReallocatedSectorCount ?? 0,
@@ -1783,7 +1783,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 SanitizationMethod = "Zero-fill + verify (2×)",
                 DataVerified = capturedSanitize1Result?.Success == true && capturedSanitize2Result?.Success == true &&
                     capturedSanitize1Result.ErrorsDetected == 0 && capturedSanitize2Result.ErrorsDetected == 0,
-                ErrorCount = (capturedSanitize1Result?.ErrorsDetected ?? 0) + (capturedSanitize2Result?.ErrorsDetected ?? 0),
+                ErrorCount = (capturedSanitize1Result?.ErrorsDetected ?? 0) + (capturedSanitize2Result?.ErrorsDetected ?? 0) +
+                    (capturedSeekFullStrokeResult?.ErrorCount ?? 0) + (capturedSeekRandomResult?.ErrorCount ?? 0) + (capturedSeekSkipResult?.ErrorCount ?? 0),
                 TemperatureRange = $"{capturedMinTemperature}-{capturedMaxTemperature}°C"
             };
 
