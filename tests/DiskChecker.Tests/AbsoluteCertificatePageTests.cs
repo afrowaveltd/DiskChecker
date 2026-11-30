@@ -39,7 +39,7 @@ public sealed class AbsoluteCertificatePageTests
         Assert.Equal(new double[] {120,110}, cert.Sanitize1WritePoints);
         Assert.Equal(new double[] {98,88}, cert.Sanitize2WritePoints);
         var pdf = CertificatePdfPageRenderer.CreatePdf(cert, CertificateReportText.Resolve(language, language));
-        Assert.Equal(3, Regex.Matches(Encoding.ASCII.GetString(pdf), @"/Type\s*/Page\b").Count);
+        Assert.Equal(3, Regex.Count(Encoding.ASCII.GetString(pdf), @"/Type\s*/Page\b"));
     }
 
     [Fact]
