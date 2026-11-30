@@ -29,6 +29,8 @@ public partial class AnalysisViewModel : ViewModelBase
     private AnalysisWorkspaceMode _effectiveWorkspaceMode = AnalysisWorkspaceMode.Compact;
     private double _availableWidth;
     private bool _isLoadingAnalysis;
+    private bool _isLoadingWorkspace;
+    private bool _isLoadingSelection;
     private string _statusMessage = "Analytické pracoviště připraveno";
     private string _throughputProgressWritePoints = string.Empty;
     private string _throughputProgressReadPoints = string.Empty;
@@ -98,6 +100,7 @@ public partial class AnalysisViewModel : ViewModelBase
                 Interlocked.Increment(ref _selectedAnalysisRequestVersion);
                 AnalysisData = null;
                 ResetSmartTrends();
+                OnPropertyChanged(nameof(SummaryLine));
                 _zoomStartPercent = _zoomEndPercent = null;
                 OnPropertyChanged(nameof(IsZoomActive));
                 OnPropertyChanged(nameof(ZoomText));
@@ -617,11 +620,14 @@ public partial class AnalysisViewModel : ViewModelBase
         };
     }
 
+    private void UpdateAnalysisBusyState() => IsLoadingAnalysis = _isLoadingWorkspace || _isLoadingSelection;
+
     private async Task LoadWorkspaceAsync()
     {
         try
         {
-            IsLoadingAnalysis = true;
+            _isLoadingWorkspace = true;
+            UpdateAnalysisBusyState();
             StatusMessage = "Načítám analytická data...";
             var cards = await _diskCardRepository.GetAllAsync();
             var all = new ObservableCollection<TestAnalysisSummary>();
@@ -635,10 +641,10 @@ public partial class AnalysisViewModel : ViewModelBase
             AnalysisSummaries = all;
             // Refreshed summaries are new objects; retain a selection only if
             // the underlying TestSession is still present.
+            StatusMessage = $"Načteno {AnalysisSummaries.Count} měření pro analýzu.";
             SelectedSummary = AnalysisSummaries.FirstOrDefault(s =>
                 s.TestSessionId == previouslySelectedSessionId) ??
                 AnalysisSummaries.FirstOrDefault();
-            StatusMessage = $"Načteno {AnalysisSummaries.Count} měření pro analýzu.";
         }
         catch (Exception ex)
         {
@@ -647,7 +653,8 @@ public partial class AnalysisViewModel : ViewModelBase
         }
         finally
         {
-            IsLoadingAnalysis = false;
+            _isLoadingWorkspace = false;
+            UpdateAnalysisBusyState();
         }
     }
 
@@ -655,19 +662,22 @@ public partial class AnalysisViewModel : ViewModelBase
     {
         var summary = SelectedSummary;
         int request = Interlocked.Increment(ref _selectedAnalysisRequestVersion);
+        Interlocked.Increment(ref _zoomRequestVersion);
+        ResetSmartTrends();
         if (summary == null)
         {
             AnalysisData = null;
-            ResetSmartTrends();
             // A cancelled/cleared selection has no successor request whose
             // finally block could release the busy state.
-            IsLoadingAnalysis = false;
+            _isLoadingSelection = false;
+            UpdateAnalysisBusyState();
             return;
         }
 
         try
         {
-            IsLoadingAnalysis = true;
+            _isLoadingSelection = true;
+            UpdateAnalysisBusyState();
             var result = await _analysisDataService.GetAnalysisDataAsync(summary.TestSessionId);
             // An older DB query must not display a different session's graph,
             // notes, SMART snapshot or error summaries.
@@ -692,7 +702,10 @@ public partial class AnalysisViewModel : ViewModelBase
         finally
         {
             if (request == Volatile.Read(ref _selectedAnalysisRequestVersion))
-                IsLoadingAnalysis = false;
+            {
+                _isLoadingSelection = false;
+                UpdateAnalysisBusyState();
+            }
         }
     }
 

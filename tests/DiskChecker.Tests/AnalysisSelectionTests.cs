@@ -145,6 +145,66 @@ public class AnalysisSelectionTests
         Assert.False(vm.IsLoadingAnalysis);
     }
 
+    [Fact]
+    public async Task RefreshWorkspace_RemainsBusyUntilSelectedDetailFinishes()
+    {
+        var dialog = Substitute.For<IDialogService>();
+        var analysis = Substitute.For<ITestAnalysisDataService>();
+        var repo = Substitute.For<IDiskCardRepository>();
+        var settings = Substitute.For<ISettingsService>();
+        settings.GetAnalysisWorkspaceModeAsync().Returns(Task.FromResult(AnalysisWorkspaceMode.Compact));
+        repo.GetAllAsync().Returns(Task.FromResult(new List<DiskCard>()),
+            Task.FromResult(new List<DiskCard> { new() { Id = 7 } }));
+        repo.GetSmartSnapshotsAsync(Arg.Any<int>()).Returns(Task.FromResult(new List<SmartSnapshotRecord>()));
+        analysis.GetDiskAnalysisSummariesAsync(7, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new List<TestAnalysisSummary> { new() { TestSessionId = 42, DiskCardId = 7 } }));
+        var pending = new TaskCompletionSource<TestAnalysisData?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        analysis.GetAnalysisDataAsync(42, Arg.Any<CancellationToken>()).Returns(_ => pending.Task);
+        var vm = new AnalysisViewModel(dialog, analysis, repo, settings, new SmartTrendService(repo));
+
+        await vm.RefreshWorkspaceCommand.ExecuteAsync(null);
+        Assert.Equal(42, vm.SelectedSummary?.TestSessionId);
+        Assert.True(vm.IsLoadingAnalysis);
+        Assert.False(vm.RefreshWorkspaceCommand.CanExecute(null));
+
+        pending.SetResult(new TestAnalysisData { Session = new TestSession { Id = 42 } });
+        for (int i = 0; i < 200 && vm.IsLoadingAnalysis; i++)
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        Assert.False(vm.IsLoadingAnalysis);
+        Assert.Equal(42, vm.AnalysisData?.Session.Id);
+    }
+
+    [Fact]
+    public async Task ReloadSelectedAnalysis_RemovesChartsWhenSmartHistoryDisappears()
+    {
+        var dialog = Substitute.For<IDialogService>();
+        var analysis = Substitute.For<ITestAnalysisDataService>();
+        var repo = Substitute.For<IDiskCardRepository>();
+        var settings = Substitute.For<ISettingsService>();
+        settings.GetAnalysisWorkspaceModeAsync().Returns(Task.FromResult(AnalysisWorkspaceMode.Compact));
+        repo.GetAllAsync().Returns(Task.FromResult(new List<DiskCard>()));
+        repo.GetSmartSnapshotsAsync(7).Returns(
+            Task.FromResult(new List<SmartSnapshotRecord>
+            {
+                new() { Temperature = 30, RetrievedAtUtc = new System.DateTime(2026, 1, 1, 0, 0, 0, System.DateTimeKind.Utc) },
+                new() { Temperature = 35, RetrievedAtUtc = new System.DateTime(2026, 1, 2, 0, 0, 0, System.DateTimeKind.Utc) }
+            }),
+            Task.FromResult(new List<SmartSnapshotRecord>()));
+        analysis.GetAnalysisDataAsync(42, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<TestAnalysisData?>(new TestAnalysisData { Session = new TestSession { Id = 42 } }));
+        var vm = new AnalysisViewModel(dialog, analysis, repo, settings, new SmartTrendService(repo));
+        vm.SelectedSummary = new TestAnalysisSummary { TestSessionId = 42, DiskCardId = 7 };
+        Assert.True(vm.HasSmartTrendCharts);
+        Assert.False(vm.IsLoadingAnalysis);
+
+        await vm.LoadSelectedAnalysisCommand.ExecuteAsync(null);
+
+        Assert.False(vm.HasSmartTrendCharts);
+        Assert.False(vm.HasSmartTrendData);
+        Assert.Equal(string.Empty, vm.SmartTrendTemperaturePoints);
+        Assert.Equal(0, vm.SmartTrendReport?.SnapshotCount);
+    }
+
     private static AnalysisViewModel CreateViewModel()
     {
         var dialog = Substitute.For<IDialogService>();
