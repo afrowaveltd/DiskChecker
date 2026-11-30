@@ -216,6 +216,7 @@ internal sealed class CertificatePdfPageRenderer
         Text(c, F(report, "CertificateReport.InterfaceFirmware", Display(cert.Interface), Display(cert.Firmware)), 68, 318, small, Ink);
         Text(c, F(report, "CertificateReport.GradeScore", cert.Grade, cert.Score), 68, 356, title, GradeColor(cert.Grade));
         Text(c, F(report, "CertificateReport.TestDuration", cert.TestType, cert.TestDuration.ToString(@"d\.hh\:mm\:ss")), 68, 385, small, Ink);
+        Text(c, F(report, "CertificateReport.ErrorsTemp", cert.ErrorCount, Display(cert.TemperatureRange)), 650, 318, small, Ink);
 
         Box(c, 48, 418, 1144, 228, Panel);
         Text(c, L(report, "CertificateReport.SmartTitle"), 68, 455, title, Blue);
@@ -299,6 +300,7 @@ internal sealed class CertificatePdfPageRenderer
         double commonMax = results?.Where(r => r != null).SelectMany(r => r!.Samples)
             .Where(s => !s.HasError && double.IsFinite(s.LatencyMs) && s.LatencyMs > 0)
             .Select(s => s.LatencyMs).DefaultIfEmpty(1).Max() ?? 1;
+        commonMax = Math.Max(commonMax, results?.Where(r => r != null && double.IsFinite(r.P99LatencyMs)).Select(r => r!.P99LatencyMs).DefaultIfEmpty(1).Max() ?? 1);
         for (int i = 0; i < 3; i++)
         {
             float y = 215 + i * 485;
