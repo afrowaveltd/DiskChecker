@@ -194,7 +194,7 @@
                         <Button Command="{Binding ToggleSanitizeSeriesCommand}" CommandParameter="pass1write"
                                 Background="Transparent" BorderThickness="0" Padding="2" Cursor="Hand">
                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                <Border Width="14" Height="2" Background="#EF4444" CornerRadius="1" VerticalAlignment="Center"
+                                <Border Width="14" Height="{Binding Pass1WriteWidth}" Background="{Binding Pass1WriteBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding ShowSanitizePass1Write}"/>
                                 <Border Width="14" Height="2" Background="{DynamicResource ThemeTextMutedBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding !ShowSanitizePass1Write}"/>
@@ -204,7 +204,7 @@
                         <Button Command="{Binding ToggleSanitizeSeriesCommand}" CommandParameter="pass1read"
                                 Background="Transparent" BorderThickness="0" Padding="2" Cursor="Hand">
                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                <Border Width="14" Height="2" Background="#22C55E" CornerRadius="1" VerticalAlignment="Center"
+                                <Border Width="14" Height="{Binding Pass1ReadWidth}" Background="{Binding Pass1ReadBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding ShowSanitizePass1Read}"/>
                                 <Border Width="14" Height="2" Background="{DynamicResource ThemeTextMutedBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding !ShowSanitizePass1Read}"/>
@@ -214,7 +214,7 @@
                         <Button Command="{Binding ToggleSanitizeSeriesCommand}" CommandParameter="pass2write"
                                 Background="Transparent" BorderThickness="0" Padding="2" Cursor="Hand">
                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                <Border Width="14" Height="2" Background="#B91C1C" CornerRadius="1" VerticalAlignment="Center"
+                                <Border Width="14" Height="{Binding Pass2WriteWidth}" Background="{Binding Pass2WriteBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding ShowSanitizePass2Write}"/>
                                 <Border Width="14" Height="2" Background="{DynamicResource ThemeTextMutedBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding !ShowSanitizePass2Write}"/>
@@ -224,7 +224,7 @@
                         <Button Command="{Binding ToggleSanitizeSeriesCommand}" CommandParameter="pass2read"
                                 Background="Transparent" BorderThickness="0" Padding="2" Cursor="Hand">
                             <StackPanel Orientation="Horizontal" Spacing="4">
-                                <Border Width="14" Height="2" Background="#15803D" CornerRadius="1" VerticalAlignment="Center"
+                                <Border Width="14" Height="{Binding Pass2ReadWidth}" Background="{Binding Pass2ReadBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding ShowSanitizePass2Read}"/>
                                 <Border Width="14" Height="2" Background="{DynamicResource ThemeTextMutedBrush}" CornerRadius="1" VerticalAlignment="Center"
                                         IsVisible="{Binding !ShowSanitizePass2Read}"/>
