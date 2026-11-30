@@ -1560,6 +1560,15 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
          return;
       }
 
+      if (DiskChecker.Core.Services.AbsoluteCertificateDetails.IsAbsolute(certificate))
+      {
+         var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId);
+         if (session == null || session.DiskCardId != certificate.DiskCardId)
+            throw new InvalidOperationException("Certificate session cannot be verified.");
+         DiskChecker.Core.Services.AbsoluteCertificateDetails.Hydrate(certificate, session);
+         return;
+      }
+
       if(_seekLatencyGraphSamples.Count == 0 && sessionId > 0)
       {
          _seekLatencyGraphSamples = await LoadSeekLatencySamplesAsync(sessionId);
