@@ -1933,7 +1933,7 @@ public class DiskCardTestService
       return Severity(candidate) > Severity(current) ? candidate : current;
    }
 
-   private static string GetWorseGrade(string first, string second)
+   internal static string GetWorseGrade(string first, string second)
    {
       return GradeSeverity(NormalizeGrade(first)) >= GradeSeverity(NormalizeGrade(second)) ? first : second;
    }
