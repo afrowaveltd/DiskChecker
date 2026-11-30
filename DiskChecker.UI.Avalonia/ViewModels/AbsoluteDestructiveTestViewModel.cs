@@ -18,6 +18,7 @@ using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
+using LiveChartsCore.SkiaSharpView.Painting.Effects;
 using SkiaSharp;
 
 namespace DiskChecker.UI.Avalonia.ViewModels;
@@ -97,6 +98,18 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private DateTime _phaseStartTime;
     private DateTime _lastUiUpdate = DateTime.MinValue;
     private SanitizationPassCounters? _sanitizeCounters;
+    private readonly ISettingsService? _appearanceSettings;
+    private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
+    private int _activeSanitizePass;
+    private bool _activeSanitizeWrite;
+    public global::Avalonia.Media.IBrush Pass1WriteBrush => LegendBrush(1, true);
+    public global::Avalonia.Media.IBrush Pass1ReadBrush => LegendBrush(1, false);
+    public global::Avalonia.Media.IBrush Pass2WriteBrush => LegendBrush(2, true);
+    public global::Avalonia.Media.IBrush Pass2ReadBrush => LegendBrush(2, false);
+    public double Pass1WriteWidth => StyleFor(1, true).Width;
+    public double Pass1ReadWidth => StyleFor(1, false).Width;
+    public double Pass2WriteWidth => StyleFor(2, true).Width;
+    public double Pass2ReadWidth => StyleFor(2, false).Width;
     private const int UiUpdateThrottleMs = 100; // Update UI max every 100ms
     private IPowerManagementSession? _powerSession;
 
@@ -275,13 +288,15 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         TestCompletionNotificationService notificationService,
         IPowerManagementService powerManagementService,
         IDiskTemperatureMonitor temperatureMonitor,
-        DestructiveTargetGuard? targetGuard = null)
+        DestructiveTargetGuard? targetGuard = null,
+        ISettingsService? appearanceSettings = null)
     {
         _navigationService = navigationService;
         _selectedDiskService = selectedDiskService;
         _dialogService = dialogService;
         _sanitizationService = sanitizationService;
         _targetGuard = targetGuard;
+        _appearanceSettings = appearanceSettings;
         _seekTestService = seekTestService;
         _smartaProvider = smartaProvider;
         _smartCheckService = smartCheckService;
@@ -312,29 +327,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         SmartCurrentSummary = L.Get("DestructiveTest.Waiting");
 
         // LiveCharts setup
-        CurrentPhaseSeries = new ISeries[]
-        {
-            new LineSeries<ObservablePoint>
-            {
-                Name = L.Get("Write"),
-                Values = _currentPhasePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(239, 68, 68), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = L.Get("Read"),
-                Values = _readPhasePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            }
-        };
+        SetCurrentPhaseStyle(_chartAppearance.ActiveWrite, _currentPhasePoints);
 
         CurrentPhaseXAxes = new Axis[]
         {
@@ -359,52 +352,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
         };
 
-        // Sanitization chart – two passes with distinct colors
-        // Pass 1: Write=red, Read=green (solid)
-        // Pass 2: Write=dark red, Read=dark green (dashed feel via different shade)
-        SanitizeChartSeries = new ISeries[]
-        {
-            new LineSeries<ObservablePoint>
-            {
-                Name = "1. Zápis",
-                Values = _sanitizePass1WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(239, 68, 68), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = "1. Čtení",
-                Values = _sanitizePass1ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = "2. Zápis",
-                Values = _sanitizePass2WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(185, 28, 28), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = "2. Čtení",
-                Values = _sanitizePass2ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(21, 128, 61), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            }
-        };
+        RebuildSanitizeChart();
 
         SanitizeChartXAxes = new Axis[]
         {
@@ -438,9 +386,9 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 Values = _seekFullStrokePoints,
                 Fill = null,
                 GeometrySize = 3,
-                GeometryFill = new SolidColorPaint(SKColors.DodgerBlue),
-                GeometryStroke = new SolidColorPaint(SKColors.DodgerBlue, 1),
-                Stroke = new SolidColorPaint(SKColors.DodgerBlue, 1.5f),
+                GeometryFill = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color)),
+                GeometryStroke = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color), 1),
+                Stroke = CreateChartStroke(_chartAppearance.Seek),
                 LineSmoothness = 0,
                 AnimationsSpeed = TimeSpan.Zero
             }
@@ -493,6 +441,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     {
         try
         {
+            await ReloadChartAppearanceAsync();
             StatusMessage = L.Get("DestructiveTest.Status.CheckingSmart");
 
             // Use pre-detected SMART support flag to avoid device contention
@@ -621,6 +570,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                     L.Get("DestructiveTest.PowerManagementWarning"));
             }
 
+            await ReloadChartAppearanceAsync();
             await RunAllPhasesAsync(_testCancellation.Token);
         }
         catch (OperationCanceledException)
@@ -759,9 +709,9 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 Values = points,
                 Fill = null,
                 GeometrySize = 3,
-                GeometryFill = new SolidColorPaint(SKColors.DodgerBlue),
-                GeometryStroke = new SolidColorPaint(SKColors.DodgerBlue, 1),
-                Stroke = new SolidColorPaint(SKColors.DodgerBlue, 1.5f),
+                GeometryFill = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color)),
+                GeometryStroke = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color), 1),
+                Stroke = CreateChartStroke(_chartAppearance.Seek),
                 LineSmoothness = 0,
                 AnimationsSpeed = TimeSpan.Zero
             }
@@ -809,69 +759,82 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         RebuildSanitizeChart();
     }
 
+    private ChartLineStyle StyleFor(int pass, bool write) =>
+        _chartAppearance.ForSanitization(write, _activeSanitizePass == pass && _activeSanitizeWrite == write);
+
+    private global::Avalonia.Media.IBrush LegendBrush(int pass, bool write) =>
+        new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(StyleFor(pass, write).Color));
+
+    internal static SolidColorPaint CreateChartStroke(ChartLineStyle style)
+    {
+        var paint = new SolidColorPaint(SKColor.Parse(style.Color), (float)style.Width);
+        if (style.Pattern == ChartLinePattern.Dashed)
+            paint.PathEffect = new DashEffect(new float[] { 9, 5 });
+        else if (style.Pattern == ChartLinePattern.Dotted)
+            paint.PathEffect = new DashEffect(new float[] { 2, 5 });
+        return paint;
+    }
+
+    private LineSeries<ObservablePoint> CreateChartLine(string name, ObservableCollection<ObservablePoint> points, ChartLineStyle style) =>
+        new()
+        {
+            Name = name, Values = points, Fill = null, GeometrySize = 0,
+            Stroke = CreateChartStroke(style), LineSmoothness = 0, AnimationsSpeed = TimeSpan.Zero
+        };
+
+    private void SetCurrentPhaseStyle(ChartLineStyle style, ObservableCollection<ObservablePoint> points)
+    {
+        CurrentPhaseSeries = new ISeries[] { CreateChartLine("", points, style) };
+    }
+
+    private void SetActiveSanitizePhase(int pass, bool write)
+    {
+        if (_activeSanitizePass == pass && _activeSanitizeWrite == write) return;
+        _activeSanitizePass = pass;
+        _activeSanitizeWrite = write;
+        RebuildSanitizeChart();
+        if (pass > 0)
+            SetCurrentPhaseStyle(_chartAppearance.ForSanitization(write, true),
+                write ? _currentPhasePoints : _readPhasePoints);
+    }
+
     private void RebuildSanitizeChart()
     {
+        var entries = new[]
+        {
+            (Pass: 1, Write: true, Show: ShowSanitizePass1Write, Key: "DestructiveTest.Sanitize.Write1", Points: _sanitizePass1WritePoints),
+            (Pass: 1, Write: false, Show: ShowSanitizePass1Read, Key: "DestructiveTest.Sanitize.Read1", Points: _sanitizePass1ReadPoints),
+            (Pass: 2, Write: true, Show: ShowSanitizePass2Write, Key: "DestructiveTest.Sanitize.Write2", Points: _sanitizePass2WritePoints),
+            (Pass: 2, Write: false, Show: ShowSanitizePass2Read, Key: "DestructiveTest.Sanitize.Read2", Points: _sanitizePass2ReadPoints)
+        };
+        // Add the active series last and give its paint priority when curves overlap.
         var seriesList = new List<ISeries>();
-
-        if (ShowSanitizePass1Write)
+        foreach (var entry in entries.Where(e => e.Show).OrderBy(e => e.Pass == _activeSanitizePass && e.Write == _activeSanitizeWrite))
         {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "1. Zápis",
-                Values = _sanitizePass1WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(239, 68, 68), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
+            var line = CreateChartLine(L.Get(entry.Key), entry.Points, StyleFor(entry.Pass, entry.Write));
+            if (line.Stroke is SolidColorPaint stroke)
+                stroke.ZIndex = entry.Pass == _activeSanitizePass && entry.Write == _activeSanitizeWrite ? 10 : 1;
+            seriesList.Add(line);
         }
-
-        if (ShowSanitizePass1Read)
-        {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "1. Čtení",
-                Values = _sanitizePass1ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
-        }
-
-        if (ShowSanitizePass2Write)
-        {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "2. Zápis",
-                Values = _sanitizePass2WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(185, 28, 28), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
-        }
-
-        if (ShowSanitizePass2Read)
-        {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "2. Čtení",
-                Values = _sanitizePass2ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(21, 128, 61), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
-        }
-
-        // Two-step assignment forces LiveCharts2 SkiaSharp to detect the change and redraw
         SanitizeChartSeries = Array.Empty<ISeries>();
         SanitizeChartSeries = seriesList.ToArray();
+        OnPropertyChanged(nameof(Pass1WriteBrush));
+        OnPropertyChanged(nameof(Pass1ReadBrush));
+        OnPropertyChanged(nameof(Pass2WriteBrush));
+        OnPropertyChanged(nameof(Pass2ReadBrush));
+        OnPropertyChanged(nameof(Pass1WriteWidth));
+        OnPropertyChanged(nameof(Pass1ReadWidth));
+        OnPropertyChanged(nameof(Pass2WriteWidth));
+        OnPropertyChanged(nameof(Pass2ReadWidth));
+    }
+
+    private async Task ReloadChartAppearanceAsync()
+    {
+        _chartAppearance = ChartAppearanceSettings.Normalize(_appearanceSettings == null
+            ? null : await _appearanceSettings.GetChartAppearanceAsync());
+        RebuildSanitizeChart();
+        SetCurrentPhaseStyle(_chartAppearance.ActiveWrite, _currentPhasePoints);
+        RefreshSeekChart();
     }
 
     // ──────────────────────────────────────────────
@@ -946,6 +909,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             await VerifyConfirmedTargetAsync(sanitize1DrivePath, ct);
             var sanitize1DriveSize = _confirmedTarget!.Capacity;
             var counters = ResetSanitizationCounters(sanitize1DriveSize);
+            SetActiveSanitizePhase(1, true);
             _sanitize1Result = await Task.Run(() => _sanitizationService.SanitizeDiskAsync(
                 sanitize1DrivePath,
                 sanitize1DriveSize,
@@ -976,6 +940,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         UpdateTemperature(_temperatureMonitor.CurrentTemperature ?? _smartBaseline?.Temperature ?? 30);
                         UpdateOverallProgress();
 
+                        if (p.IsWritePhase || p.IsReadVerifyPhase)
+                            SetActiveSanitizePhase(1, p.IsWritePhase && !p.IsReadVerifyPhase);
                         // Feed into sanitization chart (pass 1)
                         if (p.IsReadVerifyPhase)
                             _sanitizePass1ReadPoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
@@ -998,6 +964,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 }),
                 ct), ct);
 
+            SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize1Result);
             UpdateSanitizationCounters(counters);
 
@@ -1049,6 +1016,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             await VerifyConfirmedTargetAsync(sanitize2DrivePath, ct);
             var sanitize2DriveSize = _confirmedTarget!.Capacity;
             var counters = ResetSanitizationCounters(sanitize2DriveSize);
+            SetActiveSanitizePhase(2, true);
             _sanitize2Result = await Task.Run(() => _sanitizationService.SanitizeDiskAsync(
                 sanitize2DrivePath,
                 sanitize2DriveSize,
@@ -1078,6 +1046,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         Phases[5].Detail = FormatSanitizationProgressDetail(p);
                         UpdateOverallProgress();
 
+                        if (p.IsWritePhase || p.IsReadVerifyPhase)
+                            SetActiveSanitizePhase(2, p.IsWritePhase && !p.IsReadVerifyPhase);
                         // Feed into sanitization chart (pass 2)
                         if (p.IsReadVerifyPhase)
                             _sanitizePass2ReadPoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
@@ -1100,6 +1070,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 }),
                 ct), ct);
 
+            SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize2Result);
             UpdateSanitizationCounters(counters);
 
@@ -1230,6 +1201,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         _phaseStartTime = DateTime.UtcNow;
         _currentPhasePoints.Clear();
         _readPhasePoints.Clear();
+        SetActiveSanitizePhase(0, false);
+        if (index is 2 or 3 or 4) SetCurrentPhaseStyle(_chartAppearance.Seek, _currentPhasePoints);
         TryRecoveryUpdate(j => j.Checkpoint("Phase_" + index + "_" + name, 0, 0, 0));
 
         try
