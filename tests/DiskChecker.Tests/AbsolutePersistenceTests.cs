@@ -32,7 +32,7 @@ public sealed class AbsolutePersistenceTests
         var saved = await service.SaveAbsoluteDestructiveAsync(drive, session, ct);
         Assert.Equal(run, saved.SessionId);
         Assert.Equal(start, saved.StartedAt);
-        Assert.True(await service.IsRecoveryRunDurableAsync(run, null, ct, TestType.AbsoluteDestructive));
+        Assert.True(await service.IsRecoveryRunDurableAsync(run, TestType.AbsoluteDestructive, null, ct));
         db.ChangeTracker.Clear();
         var retry = await service.SaveAbsoluteDestructiveAsync(drive, MakeSession(run, start), ct);
         Assert.Equal(saved.Id, retry.Id);
@@ -71,7 +71,7 @@ public sealed class AbsolutePersistenceTests
     {
         SessionId = run, StartedAt = start, CompletedAt = start.AddHours(2),
         Duration = TimeSpan.FromHours(2), TestType = TestType.AbsoluteDestructive,
-        Status = TestStatus.Completed, Result = TestResult.Pass, IsDestructive = true,
+        Status = TestStatus.Completed, Result = DiskChecker.Core.Models.TestResult.Pass, IsDestructive = true,
         Grade = "A", Score = 93, BytesWritten = 2000, BytesRead = 2000,
         SeekResultsJson = "{\"FullStroke\":{}}", Sanitize1ResultJson = "{\"Pass\":1}",
         Sanitize2ResultJson = "{\"Pass\":2}"
