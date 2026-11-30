@@ -441,27 +441,27 @@ public class DiskCardTestService
       {
          AttributeId = 5,
          AttributeName = "Reallocated Sector Count",
-         ValueBefore = 0,
+         ValueBefore = smartaData.ReallocatedSectorCount ?? 0,
          ValueAfter = smartaData.ReallocatedSectorCount ?? 0,
-         Change = smartaData.ReallocatedSectorCount ?? 0
+         Change = 0
       });
 
       session.SmartChanges.Add(new SmartAttributeChange
       {
          AttributeId = 197,
          AttributeName = "Current Pending Sector Count",
-         ValueBefore = 0,
+         ValueBefore = smartaData.PendingSectorCount ?? 0,
          ValueAfter = smartaData.PendingSectorCount ?? 0,
-         Change = smartaData.PendingSectorCount ?? 0
+         Change = 0
       });
 
       session.SmartChanges.Add(new SmartAttributeChange
       {
          AttributeId = 198,
          AttributeName = "Uncorrectable Sector Count",
-         ValueBefore = 0,
+         ValueBefore = smartaData.UncorrectableErrorCount ?? 0,
          ValueAfter = smartaData.UncorrectableErrorCount ?? 0,
-         Change = smartaData.UncorrectableErrorCount ?? 0
+         Change = 0
       });
 
       _dbContext.TestSessions.Add(session);
@@ -760,7 +760,25 @@ public class DiskCardTestService
       var persistedWriteSamples = PrepareSpeedSamplesForPersistence(writeSamples);
       var persistedReadSamples = PrepareSpeedSamplesForPersistence(readSamples);
       var historicalSessions = await LoadRecentPerformanceHistoryAsync(card.Id, cancellationToken);
-      var breakdown = BuildSanitizationScoreBreakdown(result, persistedWriteSamples, persistedReadSamples, smartaData, result.SmartAfter, historicalSessions, card);
+      var actualAfter = smartAfter ?? result.SmartAfter;
+      var breakdown = BuildSanitizationScoreBreakdown(result, persistedWriteSamples, persistedReadSamples, smartaData, actualAfter, historicalSessions, card);
+      if (string.IsNullOrWhiteSpace(borrowedSmartProvenance) && smartaData?.ReallocatedSectorCount is int current)
+      {
+         var previous = await LoadPreviousReallocationCountAsync(card.Id, smartaData, cancellationToken);
+         if (previous.HasValue && current > previous.Value)
+         {
+            var growth = current - previous.Value;
+            breakdown.Findings.Add($"Od předchozího SMART měření vzrostl počet realokovaných sektorů z {previous.Value} na {current} (+{growth}). Doporučujeme sledovat další vývoj.");
+            var adjustedScore = Math.Max(0, breakdown.Score - Math.Min(28d, growth * 6d));
+            breakdown = new SurfaceScoreBreakdown
+            {
+               Score = adjustedScore,
+               Grade = GetWorseGrade(breakdown.Grade, CalculateGrade(adjustedScore)),
+               Health = GetWorseHealth(breakdown.Health, HealthAssessment.Fair),
+               Findings = breakdown.Findings
+            };
+         }
+      }
       // The saved graph intentionally over-represents extrema/stalls. Its
       // arithmetic mean is not the true whole-pass throughput. Prefer the
       // sanitization engine's bytes/time result for certificate averages.
@@ -860,7 +878,7 @@ public class DiskCardTestService
          HealthAssessment = sessionHealth,
          Notes = sessionNotes,
          SmartBefore = smartaData,
-         SmartAfter = smartAfter,
+         SmartAfter = actualAfter,
          WriteSamples = persistedWriteSamples,
          ReadSamples = persistedReadSamples
       };
@@ -1470,9 +1488,9 @@ public class DiskCardTestService
          }
       }
 
-      if (smartaData != null && result.SmartAfter != null)
+      if (smartaData != null && smartAfter != null)
       {
-          var smartDeltaPenalty = ApplySmartDeltaAfterSanitization(smartaData, result.SmartAfter, findings);
+          var smartDeltaPenalty = ApplySmartDeltaAfterSanitization(smartaData, smartAfter, findings);
           score -= smartDeltaPenalty;
       }
 
@@ -1511,7 +1529,23 @@ public class DiskCardTestService
          breakdown.Findings.Add("Sanitizace proběhla bez chyb a průběh výkonu byl stabilní.");
       }
 
-      return smartaData == null ? breakdown : ApplySmartQuality(breakdown, smartaData);
+      var assessed = smartaData == null ? breakdown : ApplySmartQuality(breakdown, smartaData);
+      if (smartAfter != null)
+         assessed = ApplySmartQuality(assessed, smartAfter);
+      if (smartaData != null && smartAfter != null &&
+          (PositiveKnownDelta(smartaData.ReallocatedSectorCount, smartAfter.ReallocatedSectorCount) > 0 ||
+           PositiveKnownDelta(smartaData.PendingSectorCount, smartAfter.PendingSectorCount) > 0 ||
+           PositiveKnownDelta(smartaData.UncorrectableErrorCount, smartAfter.UncorrectableErrorCount) > 0))
+      {
+         return new SurfaceScoreBreakdown
+         {
+            Score = Math.Min(assessed.Score, 59d),
+            Grade = GetWorseGrade(assessed.Grade, "E"),
+            Health = GetWorseHealth(assessed.Health, HealthAssessment.Poor),
+            Findings = assessed.Findings.Distinct(StringComparer.Ordinal).ToList()
+         };
+      }
+      return assessed;
    }
 
    private static double ApplySustainedDropPenalty(int? count, string phase, List<string> findings)
@@ -1677,6 +1711,37 @@ public class DiskCardTestService
           .ToListAsync(cancellationToken);
    }
 
+   private async Task<int?> LoadPreviousReallocationCountAsync(int cardId, SmartaData current, CancellationToken ct)
+   {
+      if (!current.IsSmartAvailable || current.IsDiagnosticInvalid ||
+          !DriveIdentityResolver.IsReliableSerialNumber(current.SerialNumber))
+         return null;
+      var candidates = await _dbContext.TestSessions.AsNoTracking()
+         .Where(s => s.DiskCardId == cardId && s.Status == TestStatus.Completed &&
+            (s.SmartAfterJson != null ||
+             ((s.TestType == TestType.SmartShort || s.TestType == TestType.SmartExtended ||
+               s.TestType == TestType.SmartConveyance) && s.SmartBeforeJson != null)))
+         .OrderByDescending(s => s.StartedAt).Take(10)
+         .Select(s => s.SmartAfterJson ?? s.SmartBeforeJson)
+         .ToListAsync(ct);
+      foreach (var json in candidates)
+      {
+         if (string.IsNullOrWhiteSpace(json)) continue;
+         try
+         {
+            var previous = System.Text.Json.JsonSerializer.Deserialize<SmartaData>(json);
+            if (previous is { IsSmartAvailable: true, IsDiagnosticInvalid: false, ReallocatedSectorCount: not null } &&
+                DriveIdentityResolver.NormalizeSerial(previous.SerialNumber) ==
+                    DriveIdentityResolver.NormalizeSerial(current.SerialNumber) &&
+                (!previous.PowerOnHours.HasValue || !current.PowerOnHours.HasValue ||
+                 previous.PowerOnHours.Value <= current.PowerOnHours.Value))
+               return previous.ReallocatedSectorCount;
+         }
+         catch (System.Text.Json.JsonException) { }
+      }
+      return null;
+   }
+
    private SurfaceScoreBreakdown ApplySmartQuality(SurfaceScoreBreakdown breakdown, SmartaData? smartaData)
    {
       if(smartaData == null)
@@ -1787,9 +1852,9 @@ public class DiskCardTestService
       {
          AttributeId = attributeId,
          AttributeName = attributeName,
-         ValueBefore = 0,
+         ValueBefore = value.Value,
          ValueAfter = value.Value,
-         Change = value.Value
+         Change = 0
       });
    }
 
@@ -1855,7 +1920,7 @@ public class DiskCardTestService
    private static bool HasSmartPrefail(SmartaData smartaData)
    {
       return !smartaData.IsHealthy ||
-             smartaData.ReallocatedSectorCount is > 0 ||
+             smartaData.ReallocatedSectorCount is >= QualityCalculator.ReallocationWarningLimit ||
              smartaData.PendingSectorCount is > 0 ||
              smartaData.UncorrectableErrorCount is > 0 ||
              smartaData.MediaErrors is > 0 ||
@@ -1868,9 +1933,9 @@ public class DiskCardTestService
       return Severity(candidate) > Severity(current) ? candidate : current;
    }
 
-   private static string GetWorseGrade(string first, string second)
+   internal static string GetWorseGrade(string first, string second)
    {
-      return GradeSeverity(NormalizeGrade(first)) >= GradeSeverity(NormalizeGrade(second)) ? second : first;
+      return GradeSeverity(NormalizeGrade(first)) >= GradeSeverity(NormalizeGrade(second)) ? first : second;
    }
 
    private static int GradeSeverity(string grade)
@@ -1924,25 +1989,28 @@ public class DiskCardTestService
       return drive.IsRemovable ? "USB" : "Unknown";
    }
 
+   private static int PositiveKnownDelta(int? before, int? after) =>
+       before.HasValue && after.HasValue && after.Value > before.Value ? after.Value - before.Value : 0;
+
    private static double ApplySmartDeltaAfterSanitization(SmartaData smartBefore, SmartaData smartAfter, List<string> findings)
    {
         var penalty = 0d;
 
-        var reallocatedDelta = (smartAfter.ReallocatedSectorCount ?? 0) - (smartBefore.ReallocatedSectorCount ?? 0);
+        var reallocatedDelta = PositiveKnownDelta(smartBefore.ReallocatedSectorCount, smartAfter.ReallocatedSectorCount);
         if (reallocatedDelta > 0)
         {
             findings.Add($"Po kompletním přepisu narostl počet realokovaných sektorů o {reallocatedDelta}. To je silný signál degradace povrchu.");
             penalty += Math.Min(28d, reallocatedDelta * 6d);
         }
 
-        var pendingDelta = (smartAfter.PendingSectorCount ?? 0) - (smartBefore.PendingSectorCount ?? 0);
+        var pendingDelta = PositiveKnownDelta(smartBefore.PendingSectorCount, smartAfter.PendingSectorCount);
         if (pendingDelta > 0)
         {
             findings.Add($"Po testu narostl počet pending sektorů o {pendingDelta}. Disk může mít nestabilní nebo obtížně čitelné oblasti.");
             penalty += Math.Min(24d, pendingDelta * 5d);
         }
 
-        var uncorrectableDelta = (smartAfter.UncorrectableErrorCount ?? 0) - (smartBefore.UncorrectableErrorCount ?? 0);
+        var uncorrectableDelta = PositiveKnownDelta(smartBefore.UncorrectableErrorCount, smartAfter.UncorrectableErrorCount);
         if (uncorrectableDelta > 0)
         {
             findings.Add($"Po testu narostl počet neopravených chyb o {uncorrectableDelta}. To ukazuje na vážný problém média.");

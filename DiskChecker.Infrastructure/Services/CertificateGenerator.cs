@@ -211,12 +211,12 @@ public class CertificateGenerator : ICertificateGenerator
                 try { session.SmartAfter = JsonSerializer.Deserialize<SmartaData>(session.SmartAfterJson); } catch { /* ignore malformed JSON */ }
             }
 
-            var reallocatedSectors = session.SmartBefore?.ReallocatedSectorCount
+            var reallocatedSectors = session.SmartAfter?.ReallocatedSectorCount ?? session.SmartBefore?.ReallocatedSectorCount
                 ?? GetSmartAttributeValue(session, 5) ?? 0;
-            var pendingSectors = session.SmartBefore?.PendingSectorCount
+            var pendingSectors = session.SmartAfter?.PendingSectorCount ?? session.SmartBefore?.PendingSectorCount
                 ?? GetSmartAttributeValue(session, 197) ?? 0;
-            var powerOnHours = session.SmartBefore?.PowerOnHours ?? diskCard.PowerOnHours ?? 0;
-            var powerCycles = session.SmartBefore?.PowerCycleCount ?? diskCard.PowerCycleCount ?? 0;
+            var powerOnHours = session.SmartAfter?.PowerOnHours ?? session.SmartBefore?.PowerOnHours ?? diskCard.PowerOnHours ?? 0;
+            var powerCycles = session.SmartAfter?.PowerCycleCount ?? session.SmartBefore?.PowerCycleCount ?? diskCard.PowerCycleCount ?? 0;
 
             // Do not clone full sample collections here. Large sanitization runs can contain
             // millions of samples; duplicating them for certificate generation was the
@@ -291,7 +291,7 @@ public class CertificateGenerator : ICertificateGenerator
                 TemperatureRange = session.StartTemperature.HasValue && session.MaxTemperature.HasValue
                     ? $"{session.StartTemperature.Value}°C - {session.MaxTemperature.Value}°C"
                     : "N/A",
-                SmartPassed = session.SmartBefore?.IsHealthy ?? (reallocatedSectors == 0 && pendingSectors == 0),
+                SmartPassed = (session.SmartBefore?.IsHealthy ?? true) && (session.SmartAfter?.IsHealthy ?? true) && (session.SmartBefore != null || session.SmartAfter != null || (reallocatedSectors == 0 && pendingSectors == 0)),
                 PowerOnHours = powerOnHours,
                 PowerCycles = powerCycles,
                 ReallocatedSectors = reallocatedSectors,
@@ -1546,7 +1546,9 @@ public class CertificateGenerator : ICertificateGenerator
         if (session.SmartBefore != null)
         {
             if (session.SmartBefore.ReallocatedSectorCount > 0)
-                score -= (double)(session.SmartBefore.ReallocatedSectorCount.Value * 3);
+                score -= session.SmartBefore.ReallocatedSectorCount.Value < DiskChecker.Core.Services.QualityCalculator.ReallocationWarningLimit
+                    ? session.SmartBefore.ReallocatedSectorCount.Value
+                    : Math.Min(60d, session.SmartBefore.ReallocatedSectorCount.Value * 3d);
             if (session.SmartBefore.PendingSectorCount > 0)
                 score -= (double)(session.SmartBefore.PendingSectorCount.Value * 5);
             if (session.SmartBefore.UncorrectableErrorCount > 0)
@@ -1902,7 +1904,7 @@ public class CertificateGenerator : ICertificateGenerator
             return true;
         }
 
-        if (session.SmartChanges.Any(c => IsCriticalSmartAttribute(c.AttributeId) && c.Change > 0))
+        if (HasConfirmedCriticalChange(session))
         {
             return true;
         }
@@ -1946,10 +1948,33 @@ public class CertificateGenerator : ICertificateGenerator
                session.SmartBefore?.PendingSectorCount is > 0 ||
                session.SmartAfter?.ReallocatedSectorCount is > 0 ||
                session.SmartAfter?.PendingSectorCount is > 0 ||
-               session.SmartChanges.Any(c => IsCriticalSmartAttribute(c.AttributeId) && c.Change > 0);
+               HasConfirmedCriticalChange(session);
     }
 
-    private static int SmartDelta(int? before, int? after) => Math.Max(0, (after ?? 0) - (before ?? 0));
+    private static int SmartDelta(int? before, int? after) =>
+        before.HasValue && after.HasValue && after.Value > before.Value ? after.Value - before.Value : 0;
+
+    private static bool HasConfirmedCriticalChange(TestSession session)
+    {
+        // Old releases represented a single snapshot as a change from zero.
+        foreach (var change in session.SmartChanges.Where(c => IsCriticalSmartAttribute(c.AttributeId) && c.Change > 0))
+        {
+            long? baseline = change.AttributeId switch
+            {
+                5 => session.SmartBefore?.ReallocatedSectorCount,
+                197 => session.SmartBefore?.PendingSectorCount,
+                198 => session.SmartBefore?.UncorrectableErrorCount,
+                187 => session.SmartBefore?.MediaErrors,
+                _ => session.SmartBefore?.Attributes.FirstOrDefault(a => a.Id == change.AttributeId)?.RawValue
+            };
+            if (change.ValueBefore == 0 && baseline is > 0 && change.ValueAfter == baseline.Value)
+                continue;
+            if (change.ValueBefore == 0 && !baseline.HasValue)
+                continue;
+            return true;
+        }
+        return false;
+    }
 
     private static bool IsCriticalSmartAttribute(int attributeId) => attributeId is 5 or 187 or 197 or 198 or 199;
     private static string ResolveDisplaySerial(string? smartSerial, string? storedSerial)
