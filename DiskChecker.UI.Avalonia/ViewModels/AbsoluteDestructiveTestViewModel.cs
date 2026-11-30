@@ -2017,7 +2017,11 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             var storage = (_appearanceSettings as SettingsService)?.StartupDatabaseStorageSettings;
             var detail = SanitizationSaveDiagnostics.Describe(ex, storage);
-            _saveFailure = L.Get(SanitizationSaveDiagnostics.FailureStatusKey(_sessionPersisted), detail);
+            _saveFailure = L.Get(_sessionPersisted
+                ? "DestructiveTest.Status.ArtifactsSaveFailed"
+                : "DestructiveTest.Status.SessionSaveFailed", detail);
+            if (_recoveryJournal != null)
+                _saveFailure += Environment.NewLine + _recoveryJournal.FilePath;
             StatusMessage = _saveFailure;
             return false;
         }
