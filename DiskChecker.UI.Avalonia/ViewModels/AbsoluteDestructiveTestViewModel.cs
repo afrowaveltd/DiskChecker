@@ -96,6 +96,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private DateTime _testStartTime;
     private DateTime _phaseStartTime;
     private DateTime _lastUiUpdate = DateTime.MinValue;
+    private SanitizationPassCounters? _sanitizeCounters;
     private const int UiUpdateThrottleMs = 100; // Update UI max every 100ms
     private IPowerManagementSession? _powerSession;
 
@@ -599,6 +600,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         IsCertificateReady = false;
         Certificate = null;
         OverallProgress = 0;
+        ResetSanitizationCounters(_confirmedTarget!.Capacity);
 
         // Reset all phases
         foreach (var p in Phases) { p.Status = TestPhaseStatus.Pending; p.Detail = string.Empty; p.ProgressPercent = 0; }
@@ -943,6 +945,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             var sanitize1DrivePath = SelectedDrive!.Path;
             await VerifyConfirmedTargetAsync(sanitize1DrivePath, ct);
             var sanitize1DriveSize = _confirmedTarget!.Capacity;
+            var counters = ResetSanitizationCounters(sanitize1DriveSize);
             _sanitize1Result = await Task.Run(() => _sanitizationService.SanitizeDiskAsync(
                 sanitize1DrivePath,
                 sanitize1DriveSize,
@@ -966,7 +969,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_disposed) return;
+                        if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[1].ProgressPercent = p.ProgressPercent;
                         Phases[1].Detail = FormatSanitizationProgressDetail(p);
@@ -985,19 +988,18 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         else
                             _currentPhasePoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
 
-                        // Update data counters
-                        var totalGB = SelectedDrive!.TotalSize / (1024.0 * 1024.0 * 1024.0);
-                        var writtenGB = totalGB * p.ProgressPercent / 100.0;
-                        SanitizeDataWritten = $"Zapsáno: {writtenGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
-                        if (p.IsReadVerifyPhase)
+                        // Update each counter from actual bytes, only for its own I/O phase.
+                        if (counters.Observe(p))
                         {
-                            var readGB = totalGB * p.ProgressPercent / 100.0;
-                            SanitizeDataRead = $"Přečteno: {readGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
+                            UpdateSanitizationCounters(counters);
+                            SanitizeProgressPercent = p.ProgressPercent;
                         }
-                        SanitizeProgressPercent = p.ProgressPercent;
                     });
                 }),
                 ct), ct);
+
+            counters.ObserveResult(_sanitize1Result);
+            UpdateSanitizationCounters(counters);
 
             // Capture SMART after first sanitization
             _smartAfterSanitize1 = await CaptureSmartAsync(ct);
@@ -1046,6 +1048,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             var sanitize2DrivePath = SelectedDrive!.Path;
             await VerifyConfirmedTargetAsync(sanitize2DrivePath, ct);
             var sanitize2DriveSize = _confirmedTarget!.Capacity;
+            var counters = ResetSanitizationCounters(sanitize2DriveSize);
             _sanitize2Result = await Task.Run(() => _sanitizationService.SanitizeDiskAsync(
                 sanitize2DrivePath,
                 sanitize2DriveSize,
@@ -1069,7 +1072,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_disposed) return;
+                        if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[5].ProgressPercent = p.ProgressPercent;
                         Phases[5].Detail = FormatSanitizationProgressDetail(p);
@@ -1087,19 +1090,18 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         else
                             _currentPhasePoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
 
-                        // Update data counters
-                        var totalGB = SelectedDrive!.TotalSize / (1024.0 * 1024.0 * 1024.0);
-                        var writtenGB = totalGB * p.ProgressPercent / 100.0;
-                        SanitizeDataWritten = $"Zapsáno: {writtenGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
-                        if (p.IsReadVerifyPhase)
+                        // Update each counter from actual bytes, only for its own I/O phase.
+                        if (counters.Observe(p))
                         {
-                            var readGB = totalGB * p.ProgressPercent / 100.0;
-                            SanitizeDataRead = $"Přečteno: {readGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
+                            UpdateSanitizationCounters(counters);
+                            SanitizeProgressPercent = p.ProgressPercent;
                         }
-                        SanitizeProgressPercent = p.ProgressPercent;
                     });
                 }),
                 ct), ct);
+
+            counters.ObserveResult(_sanitize2Result);
+            UpdateSanitizationCounters(counters);
 
             // Finalize adaptive sampler for pass 2
             _samplerPass2?.FinalizePhase();
@@ -2317,6 +2319,26 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     {
         var gb = bytes / (1024.0 * 1024.0 * 1024.0);
         return gb >= 1024 ? $"{gb / 1024:F2} TB" : $"{gb:F0} GB";
+    }
+
+    private SanitizationPassCounters ResetSanitizationCounters(long capacity)
+    {
+        var counters = new SanitizationPassCounters(capacity);
+        _sanitizeCounters = counters;
+        _lastUiUpdate = DateTime.MinValue;
+        SanitizeProgressPercent = 0;
+        UpdateSanitizationCounters(counters);
+        return counters;
+    }
+
+    private void UpdateSanitizationCounters(SanitizationPassCounters counters)
+    {
+        if (!ReferenceEquals(_sanitizeCounters, counters)) return;
+        const double bytesPerGiB = 1024d * 1024d * 1024d;
+        string Format(long bytes) =>
+            $"{bytes / bytesPerGiB:F1} / {counters.Capacity / bytesPerGiB:F1} GiB ({(counters.Capacity > 0 ? 100d * bytes / counters.Capacity : 0):F0}%)";
+        SanitizeDataWritten = $"Zapsáno: {Format(counters.Written)}";
+        SanitizeDataRead = $"Přečteno: {Format(counters.Read)}";
     }
 
     private static string FormatSanitizationProgressDetail(SanitizationProgress progress)
