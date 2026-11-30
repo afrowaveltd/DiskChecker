@@ -192,20 +192,26 @@ namespace DiskChecker.UI.Avalonia.ViewModels
 
         private async Task DeleteReportAsync()
         {
-            if (SelectedReport == null) return;
+            var report = SelectedReport;
+            if (report == null) return;
 
             try
             {
-                var confirmation = await _dialogService.ShowConfirmationAsync(
-                    L.Get("Common.Confirmation"), 
-                    string.Format(L.Get("Report.DeleteConfirmMessage"), SelectedReport.Title, SelectedReport.TestDate.ToString("dd.MM.yyyy HH:mm")));
-                
+                var confirmation = await _dialogService.ShowDangerConfirmationAsync(
+                    L.Get("Common.Confirmation"),
+                    $"{L.Get("Report.DeleteConfirmMessage")}\n\n{report.Title}\n{report.TestDate:dd.MM.yyyy HH:mm}");
                 if (confirmation)
                 {
-                    // Note: In a real implementation, we would delete from the repository
-                    // For now, we'll just remove from the UI list
-                    Reports.Remove(SelectedReport);
-                    SelectedReport = null;
+                    var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(report.Id);
+                    if (session == null || session.DiskCardId != report.DiskCardId)
+                        throw new InvalidOperationException(L.Get("Common.CardNotFound"));
+                    await _diskCardRepository.DeleteTestSessionAsync(report.Id);
+                    var current = Reports.FirstOrDefault(item => item.Id == report.Id);
+                    if (current != null)
+                        Reports.Remove(current);
+                    if (SelectedReport?.Id == report.Id)
+                        SelectedReport = null;
+                    ApplyFilter();
                     StatusMessage = "Test úspěšně odstraněn";
                 }
             }
@@ -308,7 +314,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         /// </summary>
         private async Task OpenFullReportAsync()
         {
-            if (SelectedReport == null)
+            var report = SelectedReport;
+            if (report == null)
             {
                 return;
             }
@@ -318,7 +325,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 SetLoadingState(true, "Připravuji generování plného reportu...", 0);
 
                 UpdateProgress("Načítám kartu disku...", 5);
-                var card = await _diskCardRepository.GetByIdAsync(SelectedReport.DiskCardId);
+                var card = await _diskCardRepository.GetByIdAsync(report.DiskCardId);
                 if (card == null)
                 {
                     await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Common.CardNotFound"));
@@ -326,8 +333,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 }
 
                 UpdateProgress("Načítám data testu...", 15);
-                var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(SelectedReport.Id);
-                if (session == null)
+                var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(report.Id);
+                if (session == null || session.DiskCardId != card.Id)
                 {
                     await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Common.CardNotFound"));
                     return;
@@ -341,7 +348,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 if (session.TestType == TestType.Sanitization || session.BytesWritten > 0 || session.BytesRead > 0)
                 {
                     (writeSamples, readSamples, reducedMode) = await LoadSpeedSamplesProgressiveAsync(
-                        SelectedReport.Id,
+                        report.Id,
                         modulo: 100,
                         maxRemainders: 12,
                         progressStart: 28,
@@ -353,7 +360,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 List<TestError> testErrors;
                 try
                 {
-                    testErrors = await _diskCardRepository.GetTestErrorsAsync(SelectedReport.Id, 100);
+                    testErrors = await _diskCardRepository.GetTestErrorsAsync(report.Id, 100);
                 }
                 catch (DbException ex) when (IsDiskFullLike(ex))
                 {
