@@ -223,7 +223,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     public ObservableCollection<ObservablePoint> CurrentPhasePoints => _currentPhasePoints;
     public ObservableCollection<ObservablePoint> ReadPhasePoints => _readPhasePoints;
 
-    public ISeries[] CurrentPhaseSeries { get; }
+    [ObservableProperty] private ISeries[] _currentPhaseSeries = Array.Empty<ISeries>();
 
     public Axis[] CurrentPhaseXAxes { get; }
 
