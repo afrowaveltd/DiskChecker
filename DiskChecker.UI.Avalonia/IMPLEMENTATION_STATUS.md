@@ -1,5 +1,9 @@
 # Avalonia UI implementation status
 
+## 2026-11-30 — absolute destructive persistence failure
+
+PR #44 now also moves absolute result persistence to DiskCardTestService, sharing sanitization's stable identity, preflight, independently committed session and later certificate/PDF steps. Recovery journal retains terminal absolute session, not only phase metadata; Show Certificate retries frozen result in the current instance (no disk I/O). Separate CS/EN diagnostics for session vs artifact failure. Existing raw I/O and partition safety guards retained. Earlier reports of green CI predate this change; current final-head CI, real UI failure/retry and hardware acceptance pending. No automatic restart import of absolute results; no retroactive recovery promise for old metadata-only sidecars. See root A0a/status.
+
 ## 2026-11-30 — active release handoff
 
 Read root [AGENTS.md](../AGENTS.md), [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md) and [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md) first. PR #44 contains the new absolute test 3-page PDF, phase counters and persisted chart styles; its last inspected head passed four CI workflows, but is not merged and needs paired-export regression/review and physical/visual acceptance. Apply shared chart appearance to the remaining Avalonia graphs before 1.0 in small test-first slices; graphical picker, accessible line patterns, legend and active/reference layering. No PDF appearance redesign, no broad UI rewrite. Follow root A0–A4; older entries below are historical.
