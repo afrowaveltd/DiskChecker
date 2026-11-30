@@ -66,6 +66,52 @@ public sealed class DestructiveTargetGuardTests
                 DestructiveTargetIdentity.Capture(original), original.Path, TestContext.Current.CancellationToken));
     }
 
+    [Theory]
+    [InlineData("WD-EXAMPLE12345", false, true)]
+    [InlineData("WD-REPLACEMENT", false, false)]
+    [InlineData("WD-EXAMPLE12345", true, false)]
+    [InlineData(null, false, false)]
+    public async Task SmartSelectedSerialRequiresMatchingFreshSmartIdentity(string? freshSerial, bool cached, bool allowed)
+    {
+        var original = Disk("WD-EXAMPLE12345");
+        original.SerialNumberFromSmart = true;
+        var live = Disk("USB-BRIDGE-1234");
+        var detection = Substitute.For<IDiskDetectionService>();
+        detection.GetDriveAsync(original.Path, Arg.Any<CancellationToken>()).Returns(Task.FromResult<CoreDriveInfo?>(live));
+        var smart = Substitute.For<ISmartaProvider>();
+        smart.GetFreshSmartaDataAsync(original.Path, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<SmartaData?>(freshSerial == null ? null :
+                new SmartaData { SerialNumber = freshSerial, IsFromCache = cached }));
+        var guard = new DestructiveTargetGuard(detection, Settings(), smart);
+        var verify = () => guard.VerifyAsync(DestructiveTargetIdentity.Capture(original), original.Path, TestContext.Current.CancellationToken);
+        if (allowed)
+            await verify();
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(verify);
+        await smart.Received(1).GetFreshSmartaDataAsync(original.Path, Arg.Any<CancellationToken>());
+        await smart.DidNotReceive().GetSmartaDataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SmartIdentityCannotOverrideChangedCapacityOrProtectedDisk()
+    {
+        var original = Disk("WD-EXAMPLE12345");
+        original.SerialNumberFromSmart = true;
+        var live = Disk("USB-BRIDGE-1234");
+        live.TotalSize--;
+        var detection = Substitute.For<IDiskDetectionService>();
+        detection.GetDriveAsync(original.Path, Arg.Any<CancellationToken>()).Returns(Task.FromResult<CoreDriveInfo?>(live));
+        var smart = Substitute.For<ISmartaProvider>();
+        var guard = new DestructiveTargetGuard(detection, Settings(), smart);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => guard.VerifyAsync(
+            DestructiveTargetIdentity.Capture(original), original.Path, TestContext.Current.CancellationToken));
+        live.TotalSize = original.TotalSize;
+        live.IsSystemDisk = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => guard.VerifyAsync(
+            DestructiveTargetIdentity.Capture(original), original.Path, TestContext.Current.CancellationToken));
+        await smart.DidNotReceive().GetFreshSmartaDataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task IdentitySnapshotIsNotChangedWhenUiSelectionObjectIsMutated()
     {
