@@ -43,6 +43,65 @@ public sealed class AbsolutePersistenceTests
     }
 
     [Fact]
+    public async Task FailedInsertRetainsJournalAndRetryDoesNotDoubleCount()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Path.Combine(Path.GetTempPath(), "DiskChecker-Absolute-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync(ct);
+            var options = new DbContextOptionsBuilder<DiskCheckerDbContext>().UseSqlite(connection).Options;
+            await using var db = new DiskCheckerDbContext(options);
+            await db.Database.EnsureCreatedAsync(ct);
+            var service = new DiskCardTestService(db, Substitute.For<IQualityCalculator>(), null, Substitute.For<ICertificateGenerator>());
+            var drive = FakeDrive();
+            var journal = new LongTestRecoveryJournal(drive, "AbsoluteDestructive", directoryOverride: folder);
+            var start = DateTime.UtcNow.AddHours(-2);
+            journal.FinishAbsoluteDestructive(MakeSession(journal.RunId, start));
+
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE TRIGGER fail_absolute BEFORE INSERT ON TestSessions BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END;", ct);
+            await Assert.ThrowsAsync<DbUpdateException>(() =>
+                service.SaveAbsoluteDestructiveAsync(drive, MakeSession(journal.RunId, start), ct));
+            Assert.False(await service.IsRecoveryRunDurableAsync(journal.RunId, TestType.AbsoluteDestructive, cancellationToken: ct));
+            Assert.Equal(0, await db.TestSessions.CountAsync(ct));
+            Assert.Equal(0, (await db.DiskCards.SingleAsync(ct)).TestCount);
+            Assert.Equal(journal.RunId, Assert.Single(LongTestRecoveryJournal.Inspect(folder)).Snapshot!.FinalAbsoluteSession!.SessionId);
+
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_absolute;", ct);
+            var saved = await service.SaveAbsoluteDestructiveAsync(drive, MakeSession(journal.RunId, start), ct);
+            Assert.Equal(journal.RunId, saved.SessionId);
+            Assert.Equal(1, (await db.DiskCards.SingleAsync(ct)).TestCount);
+            journal.MarkDatabaseSaved(saved.SessionId);
+            Assert.True(File.Exists(journal.FilePath));
+            Assert.False(journal.DeleteAfterVerification(_ => true));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public async Task RecoveryGuidCannotBeReusedForDifferentDiskOnSamePath()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(ct);
+        var options = new DbContextOptionsBuilder<DiskCheckerDbContext>().UseSqlite(connection).Options;
+        await using var db = new DiskCheckerDbContext(options);
+        await db.Database.EnsureCreatedAsync(ct);
+        var service = new DiskCardTestService(db, Substitute.For<IQualityCalculator>(), null, Substitute.For<ICertificateGenerator>());
+        var run = Guid.NewGuid();
+        var start = DateTime.UtcNow.AddHours(-2);
+        await service.SaveAbsoluteDestructiveAsync(FakeDrive(), MakeSession(run, start), ct);
+        var other = FakeDrive();
+        other.SerialNumber = "ABSOLUTE-DIFFERENT-FIXTURE";
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.SaveAbsoluteDestructiveAsync(other, MakeSession(run, start), ct));
+        Assert.Equal(1, await db.TestSessions.CountAsync(ct));
+        Assert.Equal(1, await db.DiskCards.CountAsync(ct));
+    }
+
+    [Fact]
     public void AbsoluteTerminalEvidenceSurvivesWithoutDatabase()
     {
         var folder = Path.Combine(Path.GetTempPath(), "DiskChecker-Absolute-" + Guid.NewGuid().ToString("N"));
