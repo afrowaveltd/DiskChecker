@@ -5,18 +5,18 @@ using DiskChecker.Core.Models;
 namespace DiskChecker.UI.Avalonia.Services;
 
 /// <summary>A snapshot of the physical target selected before a destructive operation.</summary>
-public sealed record DestructiveTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical)
+public sealed record DestructiveTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical, bool SerialFromSmart = false)
 {
     public static DestructiveTargetIdentity Capture(CoreDriveInfo drive) =>
         new(drive.Path, drive.TotalSize, DriveIdentityResolver.NormalizeSerial(drive.SerialNumber),
-            drive.IsSystemDisk, drive.IsPhysical);
+            drive.IsSystemDisk, drive.IsPhysical, drive.SerialNumberFromSmart);
 }
 
 /// <summary>
 /// Re-enumerates devices without using the UI cache before destructive I/O.
 /// This is a phase-boundary check; it does not bind an OS handle to an identity.
 /// </summary>
-public sealed class DestructiveTargetGuard(IDiskDetectionService detection, ISettingsService settings)
+public sealed class DestructiveTargetGuard(IDiskDetectionService detection, ISettingsService settings, ISmartaProvider? smartProvider = null)
 {
     private static StringComparison PathComparison => OperatingSystem.IsWindows()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -42,9 +42,27 @@ public sealed class DestructiveTargetGuard(IDiskDetectionService detection, ISet
             !string.Equals(live.Path, expected.Path, PathComparison))
             throw new InvalidOperationException("Destructive operation refused: the disk is absent, unavailable or protected.");
 
-        if (live.TotalSize != expected.Capacity ||
-            !DriveIdentityResolver.IsReliableSerialNumber(live.SerialNumber) ||
-            !string.Equals(DriveIdentityResolver.NormalizeSerial(live.SerialNumber), expected.Serial, StringComparison.Ordinal))
-            throw new InvalidOperationException("Destructive operation refused: the device identity has changed or cannot be verified.");
+        if (live.TotalSize != expected.Capacity)
+            throw new InvalidOperationException($"Destructive operation refused: OS-reported capacity changed (expected {expected.Capacity} bytes, current {live.TotalSize} bytes).");
+
+        // An ATA serial from smartctl may differ from a USB bridge/WMI serial.
+        // Verify using the original source, never accept a cached SMART identity,
+        // and never fall back to a different identity if the selected source fails.
+        string? currentSerial = live.SerialNumber;
+        if (expected.SerialFromSmart)
+        {
+            var fresh = smartProvider == null ? null :
+                await smartProvider.GetFreshSmartaDataAsync(requestedPath, ct);
+            ct.ThrowIfCancellationRequested();
+            if (fresh == null || fresh.IsFromCache)
+                throw new InvalidOperationException("Destructive operation refused: fresh SMART identity is unavailable.");
+            currentSerial = fresh.SerialNumber;
+        }
+
+        var source = expected.SerialFromSmart ? "SMART" : "OS";
+        if (!DriveIdentityResolver.IsReliableSerialNumber(currentSerial))
+            throw new InvalidOperationException($"Destructive operation refused: {source} serial number cannot be verified.");
+        if (!string.Equals(DriveIdentityResolver.NormalizeSerial(currentSerial), expected.Serial, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Destructive operation refused: {source} serial number changed.");
     }
 }
