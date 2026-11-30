@@ -1919,7 +1919,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private TestSession BuildTestSession()
     {
         var complete = _sanitize1Result?.Success == true && _sanitize2Result?.Success == true &&
-            _seekFullStrokeResult != null && _seekRandomResult != null && _seekSkipResult != null;
+            _seekFullStrokeResult?.IsCompleted == true && _seekRandomResult?.IsCompleted == true && _seekSkipResult?.IsCompleted == true;
         var ended = DateTime.UtcNow;
         var finalPass = _sanitize2Result ?? _sanitize1Result;
         var session = new TestSession
@@ -1985,8 +1985,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             Certificate = await _diskCardRepository.CreateCertificateAsync(Certificate);
             var pdfPath = await _certificateGenerator.GeneratePdfAsync(Certificate);
             if (string.IsNullOrWhiteSpace(pdfPath) || !File.Exists(pdfPath) ||
-                !await _cardTestService.IsRecoveryRunDurableAsync(session.SessionId, Certificate.Id,
-                    CancellationToken.None, TestType.AbsoluteDestructive))
+                !await _cardTestService.IsRecoveryRunDurableAsync(session.SessionId, TestType.AbsoluteDestructive,
+                    Certificate.Id, CancellationToken.None))
                 throw new IOException("The certificate and its PDF could not be independently verified.");
 
             var recoveryDeleted = false;
