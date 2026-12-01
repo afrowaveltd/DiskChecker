@@ -52,6 +52,9 @@ internal sealed record RecoveryFileStamp(string Path, long Length, DateTime Last
 /// <summary>Result of an explicit discard; skipped files are retained.</summary>
 public sealed record RecoveryDiscardResult(int Deleted, int Skipped);
 
+/// <summary>Saved evidence outside the startup inventory; skipped originals remain.</summary>
+public sealed record RecoveryArchiveResult(string DirectoryPath, int Saved, int Skipped);
+
 /// <summary>
 /// Inventory and explicitly requested deletion of stale recovery artifacts only.
 /// Never touches committed telemetry, database rows, backups, PDFs or raw disks.
@@ -74,36 +77,30 @@ public static class RecoveryPendingActions
             var stamp = RecoveryFileStamp.Read(entry.FilePath);
             if (stamp == null) continue;
             files.Add(stamp);
-            if (entry.ValidationError == null && entry.Snapshot is { } snapshot &&
-                snapshot.State is LongTestRecoveryState.Completed or LongTestRecoveryState.Failed or
-                    LongTestRecoveryState.Cancelled or LongTestRecoveryState.DatabaseSaved or LongTestRecoveryState.ArtifactsSaved &&
-                snapshot.EndedAtUtc.HasValue && snapshot.UpdatedAtUtc <= now.AddMinutes(-2) &&
-                stamp.LastWriteUtc <= now.AddMinutes(-2))
-                deletable.Add(stamp);
+            // Invalid JSON and interrupted runs are also disposable evidence.
+            // Only a short grace period protects a possibly active writer.
+            var cutoff = entry.Snapshot?.State == LongTestRecoveryState.Running
+                ? now.AddMinutes(-10) : now.AddMinutes(-2);
+            if (stamp.LastWriteUtc <= cutoff) deletable.Add(stamp);
         }
 
-        // Old orphan binary files may be discarded, but not if a running,
-        // unreadable, truncated or linked journal may still own them.
         var binary = Directory.Exists(telemetry)
             ? Directory.EnumerateFiles(telemetry, "pending_*.dat").Take(MaxBinary).ToArray()
             : Array.Empty<string>();
-        var allReferencesKnown = entries.Count < MaxRecords &&
-            entries.All(e => e.ValidationError == null && e.Snapshot != null &&
-                e.Snapshot.State != LongTestRecoveryState.Running);
-        if (allReferencesKnown)
+        // Keep telemetry referenced by a currently protected journal. Stale
+        // or damaged evidence must not permanently block explicit cleanup.
+        var protectedNames = entries.Where(e => !deletable.Any(f => f.Path == e.FilePath))
+            .Select(e => Path.GetFileName(e.Snapshot?.PendingTelemetryPath))
+            .Where(n => !string.IsNullOrEmpty(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in binary)
         {
-            var linkedNames = entries.Select(e => Path.GetFileName(e.Snapshot!.PendingTelemetryPath))
-                .Where(n => !string.IsNullOrEmpty(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var path in binary)
-            {
-                var name = Path.GetFileNameWithoutExtension(path);
-                if (!name.StartsWith("pending_", StringComparison.Ordinal) ||
-                    !Guid.TryParseExact(name[8..], "N", out _) ||
-                    linkedNames.Contains(Path.GetFileName(path))) continue;
-                var stamp = RecoveryFileStamp.Read(path);
-                if (stamp != null && stamp.LastWriteUtc <= now.AddDays(-1))
-                    deletable.Add(stamp);
-            }
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (!name.StartsWith("pending_", StringComparison.Ordinal) ||
+                !Guid.TryParseExact(name[8..], "N", out _) ||
+                protectedNames.Contains(Path.GetFileName(path))) continue;
+            var stamp = RecoveryFileStamp.Read(path);
+            if (stamp != null && stamp.LastWriteUtc <= now.AddMinutes(-2))
+                deletable.Add(stamp);
         }
         return new(recovery, telemetry, entries, files, deletable, binary.Length);
     }
@@ -135,5 +132,74 @@ public static class RecoveryPendingActions
             catch (UnauthorizedAccessException) { }
         }
         return new(deleted, inventory.DeletableCount - deleted);
+    }
+
+    /// <summary>
+    /// Copy the confirmed evidence to a unique folder, flush the copies before
+    /// deleting originals, and retain every source whose export fails.
+    /// No measurement is inserted into the database.
+    /// </summary>
+    public static RecoveryArchiveResult Archive(RecoveryPendingInventory inventory, string destinationDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
+        var destination = Path.GetFullPath(destinationDirectory);
+        if (IsInside(destination, inventory.RecoveryDirectory) || IsInside(destination, inventory.TelemetryDirectory))
+            throw new ArgumentException("Choose a folder outside DiskChecker recovery and telemetry storage.", nameof(destinationDirectory));
+
+        var current = Inspect(inventory.RecoveryDirectory, inventory.TelemetryDirectory);
+        var folder = Path.Combine(destination, "DiskChecker-Recovery-" +
+            DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture) + "-" +
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var saved = 0;
+        foreach (var candidate in inventory.Deletable)
+        {
+            if (!current.Deletable.Contains(candidate) || !candidate.IsUnchanged()) continue;
+            var category = string.Equals(Path.GetDirectoryName(candidate.Path), inventory.RecoveryDirectory,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+                && Path.GetFileName(candidate.Path).StartsWith("run_", StringComparison.Ordinal)
+                ? "Recovery" : "Telemetry";
+            var targetFolder = Path.Combine(folder, category);
+            var target = Path.Combine(targetFolder, Path.GetFileName(candidate.Path));
+            var copied = false;
+            try
+            {
+                Directory.CreateDirectory(targetFolder);
+                using (var source = new FileStream(candidate.Path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    if (source.Length != candidate.Length || !candidate.IsUnchanged()) continue;
+                    using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                        File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    source.CopyTo(output);
+                    output.Flush(flushToDisk: true);
+                    if (output.Length != candidate.Length) throw new IOException("Incomplete recovery copy.");
+                    copied = true;
+                }
+                if (!candidate.IsUnchanged()) continue;
+                File.Delete(candidate.Path);
+                saved++;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            finally
+            {
+                if (!copied)
+                {
+                    try { File.Delete(target); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+        return new(folder, saved, inventory.DeletableCount - saved);
+    }
+
+    private static bool IsInside(string path, string directory)
+    {
+        var relative = Path.GetRelativePath(directory, path);
+        return !Path.IsPathRooted(relative) && relative != ".." &&
+            !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 }
