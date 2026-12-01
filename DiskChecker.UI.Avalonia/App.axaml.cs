@@ -83,7 +83,7 @@ public partial class App : global::Avalonia.Application
                     var inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
                     if (inventory.RecordCount == 0 && inventory.PendingBinaryCount == 0) return;
                     var choice = await dialogs.ShowRecoveryChoiceAsync(
-                        locale.Get("Recovery.Title"), locale.Get("Recovery.Message",
+                        locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.Message",
                             inventory.RecordCount, inventory.PendingBinaryCount,
                             inventory.DeletableCount, inventory.ProtectedCount));
                     if (choice == RecoveryChoice.Ignore) return;
@@ -92,14 +92,14 @@ public partial class App : global::Avalonia.Application
                     {
                         if (inventory.DeletableCount == 0)
                         {
-                            await dialogs.ShowWarningAsync(locale.Get("Recovery.Title"), locale.Get("Recovery.NothingDeletable"));
+                            await dialogs.ShowWarningAsync(locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.NothingDeletable"));
                             return;
                         }
-                        if (!await dialogs.ShowDangerConfirmationAsync(locale.Get("Recovery.Title"),
-                                locale.Get("Recovery.ConfirmDelete", inventory.DeletableCount))) return;
+                        if (!await dialogs.ShowDangerConfirmationAsync(locale.Get("PendingRecovery.Title"),
+                                locale.Get("PendingRecovery.ConfirmDelete", inventory.DeletableCount))) return;
                         var discarded = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Discard(inventory));
                         var remaining = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
-                        await dialogs.ShowInfoAsync(locale.Get("Recovery.Title"), locale.Get("Recovery.Deleted",
+                        await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.Deleted",
                             discarded.Deleted, discarded.Skipped, remaining.RecordCount + remaining.PendingBinaryCount));
                         return;
                     }
@@ -108,14 +108,14 @@ public partial class App : global::Avalonia.Application
                     var reconciler = provider.GetRequiredService<LongTestRecoveryReconciler>();
                     var recovered = await reconciler.ReconcileSelectedAsync(inventory);
                     var pending = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
-                    var message = locale.Get("Recovery.Imported", recovered.Imported,
+                    var message = locale.Get("PendingRecovery.Imported", recovered.Imported,
                         recovered.AlreadyInDatabase, pending.RecordCount + pending.PendingBinaryCount);
                     if (!string.IsNullOrWhiteSpace(recovered.LastIssue))
                         message += Environment.NewLine + recovered.LastIssue;
                     if (pending.RecordCount + pending.PendingBinaryCount > 0)
-                        await dialogs.ShowWarningAsync(locale.Get("Recovery.Title"), message);
+                        await dialogs.ShowWarningAsync(locale.Get("PendingRecovery.Title"), message);
                     else
-                        await dialogs.ShowInfoAsync(locale.Get("Recovery.Title"), message);
+                        await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), message);
                 }
                 catch (Exception ex)
                 {
