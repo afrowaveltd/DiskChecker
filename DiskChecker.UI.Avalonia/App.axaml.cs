@@ -82,13 +82,43 @@ public partial class App : global::Avalonia.Application
                     var locale = provider.GetRequiredService<LocaleService>();
                     var inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
                     if (inventory.RecordCount == 0 && inventory.PendingBinaryCount == 0) return;
-                    var choice = await dialogs.ShowRecoveryChoiceAsync(
-                        locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.Message",
-                            inventory.RecordCount, inventory.PendingBinaryCount,
-                            inventory.DeletableCount, inventory.ProtectedCount));
-                    if (choice == RecoveryChoice.Ignore) return;
+                    var canImport = inventory.GetUnchangedEntries().Any(e =>
+                        e.ValidationError == null && e.Snapshot != null &&
+                        LongTestRecoveryReconciler.IsExclusiveStartupImportCandidate(e.Snapshot));
+                    var choice = canImport
+                        ? await dialogs.ShowRecoveryChoiceAsync(locale.Get("PendingRecovery.Title"),
+                            locale.Get("PendingRecovery.Message", inventory.RecordCount, inventory.PendingBinaryCount))
+                        : await dialogs.ShowRecoveryArchiveChoiceAsync(locale.Get("PendingRecovery.Title"),
+                            locale.Get("PendingRecovery.Unimportable", inventory.RecordCount + inventory.PendingBinaryCount));
 
-                    if (choice == RecoveryChoice.Delete)
+                    if (choice == RecoveryChoice.Import)
+                    {
+                        var reconciler = provider.GetRequiredService<LongTestRecoveryReconciler>();
+                        var recovered = await reconciler.ReconcileSelectedAsync(inventory);
+                        inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
+                        var message = locale.Get("PendingRecovery.Imported", recovered.Imported,
+                            recovered.AlreadyInDatabase, inventory.RecordCount + inventory.PendingBinaryCount);
+                        if (!string.IsNullOrWhiteSpace(recovered.LastIssue))
+                            message += Environment.NewLine + recovered.LastIssue;
+                        if (inventory.RecordCount + inventory.PendingBinaryCount == 0)
+                        {
+                            await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), message);
+                            return;
+                        }
+                        choice = await dialogs.ShowRecoveryArchiveChoiceAsync(locale.Get("PendingRecovery.Title"),
+                            message + Environment.NewLine + Environment.NewLine +
+                            locale.Get("PendingRecovery.Unimportable", inventory.RecordCount + inventory.PendingBinaryCount));
+                    }
+
+                    if (choice == RecoveryChoice.Archive)
+                    {
+                        var folders = await dialogs.PickFoldersAsync(locale.Get("PendingRecovery.ChooseFolder"), false);
+                        if (folders.Count == 0) return;
+                        var archived = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Archive(inventory, folders[0]));
+                        await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"),
+                            locale.Get("PendingRecovery.Archived", archived.Saved, archived.Skipped, archived.DirectoryPath));
+                    }
+                    else if (choice == RecoveryChoice.Delete)
                     {
                         if (inventory.DeletableCount == 0)
                         {
@@ -101,21 +131,7 @@ public partial class App : global::Avalonia.Application
                         var remaining = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
                         await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.Deleted",
                             discarded.Deleted, discarded.Skipped, remaining.RecordCount + remaining.PendingBinaryCount));
-                        return;
                     }
-
-                    if (choice != RecoveryChoice.Import) return;
-                    var reconciler = provider.GetRequiredService<LongTestRecoveryReconciler>();
-                    var recovered = await reconciler.ReconcileSelectedAsync(inventory);
-                    var pending = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
-                    var message = locale.Get("PendingRecovery.Imported", recovered.Imported,
-                        recovered.AlreadyInDatabase, pending.RecordCount + pending.PendingBinaryCount);
-                    if (!string.IsNullOrWhiteSpace(recovered.LastIssue))
-                        message += Environment.NewLine + recovered.LastIssue;
-                    if (pending.RecordCount + pending.PendingBinaryCount > 0)
-                        await dialogs.ShowWarningAsync(locale.Get("PendingRecovery.Title"), message);
-                    else
-                        await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), message);
                 }
                 catch (Exception ex)
                 {
