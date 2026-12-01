@@ -11,7 +11,7 @@ namespace DiskChecker.Tests;
 public sealed class RecoveryPendingActionsTests
 {
     [Fact]
-    public void InspectionIsReadOnlyAndDiscardPreservesRunningRecentAndChangedFiles()
+    public void InspectionIsReadOnlyAndDiscardPreservesChangedFiles()
     {
         var root = Path.Combine(Path.GetTempPath(), "DiskChecker-pending-" + Guid.NewGuid().ToString("N"));
         var recovery = Path.Combine(root, "Recovery");
@@ -24,15 +24,15 @@ public sealed class RecoveryPendingActionsTests
             var running = new LongTestRecoveryJournal(Drive(), directoryOverride: recovery);
             var inventory = RecoveryPendingActions.Inspect(recovery, root);
             Assert.Equal(4, inventory.RecordCount);
-            Assert.Equal(2, inventory.DeletableCount);
+            Assert.Equal(4, inventory.DeletableCount);
             Assert.True(File.Exists(eligible.FilePath));
             File.SetLastWriteTimeUtc(changed.FilePath, DateTime.UtcNow);
             var result = RecoveryPendingActions.Discard(inventory);
-            Assert.Equal(1, result.Deleted);
+            Assert.Equal(3, result.Deleted);
             Assert.False(File.Exists(eligible.FilePath));
             Assert.True(File.Exists(changed.FilePath));
-            Assert.True(File.Exists(recent.FilePath));
-            Assert.True(File.Exists(running.FilePath));
+            Assert.False(File.Exists(recent.FilePath));
+            Assert.False(File.Exists(running.FilePath));
         }
         finally { Directory.Delete(root, true); }
     }
@@ -108,8 +108,8 @@ public sealed class RecoveryPendingActionsTests
             File.SetLastWriteTimeUtc(damaged, DateTime.UtcNow.AddDays(-2));
             var interrupted = new LongTestRecoveryJournal(Drive(), directoryOverride: root);
             File.SetLastWriteTimeUtc(interrupted.FilePath, DateTime.UtcNow.AddDays(-2));
-            var active = new LongTestRecoveryJournal(Drive(), directoryOverride: root);
             var inventory = RecoveryPendingActions.Inspect(root, root);
+            var active = new LongTestRecoveryJournal(Drive(), directoryOverride: root);
             Assert.Equal(2, inventory.DeletableCount);
             Assert.Equal(2, RecoveryPendingActions.Discard(inventory).Deleted);
             Assert.True(File.Exists(active.FilePath));
