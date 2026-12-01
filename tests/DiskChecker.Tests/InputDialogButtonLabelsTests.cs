@@ -50,4 +50,20 @@ public sealed class InputDialogButtonLabelsTests
         Assert.Equal(DiskChecker.UI.Avalonia.Services.Interfaces.RecoveryChoice.Ignore,
             default(DiskChecker.UI.Avalonia.Services.Interfaces.RecoveryChoice));
     }
+
+    [Theory]
+    [InlineData("cs", "Uložit")]
+    [InlineData("en", "Save")]
+    public void UnimportableRecoveryDialogOffersSaveDeleteAndIgnore(string language, string saveLabel)
+    {
+        var locale = new LocaleService();
+        locale.SetLocale(language);
+        var dialog = new MessageBoxViewModel(null!, "Recovery", "Unimportable", DialogType.RecoveryArchive, locale);
+        Assert.True(dialog.ShowPrimary);
+        Assert.True(dialog.ShowNoButton);
+        Assert.True(dialog.ShowCancel);
+        Assert.Equal(saveLabel, dialog.PrimaryButtonText);
+        Assert.Equal(locale.Get("PendingRecovery.Delete"), dialog.NoButtonText);
+        Assert.Equal(locale.Get("PendingRecovery.Ignore"), dialog.CancelButtonText);
+    }
 }
