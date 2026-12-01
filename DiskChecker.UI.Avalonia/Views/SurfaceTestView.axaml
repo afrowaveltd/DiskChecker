@@ -271,18 +271,26 @@
                             <Grid RowDefinitions="Auto,Auto,*">
                                 <!-- Legend -->
                                 <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" Margin="0,0,0,8">
-                                    <Border Background="{DynamicResource ThemeChartWriteBrush}" Width="10" Height="10" CornerRadius="2"/>
-                                    <TextBlock Text="{Binding L[Write]}" FontSize="10" Foreground="{DynamicResource ThemeChartWriteBrush}" VerticalAlignment="Center"/>
-                                    <Border Background="{DynamicResource ThemeChartReadBrush}" Width="10" Height="10" CornerRadius="2" Margin="8,0,0,0"/>
-                                    <TextBlock Text="{Binding L[Read]}" FontSize="10" Foreground="{DynamicResource ThemeChartReadBrush}" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowWriteChartLegend}">
+                                        <Line Width="28" Height="12" StartPoint="0,6" EndPoint="28,6" Stretch="None"
+                                              Stroke="{Binding WriteChartBrush}" StrokeThickness="{Binding WriteChartWidth}"
+                                              StrokeDashArray="{Binding WriteChartDashes}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding L[Write]}" FontSize="10" Foreground="{DynamicResource ThemeTextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowReadChartLegend}">
+                                        <Line Width="28" Height="12" StartPoint="0,6" EndPoint="28,6" Stretch="None"
+                                              Stroke="{Binding ReadChartBrush}" StrokeThickness="{Binding ReadChartWidth}"
+                                              StrokeDashArray="{Binding ReadChartDashes}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding L[Read]}" FontSize="10" Foreground="{DynamicResource ThemeTextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    </StackPanel>
 
                                     <Ellipse Width="7" Height="7"
-                                             Fill="{DynamicResource ThemeChartWriteBrush}"
+                                             Fill="{Binding WriteChartBrush}"
                                              IsVisible="{Binding IsWriteSamplePulseVisible}"
                                              Margin="14,0,0,0"
                                              VerticalAlignment="Center"/>
                                     <Ellipse Width="7" Height="7"
-                                             Fill="{DynamicResource ThemeChartReadBrush}"
+                                             Fill="{Binding ReadChartBrush}"
                                              IsVisible="{Binding IsReadSamplePulseVisible}"
                                              Margin="2,0,0,0"
                                              VerticalAlignment="Center"/>
