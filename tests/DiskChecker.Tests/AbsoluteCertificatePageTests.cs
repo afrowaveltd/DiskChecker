@@ -56,6 +56,19 @@ public sealed class AbsoluteCertificatePageTests
     }
 
     [Fact]
+    public void ExplicitlyPairedAbsoluteCertificateRetainsPairedLayout()
+    {
+        var cert = new DiskCertificate
+        {
+            TestType = "AbsoluteDestructive", Grade = "A",
+            PairedCertificate = new DiskCertificate { TestType = "Seek", Grade = "B", SeekAvgLatencyMs = 18 }
+        };
+        var pdf = CertificatePdfPageRenderer.CreatePdf(cert, CertificateReportText.Resolve("en", "en"));
+        Assert.Equal(1, Regex.Count(Encoding.ASCII.GetString(pdf), @"/Type\s*/Page\b"));
+        Assert.NotEmpty(CertificatePdfPageRenderer.CreatePreview(cert));
+    }
+
+    [Fact]
     public void OrdinaryCertificateRemainsSinglePage()
     {
         var cert = new DiskCertificate { TestType = "Sanitization" };
