@@ -9,7 +9,7 @@ namespace DiskChecker.Application.Services;
 
 /// <summary>
 /// One bounded, safe startup reconciliation pass. Only explicitly finalized
-/// sanitization result snapshots can be imported into the *existing* database.
+/// sanitization or absolute destructive result snapshots can be imported into the *existing* database.
 /// In-progress/checkpoint-only runs are NEVER restarted or treated as passed.
 /// </summary>
 public sealed class LongTestRecoveryReconciler
@@ -38,9 +38,30 @@ public sealed class LongTestRecoveryReconciler
     public async Task<LongTestRecoverySummary> ReconcileAsync(
         string? recoveryDirectoryOverride = null,
         CancellationToken cancellationToken = default)
+        => await ReconcileEntriesAsync(LongTestRecoveryJournal.Inspect(recoveryDirectoryOverride, maxFiles: 100),
+            recoveryDirectoryOverride == null, false, cancellationToken);
+
+    /// <summary>Import only the unchanged records displayed in the confirmed recovery dialog.</summary>
+    public async Task<LongTestRecoverySummary> ReconcileSelectedAsync(
+        RecoveryPendingInventory inventory, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        var entries = inventory.GetUnchangedEntries();
+        var summary = await ReconcileEntriesAsync(entries, false, true, cancellationToken);
+        var changed = inventory.RecordCount - entries.Count;
+        summary.Found += changed;
+        summary.Unresolved += changed;
+        // Pending binary files with no verified result cannot be imported.
+        summary.PendingBinaryArchives = inventory.PendingBinaryCount;
+        return summary;
+    }
+
+    private async Task<LongTestRecoverySummary> ReconcileEntriesAsync(
+        IReadOnlyList<LongTestRecoveryEntry> entries, bool inventoryDefaultBinary, bool exclusiveStartup,
+        CancellationToken cancellationToken)
     {
         var summary = new LongTestRecoverySummary();
-        foreach(var entry in LongTestRecoveryJournal.Inspect(recoveryDirectoryOverride, maxFiles: 100))
+        foreach(var entry in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
             summary.Found++;
@@ -52,7 +73,7 @@ public sealed class LongTestRecoveryReconciler
             }
 
             var snapshot = entry.Snapshot;
-            if(!IsAutomaticImportCandidate(snapshot))
+            if(!IsImportCandidate(snapshot, exclusiveStartup))
             {
                 summary.Unresolved++;
                 continue;
@@ -61,18 +82,21 @@ public sealed class LongTestRecoveryReconciler
             try
             {
                 var journal = LongTestRecoveryJournal.ReopenCompleted(entry);
-                var session = await _database.TestSessions.AsNoTracking()
+                var absolute = snapshot.TestKind == "AbsoluteDestructive";
+                var testType = absolute ? TestType.AbsoluteDestructive : TestType.Sanitization;
+                var session = await _database.TestSessions.AsNoTracking().AsSplitQuery()
                     .FirstOrDefaultAsync(s => s.SessionId == snapshot.RunId,
                         cancellationToken);
 
-                if(session != null && session.TestType != TestType.Sanitization)
+                if(session != null && session.TestType != testType)
                 {
                     summary.Unresolved++;
                     continue; // ID collision/inconsistent data, never silently merge.
                 }
 
-                if(session == null)
+                if(session == null || absolute)
                 {
+                    var alreadySaved = session != null;
                     // Reconstruct the historical disk identity from the exact
                     // checkpoint, not by looking up an arbitrary currently
                     // connected PhysicalDriveN or /dev/sdX.
@@ -90,17 +114,27 @@ public sealed class LongTestRecoveryReconciler
                         IsRotational = snapshot.IsRotational,
                         IsPhysical = true
                     };
-                    var smart = string.IsNullOrWhiteSpace(snapshot.BorrowedSmartProvenance)
-                        ? snapshot.SmartBefore : null;
-                    var card = await _cards.GetOrCreateCardAsync(
-                        drive, smart, cancellationToken);
-                    session = await _cards.SaveSanitizationAsync(
-                        card, snapshot.FinalSanitizationResult!,
-                        snapshot.WriteSamples, snapshot.ReadSamples,
-                        snapshot.SmartBefore, snapshot.SmartAfter,
-                        snapshot.BorrowedSmartProvenance, snapshot.RunId,
-                        cancellationToken);
-                    summary.Imported++;
+                    if (absolute)
+                    {
+                        // The captured terminal record is authoritative, never
+                        // reconstructed from a percentage or an old phase marker.
+                        session = await _cards.SaveAbsoluteDestructiveAsync(
+                            drive, snapshot.FinalAbsoluteSession!, cancellationToken);
+                    }
+                    else
+                    {
+                        var smart = string.IsNullOrWhiteSpace(snapshot.BorrowedSmartProvenance)
+                            ? snapshot.SmartBefore : null;
+                        var card = await _cards.GetOrCreateCardAsync(drive, smart, cancellationToken);
+                        session = await _cards.SaveSanitizationAsync(
+                            card, snapshot.FinalSanitizationResult!,
+                            snapshot.WriteSamples, snapshot.ReadSamples,
+                            snapshot.SmartBefore, snapshot.SmartAfter,
+                            snapshot.BorrowedSmartProvenance, snapshot.RunId,
+                            cancellationToken);
+                    }
+                    if (alreadySaved) summary.AlreadyInDatabase++;
+                    else summary.Imported++;
                 }
                 else
                 {
@@ -129,7 +163,7 @@ public sealed class LongTestRecoveryReconciler
                 int? certId = null;
                 string? pdfPath = null;
 
-                if(snapshot.FinalSanitizationResult!.Success)
+                if(absolute ? session.Status == TestStatus.Completed : snapshot.FinalSanitizationResult!.Success)
                 {
                     var existingCert = await _database.DiskCertificates.AsNoTracking()
                         .FirstOrDefaultAsync(c => c.TestSessionId == session.Id,
@@ -152,7 +186,7 @@ public sealed class LongTestRecoveryReconciler
                     else
                     {
                         var savedSession = await _database.TestSessions
-                            .AsNoTracking()
+                            .AsNoTracking().AsSplitQuery()
                             .Include(s => s.WriteSamples)
                             .Include(s => s.ReadSamples)
                             .FirstAsync(s => s.SessionId == snapshot.RunId,
@@ -163,6 +197,16 @@ public sealed class LongTestRecoveryReconciler
                         var certificate = await _certificateGenerator
                             .GenerateCertificateAsync(savedSession, savedCard);
                         certificate.TestSessionId = savedSession.Id;
+                        if (absolute)
+                        {
+                            // Preserve the measured assessment instead of
+                            // silently substituting a later scoring policy.
+                            certificate.Grade = savedSession.Grade;
+                            certificate.Score = savedSession.Score;
+                            certificate.SanitizationPerformed = true;
+                            certificate.SanitizationMethod = "Zero-fill + verify (2×)";
+                            certificate.Notes = savedSession.Notes;
+                        }
                         certificate = await _repository.CreateCertificateAsync(certificate);
                         certId = certificate.Id;
                         pdfPath = await _certificateGenerator.GeneratePdfAsync(certificate);
@@ -172,7 +216,7 @@ public sealed class LongTestRecoveryReconciler
                 }
 
                 if(!await _cards.IsRecoveryRunDurableAsync(
-                     snapshot.RunId, certId, cancellationToken))
+                     snapshot.RunId, testType, certId, cancellationToken))
                 {
                     summary.Unresolved++;
                     continue;
@@ -198,7 +242,7 @@ public sealed class LongTestRecoveryReconciler
         // Legacy or unassociated high-resolution archives do not contain
         // enough identity data to insert a completed test automatically.
         // Inventory only: warn, never delete or guess a destination session.
-        if(recoveryDirectoryOverride == null)
+        if(inventoryDefaultBinary)
         {
             try
             {
@@ -224,17 +268,50 @@ public sealed class LongTestRecoveryReconciler
     /// The record must have aged at least two minutes to avoid racing
     /// another live DiskChecker instance finishing its own DB writes.
     /// </summary>
-    public static bool IsAutomaticImportCandidate(LongTestRecoverySnapshot snapshot)
+    public static bool IsAutomaticImportCandidate(LongTestRecoverySnapshot snapshot) =>
+        IsImportCandidate(snapshot, false);
+
+    /// <summary>For explicit startup import while holding the machine-wide instance guard.</summary>
+    public static bool IsExclusiveStartupImportCandidate(LongTestRecoverySnapshot snapshot) =>
+        IsImportCandidate(snapshot, true);
+
+    private static bool IsImportCandidate(LongTestRecoverySnapshot snapshot, bool exclusiveStartup)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if(snapshot.FormatVersion != 1 ||
            snapshot.RunId == Guid.Empty ||
-           !string.Equals(snapshot.TestKind, "Sanitization", StringComparison.Ordinal) ||
            snapshot.State == LongTestRecoveryState.Running ||
-           snapshot.FinalSanitizationResult == null ||
            snapshot.EndedAtUtc == null ||
-           snapshot.UpdatedAtUtc > DateTime.UtcNow.AddMinutes(-2))
+           (!exclusiveStartup && snapshot.UpdatedAtUtc > DateTime.UtcNow.AddMinutes(-2)))
             return false;
+        if (snapshot.TestKind == "Sanitization")
+        {
+            if (snapshot.FinalSanitizationResult == null) return false;
+        }
+        else if (snapshot.TestKind == "AbsoluteDestructive")
+        {
+            var session = snapshot.FinalAbsoluteSession;
+            if (session == null || session.SessionId != snapshot.RunId ||
+                session.Id != 0 || session.DiskCard != null ||
+                session.TestType != TestType.AbsoluteDestructive ||
+                session.StartedAt == default || session.CompletedAt == null ||
+                session.Status is not (TestStatus.Completed or TestStatus.Failed))
+                return false;
+            // Do not import older metadata-only records or malformed phase data.
+            try
+            {
+                var evidence = new DiskCertificate { TestSessionId = session.Id, DiskCardId = session.DiskCardId };
+                AbsoluteCertificateDetails.Hydrate(evidence, session);
+                if (evidence.AbsoluteDetails is not { First: not null, Second: not null } phases ||
+                    phases.Seeks.Count != 3 || phases.Seeks.Any(s => s == null))
+                    return false;
+            }
+            catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+        else return false;
         var serial = snapshot.SerialNumber?.Trim();
         return !string.IsNullOrWhiteSpace(serial) &&
                serial.Length >= 4 &&
