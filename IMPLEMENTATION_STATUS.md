@@ -1,3 +1,14 @@
+# Active handoff — 2026-12-01, A1 first slice
+
+- PR #45 merged at `dafb9af6efd505fa4edf847ee800e574365656a2`; final head `dbdd2dfa4b59140bfc23ccc4b330ca925b78d5e8` passed [surface/SMART/TUI](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644646), [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644699), [certificate](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644668), [installers](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644776); no review threads. Master [surface](https://github.com/afrowaveltd/DiskChecker/actions/runs/46594893682) and [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46594893779) both succeeded. Actual multi-process/cross-user/session lock, crash and GUI recovery acceptance remain open (A0b).
+- PR #46 [surface chart appearance](https://github.com/afrowaveltd/DiskChecker/pull/46), branch `fix/surface-chart-appearance`, started from merged #45. Test-first commit `c6b054459d9a4f6f047f277ba02719a8ab0236b5` demonstrated RED in [surface workflow 46639019030](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639019030) (missing new APIs). Implementation through code head `13a9b388dfb708355ea0150fa73707dd2c002082` reuses persisted ChartAppearanceSettings and shared LiveCharts stroke factory, changes active/reference styles and paint/order with actual write/read phase, keeps original bounded sample collections/axes/zoom, reloads on navigation and test start, and binds legend strokes, width, dash pattern and sample pulse colors. Read-only profiles start in read phase, with no write legend or fabricated samples; when idle both measured lines are reference styles. No new settings store, dependency, PDF style, scoring or raw I/O behavior.
+- New view-model tests cover configured paints, active layering, sample preservation, read-only legend, reload and invalid fallback. All four workflows for the implementation head were in progress at inspection; check exact current PR head after documentation commits. No real GUI rendering, hardware, local build or public release performed. No merge of #46 before successful gates and review.
+- Next: verify current #46 CI/logs and review, fix findings, then standalone seek, history/analysis, graphical picker/preview and remaining A1 acceptance. A0/A0b actual hardware/GUI/PDF acceptance remains separate; do not mark complete. A2–A4 unchanged.
+
+---
+
+## Superseded earlier handoff (historical)
+
 # Active handoff — 2026-12-01
 
 ## 2026-12-01 — superseding recovery / single-instance decision
