@@ -72,6 +72,17 @@ public class DialogService : IDialogService
         };
     }
 
+    public async Task<RecoveryChoice> ShowRecoveryArchiveChoiceAsync(string title, string message)
+    {
+        var result = await ShowDialogAsync(title, message, DialogType.RecoveryArchive);
+        return result switch
+        {
+            MessageBoxResult.OK => RecoveryChoice.Archive,
+            MessageBoxResult.No => RecoveryChoice.Delete,
+            _ => RecoveryChoice.Ignore
+        };
+    }
+
     public async Task<string?> ShowPromptAsync(string title, string message, string defaultValue = "")
     {
         return await ShowInputDialogAsync(title, message, defaultValue);
