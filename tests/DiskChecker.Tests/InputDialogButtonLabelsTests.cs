@@ -31,4 +31,23 @@ public sealed class InputDialogButtonLabelsTests
         Assert.Equal(locale.GetString("Common.Cancel", "Cancel"), dialog.CancelButtonText);
         Assert.Equal("5", dialog.InputText);
     }
+
+    [Theory]
+    [InlineData("cs")]
+    [InlineData("en")]
+    public void RecoveryDialogHasThreeExplicitLocalizedActions(string language)
+    {
+        var locale = new LocaleService();
+        locale.SetLocale(language);
+        var dialog = new MessageBoxViewModel(null!, "Recovery", "Pending results", DialogType.Recovery, locale);
+        Assert.True(dialog.ShowPrimary);
+        Assert.True(dialog.ShowNoButton);
+        Assert.True(dialog.ShowCancel);
+        Assert.Equal(locale.Get("PendingRecovery.Import"), dialog.PrimaryButtonText);
+        Assert.Equal(locale.Get("PendingRecovery.Delete"), dialog.NoButtonText);
+        Assert.Equal(locale.Get("PendingRecovery.Ignore"), dialog.CancelButtonText);
+        Assert.Equal(language == "cs" ? "Ignorovat" : "Ignore", dialog.CancelButtonText);
+        Assert.Equal(DiskChecker.UI.Avalonia.Services.Interfaces.RecoveryChoice.Ignore,
+            default(DiskChecker.UI.Avalonia.Services.Interfaces.RecoveryChoice));
+    }
 }
