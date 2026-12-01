@@ -1,3 +1,17 @@
+# Active handoff — 2026-12-01
+
+## Merged code and verification
+- [PR #44](https://github.com/afrowaveltd/DiskChecker/pull/44) merged successfully as `99b181b0f89ddb056979a1c793828d45cd20308d`. Final head `2c3704a289276cacf19f03892834fa8fe5ee8f7a` passed [surface/SMART/TUI](https://github.com/afrowaveltd/DiskChecker/actions/runs/46589177287), [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46589177290), [certificate](https://github.com/afrowaveltd/DiskChecker/actions/runs/46589177310), [installers](https://github.com/afrowaveltd/DiskChecker/actions/runs/46589177294). Added paired absolute certificate layout regression and verified renderer uses the paired certificate; review thread resolved. Master post-merge runs [surface](https://github.com/afrowaveltd/DiskChecker/actions/runs/46590026289) and [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46590026273) were still running at initial observation.
+- No real disk, old production DB or old recovery files accessed. Original user-machine save exception remains unknown; actual GUI, PDF and hardware acceptance pending. Maintainer explicitly does not want individual reconstruction of older tests. No release published.
+
+## Open work
+- [PR #45](https://github.com/afrowaveltd/DiskChecker/pull/45), branch `fix/recovery-dialog-actions`, head at handoff `5053d78c5f892f591b79522276a4f976ef5529eb`: explicit startup recovery choice; read-only inventory, Ignore/close leaves all files; confirmed Delete removes only unchanged eligible aged terminal journals and old unlinked pending telemetry; protected files are retained. Import uses selected unchanged records; support complete new-format absolute destructive results in addition to sanitization. Older metadata-only, running, recent, damaged and ambiguous records are not automatically imported. New regression tests for inventory, safe discard, SQLite absolute import and CS/EN dialog labels. No automatic physical resume. Full CI at this head and live UI still pending. Follow A0b before A1.
+- Then A1 chart appearance rollout, A2/A3 audit and A4 release gates. Read AGENTS.md. Keep exact test evidence and current head in status.
+
+---
+
+## Historical handoff from 2026-11-30 (superseded by current status above)
+
 # Active handoff — 2026-11-30 (before PR #44 merge)
 
 ### New release blocker — absolute destructive result saving
