@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 namespace DiskChecker.UI.Avalonia.Services.Interfaces;
 
 /// <summary>Explicit action for pending test-result recovery; closing the dialog means Ignore.</summary>
-public enum RecoveryChoice { Ignore, Delete, Import }
+public enum RecoveryChoice { Ignore, Delete, Import, Archive }
 
 public interface IDialogService
 {
@@ -55,6 +55,9 @@ public interface IDialogService
 
     /// <summary>Choose what to do with the displayed recovery inventory.</summary>
     Task<RecoveryChoice> ShowRecoveryChoiceAsync(string title, string message) =>
+        Task.FromResult(RecoveryChoice.Ignore);
+
+    Task<RecoveryChoice> ShowRecoveryArchiveChoiceAsync(string title, string message) =>
         Task.FromResult(RecoveryChoice.Ignore);
     
     /// <summary>
