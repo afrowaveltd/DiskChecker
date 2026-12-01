@@ -9,6 +9,11 @@ Applies to the entire repository. Read this file, [IMPLEMENTATION_PLAN.md](IMPLE
 - Use English for code, plans, documentation and commit messages; maintainer conversation may be Czech. UI/report localization remains separate, maintain CS/EN and graceful fallbacks. Keep accessibility and predictable UX, user-configurable appearance rather than forced colors.
 - Before changes inspect working tree, branch, open PRs, tests and scoped status. Do not overwrite another agent's uncommitted changes or stale PR over current master. Use a focused branch and PR; no force pushes, history rewrites, or release/tag without authorization. Review CI and comments for the exact current SHA, fix actual findings, verify mergeability; only merge after gates and authorized workflow. Check post-merge CI. Documentation-only handoffs may be committed as explicitly requested by maintainer.
 
+## Measurement exclusivity (maintainer decision 2026-12-01)
+
+- DiskChecker 1.x is single-run per machine, across Avalonia and TUI, users and login sessions. Acquire the same OS-backed lock before normal startup, database initialization, device enumeration or measurement. Refuse a second instance with a clear message; never activate a second measurement engine. Keep the lock for the entire application lifetime, release on shutdown/crash. Help/version-only TUI commands are exempt. Future front ends must coordinate with the same guard; remote/web architecture must not introduce concurrent local measurement engines without explicit maintainer approval.
+- While exclusive startup is held, recovery files are disposable test artifacts, not original user data. Do not invent importable records; allow explicitly confirmed deletion of damaged/incomplete leftovers or save them outside scanned storage, retaining originals if export fails. Ignore/close leaves files untouched. Never touch committed telemetry, DB/WAL, backups, certificates or physical disks during this cleanup.
+
 ## Disk safety (non-negotiable)
 
 - Never perform destructive I/O, formatting, partition changes, restore, or raw-disk experiments on real hardware autonomously. Use synthetic data, mocks, isolated temporary files/DBs. Physical tests require maintainer authorization, confirmed disposable target and independent safety checks.
