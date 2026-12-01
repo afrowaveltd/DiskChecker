@@ -103,6 +103,10 @@ public class SanitizationResult
     /// <summary>Confirmed local read drops; null if raw measurement evidence is unavailable.</summary>
     public int? SustainedReadDropCount { get; set; }
     public int ErrorsDetected { get; set; }
+
+    /// <summary>Bounded display profiles for historical absolute-test certificates, not raw telemetry.</summary>
+    public List<double> CertificateWritePoints { get; set; } = new();
+    public List<double> CertificateReadPoints { get; set; } = new();
     public TimeSpan Duration { get; set; }
 
     /// <summary>

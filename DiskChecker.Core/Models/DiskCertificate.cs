@@ -36,6 +36,10 @@ public class DiskCertificate
     /// Navigation property
     /// </summary>
     public TestSession? TestSession { get; set; }
+
+    /// <summary>Independent phase evidence for the three-page absolute test report; never persisted as an EF graph.</summary>
+    [NotMapped]
+    public DiskChecker.Core.Services.AbsoluteCertificateDetails? AbsoluteDetails { get; set; }
     
     /// <summary>
     /// When certificate was generated

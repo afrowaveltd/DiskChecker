@@ -18,6 +18,7 @@ using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
+using LiveChartsCore.SkiaSharpView.Painting.Effects;
 using SkiaSharp;
 
 namespace DiskChecker.UI.Avalonia.ViewModels;
@@ -96,6 +97,26 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private DateTime _testStartTime;
     private DateTime _phaseStartTime;
     private DateTime _lastUiUpdate = DateTime.MinValue;
+    private SanitizationPassCounters? _sanitizeCounters;
+    private readonly ISettingsService? _appearanceSettings;
+    private readonly DiskCardTestService? _cardTestService;
+    private CoreDriveInfo? _resultDrive;
+    private string? _pendingSessionJson;
+    private bool _sessionPersisted;
+    private bool _certificatePersisted;
+    private string? _saveFailure;
+    private string? _recoveryWarning;
+    private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
+    private int _activeSanitizePass;
+    private bool _activeSanitizeWrite;
+    public global::Avalonia.Media.IBrush Pass1WriteBrush => LegendBrush(1, true);
+    public global::Avalonia.Media.IBrush Pass1ReadBrush => LegendBrush(1, false);
+    public global::Avalonia.Media.IBrush Pass2WriteBrush => LegendBrush(2, true);
+    public global::Avalonia.Media.IBrush Pass2ReadBrush => LegendBrush(2, false);
+    public double Pass1WriteWidth => StyleFor(1, true).Width;
+    public double Pass1ReadWidth => StyleFor(1, false).Width;
+    public double Pass2WriteWidth => StyleFor(2, true).Width;
+    public double Pass2ReadWidth => StyleFor(2, false).Width;
     private const int UiUpdateThrottleMs = 100; // Update UI max every 100ms
     private IPowerManagementSession? _powerSession;
 
@@ -209,7 +230,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     public ObservableCollection<ObservablePoint> CurrentPhasePoints => _currentPhasePoints;
     public ObservableCollection<ObservablePoint> ReadPhasePoints => _readPhasePoints;
 
-    public ISeries[] CurrentPhaseSeries { get; }
+    [ObservableProperty] private ISeries[] _currentPhaseSeries = Array.Empty<ISeries>();
 
     public Axis[] CurrentPhaseXAxes { get; }
 
@@ -274,13 +295,17 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         TestCompletionNotificationService notificationService,
         IPowerManagementService powerManagementService,
         IDiskTemperatureMonitor temperatureMonitor,
-        DestructiveTargetGuard? targetGuard = null)
+        DestructiveTargetGuard? targetGuard = null,
+        ISettingsService? appearanceSettings = null,
+        DiskCardTestService? cardTestService = null)
     {
         _navigationService = navigationService;
         _selectedDiskService = selectedDiskService;
         _dialogService = dialogService;
         _sanitizationService = sanitizationService;
         _targetGuard = targetGuard;
+        _appearanceSettings = appearanceSettings;
+        _cardTestService = cardTestService;
         _seekTestService = seekTestService;
         _smartaProvider = smartaProvider;
         _smartCheckService = smartCheckService;
@@ -311,29 +336,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         SmartCurrentSummary = L.Get("DestructiveTest.Waiting");
 
         // LiveCharts setup
-        CurrentPhaseSeries = new ISeries[]
-        {
-            new LineSeries<ObservablePoint>
-            {
-                Name = L.Get("Write"),
-                Values = _currentPhasePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(239, 68, 68), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = L.Get("Read"),
-                Values = _readPhasePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            }
-        };
+        SetCurrentPhaseStyle(_chartAppearance.ActiveWrite, _currentPhasePoints);
 
         CurrentPhaseXAxes = new Axis[]
         {
@@ -358,52 +361,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
         };
 
-        // Sanitization chart – two passes with distinct colors
-        // Pass 1: Write=red, Read=green (solid)
-        // Pass 2: Write=dark red, Read=dark green (dashed feel via different shade)
-        SanitizeChartSeries = new ISeries[]
-        {
-            new LineSeries<ObservablePoint>
-            {
-                Name = "1. Zápis",
-                Values = _sanitizePass1WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(239, 68, 68), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = "1. Čtení",
-                Values = _sanitizePass1ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = "2. Zápis",
-                Values = _sanitizePass2WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(185, 28, 28), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = "2. Čtení",
-                Values = _sanitizePass2ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(21, 128, 61), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            }
-        };
+        RebuildSanitizeChart();
 
         SanitizeChartXAxes = new Axis[]
         {
@@ -437,9 +395,9 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 Values = _seekFullStrokePoints,
                 Fill = null,
                 GeometrySize = 3,
-                GeometryFill = new SolidColorPaint(SKColors.DodgerBlue),
-                GeometryStroke = new SolidColorPaint(SKColors.DodgerBlue, 1),
-                Stroke = new SolidColorPaint(SKColors.DodgerBlue, 1.5f),
+                GeometryFill = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color)),
+                GeometryStroke = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color), 1),
+                Stroke = CreateChartStroke(_chartAppearance.Seek),
                 LineSmoothness = 0,
                 AnimationsSpeed = TimeSpan.Zero
             }
@@ -492,6 +450,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     {
         try
         {
+            await ReloadChartAppearanceAsync();
             StatusMessage = L.Get("DestructiveTest.Status.CheckingSmart");
 
             // Use pre-detected SMART support flag to avoid device contention
@@ -577,6 +536,32 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             return;
         }
 
+        // Same persistence readiness checks as ordinary sanitization.
+        if (_cardTestService == null)
+        {
+            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), "Disk result persistence service is unavailable.");
+            return;
+        }
+        var databaseReady = await _cardTestService.CheckDatabaseWriteReadyAsync();
+        if (!databaseReady.IsReady)
+        {
+            StatusMessage = L.Get("SurfaceTest.Preflight.DatabaseFailed", databaseReady.Detail);
+            await _dialogService.ShowErrorAsync(L.Get("SurfaceTest.Preflight.Title"), StatusMessage);
+            return;
+        }
+        var telemetryReady = DiskTelemetryArchive.InspectStorage();
+        if (!telemetryReady.IsWritable)
+        {
+            StatusMessage = L.Get("SurfaceTest.Preflight.TelemetryFailed",
+                telemetryReady.DirectoryPath, telemetryReady.Failure ?? "unknown error");
+            await _dialogService.ShowErrorAsync(L.Get("SurfaceTest.Preflight.Title"), StatusMessage);
+            return;
+        }
+        if (telemetryReady.PendingCount > 0)
+            await _dialogService.ShowWarningAsync(L.Get("SurfaceTest.Preflight.Title"),
+                L.Get("SurfaceTest.Preflight.Pending", telemetryReady.PendingCount,
+                    telemetryReady.OlderThanOneDayCount, telemetryReady.DirectoryPath));
+
         // The checkpoint header must exist before any physical destructive I/O.
         try
         {
@@ -598,7 +583,25 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         HasResults = false;
         IsCertificateReady = false;
         Certificate = null;
+        _pendingSessionJson = null;
+        _sessionPersisted = false;
+        _certificatePersisted = false;
+        _saveFailure = null;
+        _recoveryWarning = null;
+        // Freeze the identity used to store/retry this measurement, not a
+        // mutable selection that can later point at a different physical disk.
+        _resultDrive = new CoreDriveInfo
+        {
+            Path = SelectedDrive.Path, Name = SelectedDrive.Name, Model = SelectedDrive.Model,
+            SerialNumber = SelectedDrive.SerialNumber, SerialNumberFromSmart = SelectedDrive.SerialNumberFromSmart,
+            FirmwareVersion = SelectedDrive.FirmwareVersion, TotalSize = SelectedDrive.TotalSize,
+            Interface = SelectedDrive.Interface, BusType = SelectedDrive.BusType,
+            IsPhysical = SelectedDrive.IsPhysical, IsRemovable = SelectedDrive.IsRemovable,
+            IsRotational = SelectedDrive.IsRotational, IsSolidState = SelectedDrive.IsSolidState,
+            MediaType = SelectedDrive.MediaType, SupportsSmart = SelectedDrive.SupportsSmart
+        };
         OverallProgress = 0;
+        ResetSanitizationCounters(_confirmedTarget!.Capacity);
 
         // Reset all phases
         foreach (var p in Phases) { p.Status = TestPhaseStatus.Pending; p.Detail = string.Empty; p.ProgressPercent = 0; }
@@ -619,6 +622,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                     L.Get("DestructiveTest.PowerManagementWarning"));
             }
 
+            await ReloadChartAppearanceAsync();
             await RunAllPhasesAsync(_testCancellation.Token);
         }
         catch (OperationCanceledException)
@@ -683,14 +687,11 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         try
         {
             StatusMessage = L.Get("DestructiveTest.Status.GeneratingCert");
-            var card = await _diskCardRepository.GetByDevicePathAsync(SelectedDrive!.Path);
-            if (card == null)
+            if (!_certificatePersisted && !await SaveTestSessionAsync())
             {
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Common.CardNotFound"));
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), _saveFailure ?? L.Get("Notification.CertificateNotSaved"));
                 return;
             }
-
-            await _diskCardRepository.CreateCertificateAsync(Certificate);
             StatusMessage = L.Get("DestructiveTest.Status.CertSaved", Certificate.CertificateNumber);
 
             _selectedDiskService.SelectedCertificateId = Certificate.Id;
@@ -757,9 +758,9 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 Values = points,
                 Fill = null,
                 GeometrySize = 3,
-                GeometryFill = new SolidColorPaint(SKColors.DodgerBlue),
-                GeometryStroke = new SolidColorPaint(SKColors.DodgerBlue, 1),
-                Stroke = new SolidColorPaint(SKColors.DodgerBlue, 1.5f),
+                GeometryFill = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color)),
+                GeometryStroke = new SolidColorPaint(SKColor.Parse(_chartAppearance.Seek.Color), 1),
+                Stroke = CreateChartStroke(_chartAppearance.Seek),
                 LineSmoothness = 0,
                 AnimationsSpeed = TimeSpan.Zero
             }
@@ -807,69 +808,82 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         RebuildSanitizeChart();
     }
 
+    private ChartLineStyle StyleFor(int pass, bool write) =>
+        _chartAppearance.ForSanitization(write, _activeSanitizePass == pass && _activeSanitizeWrite == write);
+
+    private global::Avalonia.Media.IBrush LegendBrush(int pass, bool write) =>
+        new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(StyleFor(pass, write).Color));
+
+    internal static SolidColorPaint CreateChartStroke(ChartLineStyle style)
+    {
+        var paint = new SolidColorPaint(SKColor.Parse(style.Color), (float)style.Width);
+        if (style.Pattern == ChartLinePattern.Dashed)
+            paint.PathEffect = new DashEffect(new float[] { 9, 5 });
+        else if (style.Pattern == ChartLinePattern.Dotted)
+            paint.PathEffect = new DashEffect(new float[] { 2, 5 });
+        return paint;
+    }
+
+    private LineSeries<ObservablePoint> CreateChartLine(string name, ObservableCollection<ObservablePoint> points, ChartLineStyle style) =>
+        new()
+        {
+            Name = name, Values = points, Fill = null, GeometrySize = 0,
+            Stroke = CreateChartStroke(style), LineSmoothness = 0, AnimationsSpeed = TimeSpan.Zero
+        };
+
+    private void SetCurrentPhaseStyle(ChartLineStyle style, ObservableCollection<ObservablePoint> points)
+    {
+        CurrentPhaseSeries = new ISeries[] { CreateChartLine("", points, style) };
+    }
+
+    private void SetActiveSanitizePhase(int pass, bool write)
+    {
+        if (_activeSanitizePass == pass && _activeSanitizeWrite == write) return;
+        _activeSanitizePass = pass;
+        _activeSanitizeWrite = write;
+        RebuildSanitizeChart();
+        if (pass > 0)
+            SetCurrentPhaseStyle(_chartAppearance.ForSanitization(write, true),
+                write ? _currentPhasePoints : _readPhasePoints);
+    }
+
     private void RebuildSanitizeChart()
     {
+        var entries = new[]
+        {
+            (Pass: 1, Write: true, Show: ShowSanitizePass1Write, Key: "DestructiveTest.Sanitize.Write1", Points: _sanitizePass1WritePoints),
+            (Pass: 1, Write: false, Show: ShowSanitizePass1Read, Key: "DestructiveTest.Sanitize.Read1", Points: _sanitizePass1ReadPoints),
+            (Pass: 2, Write: true, Show: ShowSanitizePass2Write, Key: "DestructiveTest.Sanitize.Write2", Points: _sanitizePass2WritePoints),
+            (Pass: 2, Write: false, Show: ShowSanitizePass2Read, Key: "DestructiveTest.Sanitize.Read2", Points: _sanitizePass2ReadPoints)
+        };
+        // Add the active series last and give its paint priority when curves overlap.
         var seriesList = new List<ISeries>();
-
-        if (ShowSanitizePass1Write)
+        foreach (var entry in entries.Where(e => e.Show).OrderBy(e => e.Pass == _activeSanitizePass && e.Write == _activeSanitizeWrite))
         {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "1. Zápis",
-                Values = _sanitizePass1WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(239, 68, 68), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
+            var line = CreateChartLine(L.Get(entry.Key), entry.Points, StyleFor(entry.Pass, entry.Write));
+            if (line.Stroke is SolidColorPaint stroke)
+                stroke.ZIndex = entry.Pass == _activeSanitizePass && entry.Write == _activeSanitizeWrite ? 10 : 1;
+            seriesList.Add(line);
         }
-
-        if (ShowSanitizePass1Read)
-        {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "1. Čtení",
-                Values = _sanitizePass1ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
-        }
-
-        if (ShowSanitizePass2Write)
-        {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "2. Zápis",
-                Values = _sanitizePass2WritePoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(185, 28, 28), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
-        }
-
-        if (ShowSanitizePass2Read)
-        {
-            seriesList.Add(new LineSeries<ObservablePoint>
-            {
-                Name = "2. Čtení",
-                Values = _sanitizePass2ReadPoints,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(21, 128, 61), 2),
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            });
-        }
-
-        // Two-step assignment forces LiveCharts2 SkiaSharp to detect the change and redraw
         SanitizeChartSeries = Array.Empty<ISeries>();
         SanitizeChartSeries = seriesList.ToArray();
+        OnPropertyChanged(nameof(Pass1WriteBrush));
+        OnPropertyChanged(nameof(Pass1ReadBrush));
+        OnPropertyChanged(nameof(Pass2WriteBrush));
+        OnPropertyChanged(nameof(Pass2ReadBrush));
+        OnPropertyChanged(nameof(Pass1WriteWidth));
+        OnPropertyChanged(nameof(Pass1ReadWidth));
+        OnPropertyChanged(nameof(Pass2WriteWidth));
+        OnPropertyChanged(nameof(Pass2ReadWidth));
+    }
+
+    private async Task ReloadChartAppearanceAsync()
+    {
+        _chartAppearance = ChartAppearanceSettings.Normalize(_appearanceSettings == null
+            ? null : await _appearanceSettings.GetChartAppearanceAsync());
+        RebuildSanitizeChart();
+        SetCurrentPhaseStyle(_chartAppearance.ActiveWrite, _currentPhasePoints);
+        RefreshSeekChart();
     }
 
     // ──────────────────────────────────────────────
@@ -943,6 +957,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             var sanitize1DrivePath = SelectedDrive!.Path;
             await VerifyConfirmedTargetAsync(sanitize1DrivePath, ct);
             var sanitize1DriveSize = _confirmedTarget!.Capacity;
+            var counters = ResetSanitizationCounters(sanitize1DriveSize);
+            SetActiveSanitizePhase(1, true);
             _sanitize1Result = await Task.Run(() => _sanitizationService.SanitizeDiskAsync(
                 sanitize1DrivePath,
                 sanitize1DriveSize,
@@ -966,13 +982,15 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_disposed) return;
+                        if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[1].ProgressPercent = p.ProgressPercent;
                         Phases[1].Detail = FormatSanitizationProgressDetail(p);
                         UpdateTemperature(_temperatureMonitor.CurrentTemperature ?? _smartBaseline?.Temperature ?? 30);
                         UpdateOverallProgress();
 
+                        if (p.IsWritePhase || p.IsReadVerifyPhase)
+                            SetActiveSanitizePhase(1, p.IsWritePhase && !p.IsReadVerifyPhase);
                         // Feed into sanitization chart (pass 1)
                         if (p.IsReadVerifyPhase)
                             _sanitizePass1ReadPoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
@@ -985,19 +1003,19 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         else
                             _currentPhasePoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
 
-                        // Update data counters
-                        var totalGB = SelectedDrive!.TotalSize / (1024.0 * 1024.0 * 1024.0);
-                        var writtenGB = totalGB * p.ProgressPercent / 100.0;
-                        SanitizeDataWritten = $"Zapsáno: {writtenGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
-                        if (p.IsReadVerifyPhase)
+                        // Update each counter from actual bytes, only for its own I/O phase.
+                        if (counters.Observe(p))
                         {
-                            var readGB = totalGB * p.ProgressPercent / 100.0;
-                            SanitizeDataRead = $"Přečteno: {readGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
+                            UpdateSanitizationCounters(counters);
+                            SanitizeProgressPercent = p.ProgressPercent;
                         }
-                        SanitizeProgressPercent = p.ProgressPercent;
                     });
                 }),
                 ct), ct);
+
+            SetActiveSanitizePhase(0, false);
+            counters.ObserveResult(_sanitize1Result);
+            UpdateSanitizationCounters(counters);
 
             // Capture SMART after first sanitization
             _smartAfterSanitize1 = await CaptureSmartAsync(ct);
@@ -1046,6 +1064,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             var sanitize2DrivePath = SelectedDrive!.Path;
             await VerifyConfirmedTargetAsync(sanitize2DrivePath, ct);
             var sanitize2DriveSize = _confirmedTarget!.Capacity;
+            var counters = ResetSanitizationCounters(sanitize2DriveSize);
+            SetActiveSanitizePhase(2, true);
             _sanitize2Result = await Task.Run(() => _sanitizationService.SanitizeDiskAsync(
                 sanitize2DrivePath,
                 sanitize2DriveSize,
@@ -1069,12 +1089,14 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_disposed) return;
+                        if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[5].ProgressPercent = p.ProgressPercent;
                         Phases[5].Detail = FormatSanitizationProgressDetail(p);
                         UpdateOverallProgress();
 
+                        if (p.IsWritePhase || p.IsReadVerifyPhase)
+                            SetActiveSanitizePhase(2, p.IsWritePhase && !p.IsReadVerifyPhase);
                         // Feed into sanitization chart (pass 2)
                         if (p.IsReadVerifyPhase)
                             _sanitizePass2ReadPoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
@@ -1087,19 +1109,19 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         else
                             _currentPhasePoints.Add(new ObservablePoint(p.ProgressPercent, p.CurrentSpeedMBps));
 
-                        // Update data counters
-                        var totalGB = SelectedDrive!.TotalSize / (1024.0 * 1024.0 * 1024.0);
-                        var writtenGB = totalGB * p.ProgressPercent / 100.0;
-                        SanitizeDataWritten = $"Zapsáno: {writtenGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
-                        if (p.IsReadVerifyPhase)
+                        // Update each counter from actual bytes, only for its own I/O phase.
+                        if (counters.Observe(p))
                         {
-                            var readGB = totalGB * p.ProgressPercent / 100.0;
-                            SanitizeDataRead = $"Přečteno: {readGB:F1} / {totalGB:F0} GB ({p.ProgressPercent:F0}%)";
+                            UpdateSanitizationCounters(counters);
+                            SanitizeProgressPercent = p.ProgressPercent;
                         }
-                        SanitizeProgressPercent = p.ProgressPercent;
                     });
                 }),
                 ct), ct);
+
+            SetActiveSanitizePhase(0, false);
+            counters.ObserveResult(_sanitize2Result);
+            UpdateSanitizationCounters(counters);
 
             // Finalize adaptive sampler for pass 2
             _samplerPass2?.FinalizePhase();
@@ -1128,30 +1150,34 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             // Generate certificate
             await BuildCertificateAsync();
 
-            // The two real physical sanitization passes and all seek phases
-            // returned. This is more authoritative than 100% on a progress bar.
-            TryRecoveryUpdate(j => j.SetPhaseMetadata("SanitizePass1Verified",
-                (_sanitize1Result?.Success == true).ToString()));
-            TryRecoveryUpdate(j => j.SetPhaseMetadata("SanitizePass2Verified",
-                (_sanitize2Result?.Success == true).ToString()));
-            if (_sanitize1Result?.Success == true && _sanitize2Result?.Success == true)
-                TryRecoveryUpdate(j => j.FinishWorkflow(
-                    "Both destructive write/read-verification passes and seek phases completed; database commit pending."));
-            else
-                TryRecoveryUpdate(j => j.RecordFailure(
-                    "At least one destructive verification pass did not report Success; preserve actual test outcome."));
+            // Freeze actual result data before any database operation.
+            var session = BuildTestSession();
+            _pendingSessionJson = JsonSerializer.Serialize(session);
+            try
+            {
+                _recoveryJournal?.FinishAbsoluteDestructive(session);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or JsonException)
+            {
+                _recoveryWarning = "Recovery checkpoint: " + ex.Message;
+            }
 
-            // Persist before any notification.
+            // Persist the authoritative measurement before optional artifacts.
             certificatePersisted = await SaveTestSessionAsync();
 
-            SetPhase(6, TestPhaseStatus.Completed,
-                certificatePersisted ? "Hotovo — certifikát uložen" : "Test hotov, certifikát se nepodařilo uložit");
+            SetPhase(6, TestPhaseStatus.Completed, certificatePersisted
+                ? "Hotovo — certifikát uložen"
+                : _saveFailure ?? L.Get("Notification.CertificateNotSaved"));
             IsCompleted = true;
             HasResults = true;
             IsCertificateReady = Certificate != null;
             StatusMessage = certificatePersisted
                 ? L.Get("DestructiveTest.Completed")
-                : L.Get("Notification.CertificateNotSaved");
+                : _saveFailure ?? L.Get("Notification.CertificateNotSaved");
+            if (_recoveryWarning != null)
+                StatusMessage += Environment.NewLine + _recoveryWarning;
+            if (!certificatePersisted)
+                await _dialogService.ShowWarningAsync(L.Get("Common.Error"), StatusMessage);
         }, ct);
 
         // Phase 7: optional preparation, ONLY after test results and certificate
@@ -1228,6 +1254,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         _phaseStartTime = DateTime.UtcNow;
         _currentPhasePoints.Clear();
         _readPhasePoints.Clear();
+        SetActiveSanitizePhase(0, false);
+        if (index is 2 or 3 or 4) SetCurrentPhaseStyle(_chartAppearance.Seek, _currentPhasePoints);
         TryRecoveryUpdate(j => j.Checkpoint("Phase_" + index + "_" + name, 0, 0, 0));
 
         try
@@ -1708,27 +1736,13 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         IsGeneratingCertificate = true;
         CertificateProgressText = "Připravuji data certifikátu...";
 
-        var card = await _diskCardRepository.GetByDevicePathAsync(SelectedDrive!.Path);
-        if (card == null)
-        {
-            card = new DiskCard
-            {
-                DevicePath = SelectedDrive!.Path,
-                ModelName = SelectedDrive.Name,
-                SerialNumber = SelectedDrive.SerialNumber ?? "",
-                Capacity = SelectedDrive.TotalSize,
-                DiskType = _smartBaseline?.DeviceType ?? "Unknown",
-                CreatedAt = DateTime.UtcNow,
-                LastTestedAt = DateTime.UtcNow
-            };
-            card = await _diskCardRepository.CreateAsync(card);
-        }
-
-        // Capture all data needed for background computation (avoid cross-thread access)
-        var capturedCardId = card.Id;
-        var capturedDriveName = SelectedDrive.Name;
-        var capturedSerial = SelectedDrive.SerialNumber ?? "-";
-        var capturedCapacity = FormatBytes(SelectedDrive.TotalSize);
+        // No database access until the terminal measurement is frozen.
+        // Foreign keys are assigned only after the actual session commit.
+        var drive = _resultDrive ?? throw new InvalidOperationException("Missing result disk identity.");
+        var capturedDriveName = drive.Name;
+        var capturedInterface = drive.Interface;
+        var capturedSerial = _smartBaseline?.SerialNumber ?? drive.SerialNumber ?? "-";
+        var capturedCapacity = FormatBytes(drive.TotalSize);
         var capturedDiskType = _smartBaseline?.DeviceType ?? "HDD";
         var capturedTestDuration = DateTime.UtcNow - _testStartTime;
         var capturedSmartFinal = _smartFinal;
@@ -1756,13 +1770,13 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             var c = new DiskCertificate
             {
                 CertificateNumber = $"DEST-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid():N}"[..24],
-                DiskCardId = capturedCardId,
                 GeneratedAt = DateTime.UtcNow,
                 GeneratedBy = Environment.UserName,
                 DiskModel = capturedDriveName,
                 SerialNumber = capturedSerial,
                 Capacity = capturedCapacity,
                 DiskType = capturedDiskType,
+                Interface = capturedInterface,
                 TestType = "Absolutní destruktivní test",
                 TestDuration = capturedTestDuration,
                 Grade = CalculateGrade(),
@@ -1772,15 +1786,17 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 Recommended = DetermineRecommended(),
                 RecommendationNotes = BuildRecommendationNotes(),
                 Notes = BuildCertificateNotes(),
-                SmartPassed = capturedSmartFinal?.ReallocatedSectorCount == 0 && capturedSmartFinal?.PendingSectorCount == 0,
+                SmartPassed = capturedSmartFinal?.IsHealthy == true && capturedSmartFinal.IsFailing == false,
                 PowerOnHours = capturedSmartFinal?.PowerOnHours ?? capturedSmartBaseline?.PowerOnHours ?? 0,
                 PowerCycles = capturedSmartFinal?.PowerCycleCount ?? capturedSmartBaseline?.PowerCycleCount ?? 0,
                 ReallocatedSectors = capturedSmartFinal?.ReallocatedSectorCount ?? capturedSmartBaseline?.ReallocatedSectorCount ?? 0,
                 PendingSectors = capturedSmartFinal?.PendingSectorCount ?? capturedSmartBaseline?.PendingSectorCount ?? 0,
                 SanitizationPerformed = true,
                 SanitizationMethod = "Zero-fill + verify (2×)",
-                DataVerified = capturedSanitize2Result?.Success ?? false,
-                ErrorCount = (capturedSanitize1Result?.ErrorsDetected ?? 0) + (capturedSanitize2Result?.ErrorsDetected ?? 0),
+                DataVerified = capturedSanitize1Result?.Success == true && capturedSanitize2Result?.Success == true &&
+                    capturedSanitize1Result.ErrorsDetected == 0 && capturedSanitize2Result.ErrorsDetected == 0,
+                ErrorCount = (capturedSanitize1Result?.ErrorsDetected ?? 0) + (capturedSanitize2Result?.ErrorsDetected ?? 0) +
+                    (capturedSeekFullStrokeResult?.ErrorCount ?? 0) + (capturedSeekRandomResult?.ErrorCount ?? 0) + (capturedSeekSkipResult?.ErrorCount ?? 0),
                 TemperatureRange = $"{capturedMinTemperature}-{capturedMaxTemperature}°C"
             };
 
@@ -1843,7 +1859,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
 
             // Populate all 4 sanitization series for certificate chart
-            const int chartPoints = 32;
+            const int chartPoints = 512;
             c.Sanitize1WritePoints = DownsamplePoints(capturedSanitizePass1Write, chartPoints);
             c.Sanitize1ReadPoints = DownsamplePoints(capturedSanitizePass1Read, chartPoints);
             c.Sanitize2WritePoints = DownsamplePoints(capturedSanitizePass2Write, chartPoints);
@@ -1870,6 +1886,20 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
 
             c.SmartDeltaSummary = capturedSmartDeltaSummary;
+            c.Firmware = capturedSmartFinal?.FirmwareVersion ?? capturedSmartBaseline?.FirmwareVersion ?? "";
+            c.AbsoluteDetails = new AbsoluteCertificateDetails(
+                new[] { capturedSeekFullStrokeResult, capturedSeekRandomResult, capturedSeekSkipResult },
+                capturedSanitize1Result, capturedSanitize2Result, capturedSmartBaseline, capturedSmartFinal);
+            if (capturedSanitize1Result != null)
+            {
+                capturedSanitize1Result.CertificateWritePoints = c.Sanitize1WritePoints;
+                capturedSanitize1Result.CertificateReadPoints = c.Sanitize1ReadPoints;
+            }
+            if (capturedSanitize2Result != null)
+            {
+                capturedSanitize2Result.CertificateWritePoints = c.Sanitize2WritePoints;
+                capturedSanitize2Result.CertificateReadPoints = c.Sanitize2ReadPoints;
+            }
 
             return c;
         });
@@ -1898,107 +1928,101 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         }
     }
 
+    private TestSession BuildTestSession()
+    {
+        var complete = _sanitize1Result?.Success == true && _sanitize2Result?.Success == true &&
+            _seekFullStrokeResult?.IsCompleted == true && _seekRandomResult?.IsCompleted == true && _seekSkipResult?.IsCompleted == true;
+        var ended = DateTime.UtcNow;
+        var finalPass = _sanitize2Result ?? _sanitize1Result;
+        var session = new TestSession
+        {
+            SessionId = _recoveryJournal?.RunId ?? throw new InvalidOperationException("Missing recovery run identity."),
+            TestType = TestType.AbsoluteDestructive,
+            StartedAt = _testStartTime,
+            CompletedAt = ended,
+            Duration = ended - _testStartTime,
+            Status = complete ? TestStatus.Completed : TestStatus.Failed,
+            IsDestructive = true,
+            WasLocked = true,
+            SmartBefore = _smartBaseline,
+            SmartAfter = _smartFinal,
+            StartTemperature = _smartBaseline?.Temperature,
+            MaxTemperature = MaxTemperature,
+            AverageTemperature = (MinTemperature + MaxTemperature) / 2.0,
+            TemperatureSamples = _temperatureMonitor.GetSamples().ToList(),
+            BytesWritten = (_sanitize1Result?.BytesWritten ?? 0) + (_sanitize2Result?.BytesWritten ?? 0),
+            BytesRead = (_sanitize1Result?.BytesRead ?? 0) + (_sanitize2Result?.BytesRead ?? 0),
+            WriteDuration = (_sanitize1Result?.WriteDuration ?? TimeSpan.Zero) + (_sanitize2Result?.WriteDuration ?? TimeSpan.Zero),
+            ReadDuration = (_sanitize1Result?.ReadDuration ?? TimeSpan.Zero) + (_sanitize2Result?.ReadDuration ?? TimeSpan.Zero),
+            AverageWriteSpeedMBps = finalPass?.WriteSpeedMBps ?? 0,
+            AverageReadSpeedMBps = finalPass?.ReadSpeedMBps ?? 0,
+            Result = complete && Certificate?.ErrorCount == 0 ? TestResult.Pass : TestResult.Fail,
+            Grade = Certificate?.Grade ?? "?",
+            Score = Certificate?.Score ?? 0,
+            HealthAssessment = MapHealthAssessment(Certificate?.HealthStatus),
+            Notes = Certificate?.Notes,
+            SeekResultsJson = JsonSerializer.Serialize(new
+            {
+                FullStroke = _seekFullStrokeResult,
+                Random = _seekRandomResult,
+                Skip = _seekSkipResult
+            }),
+            Sanitize1ResultJson = JsonSerializer.Serialize(_sanitize1Result),
+            Sanitize2ResultJson = JsonSerializer.Serialize(_sanitize2Result),
+            AnomaliesJson = JsonSerializer.Serialize(
+                (_samplerPass1?.GetAnomalies() ?? new List<SpeedAnomaly>())
+                .Concat(_samplerPass2?.GetAnomalies() ?? new List<SpeedAnomaly>()).ToList())
+        };
+        if (_smartBaseline != null && _smartFinal != null)
+            session.SmartChanges = BuildSmartChanges(_smartBaseline, _smartFinal);
+        return session;
+    }
+
     private async Task<bool> SaveTestSessionAsync()
     {
         try
         {
-            var card = await _diskCardRepository.GetByDevicePathAsync(SelectedDrive!.Path);
-            if (card == null)
-            {
-                // Card must exist before we can attach a test session to it.
-                // Create it now so the foreign key is valid.
-                card = new DiskCard
-                {
-                    DevicePath = SelectedDrive!.Path,
-                    ModelName = SelectedDrive.Name ?? "Unknown",
-                    SerialNumber = SelectedDrive.SerialNumber ?? "",
-                    Capacity = SelectedDrive.TotalSize,
-                    DiskType = _smartBaseline?.DeviceType ?? "Unknown",
-                    CreatedAt = DateTime.UtcNow,
-                    LastTestedAt = DateTime.UtcNow
-                };
-                card = await _diskCardRepository.CreateAsync(card);
-            }
+            if (_cardTestService == null || _resultDrive == null || _pendingSessionJson == null || Certificate == null)
+                throw new InvalidOperationException("No terminal absolute result is available for saving.");
 
-            var session = new TestSession
-            {
-                DiskCardId = card.Id,
-                SessionId = _recoveryJournal?.RunId ?? Guid.NewGuid(),
-                TestType = TestType.AbsoluteDestructive,
-                StartedAt = _testStartTime,
-                CompletedAt = DateTime.UtcNow,
-                Duration = DateTime.UtcNow - _testStartTime,
-                Status = TestStatus.Completed,
-                IsDestructive = true,
-                WasLocked = true,
-                SmartBefore = _smartBaseline,
-                SmartAfter = _smartFinal,
-                StartTemperature = _smartBaseline?.Temperature,
-                MaxTemperature = MaxTemperature,
-                AverageTemperature = (MinTemperature + MaxTemperature) / 2.0,
-                TemperatureSamples = _temperatureMonitor.GetSamples().ToList(),
-                Result = Certificate?.ErrorCount > 0 ? TestResult.Fail : TestResult.Pass,
-                Grade = Certificate?.Grade ?? "?",
-                Score = Certificate?.Score ?? 0,
-                HealthAssessment = MapHealthAssessment(Certificate?.HealthStatus),
-                Notes = Certificate?.Notes,
-                SeekResultsJson = JsonSerializer.Serialize(new
-                {
-                    FullStroke = _seekFullStrokeResult,
-                    Random = _seekRandomResult,
-                    Skip = _seekSkipResult
-                }),
-                Sanitize1ResultJson = JsonSerializer.Serialize(_sanitize1Result),
-                Sanitize2ResultJson = JsonSerializer.Serialize(_sanitize2Result),
-                AnomaliesJson = JsonSerializer.Serialize(
-                    (_samplerPass1?.GetAnomalies() ?? new List<SpeedAnomaly>())
-                    .Concat(_samplerPass2?.GetAnomalies() ?? new List<SpeedAnomaly>())
-                    .ToList())
-            };
-
-            // Build SMART changes
-            if (_smartBaseline != null && _smartFinal != null)
-            {
-                session.SmartChanges = BuildSmartChanges(_smartBaseline, _smartFinal);
-            }
-
-            await _diskCardRepository.CreateTestSessionAsync(session);
+            // Retry only the frozen result, never any physical disk operation.
+            var session = JsonSerializer.Deserialize<TestSession>(_pendingSessionJson)
+                ?? throw new InvalidDataException("Unable to read the terminal absolute result.");
+            session = await _cardTestService.SaveAbsoluteDestructiveAsync(_resultDrive, session, CancellationToken.None);
+            _sessionPersisted = true;
             TryRecoveryUpdate(j => j.MarkDatabaseSaved(session.SessionId));
 
-            if (Certificate != null)
+            Certificate.TestSessionId = session.Id;
+            Certificate.DiskCardId = session.DiskCardId;
+            Certificate = await _diskCardRepository.CreateCertificateAsync(Certificate);
+            var pdfPath = await _certificateGenerator.GeneratePdfAsync(Certificate);
+            if (string.IsNullOrWhiteSpace(pdfPath) || !File.Exists(pdfPath) ||
+                !await _cardTestService.IsRecoveryRunDurableAsync(session.SessionId, TestType.AbsoluteDestructive,
+                    Certificate.Id, CancellationToken.None))
+                throw new IOException("The certificate and its PDF could not be independently verified.");
+
+            var recoveryDeleted = false;
+            TryRecoveryUpdate(j =>
             {
-                Certificate.TestSessionId = session.Id;
-                Certificate.DiskCardId = card.Id;
-                await _diskCardRepository.CreateCertificateAsync(Certificate);
-                // Export the same A4 PDF as the other test types before
-                // offering a separate destructive partition-preparation step.
-                var pdfPath = await _certificateGenerator.GeneratePdfAsync(Certificate);
-                if (!string.IsNullOrWhiteSpace(pdfPath) && File.Exists(pdfPath))
-                {
-                    // Independent DB retrieval, not merely trusting SaveAsync's return.
-                    var dbSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(session.Id);
-                    var dbCertificate = await _diskCardRepository.GetCertificateAsync(Certificate.Id);
-                    if (dbSession?.SessionId == session.SessionId &&
-                        dbCertificate?.TestSessionId == session.Id)
-                    {
-                        var recoveryDeleted = false;
-                        TryRecoveryUpdate(j =>
-                        {
-                            j.MarkArtifactsSaved(Certificate.Id, pdfPath);
-                            recoveryDeleted = j.DeleteAfterVerification(id => id == dbSession.SessionId);
-                        });
-                        if (recoveryDeleted)
-                            _recoveryJournal = null;
-                    }
-                }
-                StatusMessage = L.Get("DestructiveTest.Status.TestDoneCertSaved", Certificate.CertificateNumber);
-                return true;
-            }
-            return false;
+                j.MarkArtifactsSaved(Certificate.Id, pdfPath);
+                recoveryDeleted = j.DeleteAfterVerification(id => id == session.SessionId);
+            });
+            if (recoveryDeleted) _recoveryJournal = null;
+            _certificatePersisted = true;
+            _saveFailure = null;
+            StatusMessage = L.Get("DestructiveTest.Status.TestDoneCertSaved", Certificate.CertificateNumber);
+            return true;
         }
         catch (Exception ex)
         {
-            StatusMessage = L.Get("DestructiveTest.Status.SessionSaveFailed", ex.Message);
+            var storage = (_appearanceSettings as SettingsService)?.StartupDatabaseStorageSettings;
+            var detail = SanitizationSaveDiagnostics.Describe(ex, storage);
+            _saveFailure = L.Get(_sessionPersisted
+                ? "DestructiveTest.Status.ArtifactsSaveFailed"
+                : "DestructiveTest.Status.SessionSaveFailed", detail);
+            if (_recoveryJournal != null)
+                _saveFailure += Environment.NewLine + _recoveryJournal.FilePath;
+            StatusMessage = _saveFailure;
             return false;
         }
     }
@@ -2299,6 +2323,26 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     {
         var gb = bytes / (1024.0 * 1024.0 * 1024.0);
         return gb >= 1024 ? $"{gb / 1024:F2} TB" : $"{gb:F0} GB";
+    }
+
+    private SanitizationPassCounters ResetSanitizationCounters(long capacity)
+    {
+        var counters = new SanitizationPassCounters(capacity);
+        _sanitizeCounters = counters;
+        _lastUiUpdate = DateTime.MinValue;
+        SanitizeProgressPercent = 0;
+        UpdateSanitizationCounters(counters);
+        return counters;
+    }
+
+    private void UpdateSanitizationCounters(SanitizationPassCounters counters)
+    {
+        if (!ReferenceEquals(_sanitizeCounters, counters)) return;
+        const double bytesPerGiB = 1024d * 1024d * 1024d;
+        string Format(long bytes) =>
+            $"{bytes / bytesPerGiB:F1} / {counters.Capacity / bytesPerGiB:F1} GiB ({(counters.Capacity > 0 ? 100d * bytes / counters.Capacity : 0):F0}%)";
+        SanitizeDataWritten = $"Zapsáno: {Format(counters.Written)}";
+        SanitizeDataRead = $"Přečteno: {Format(counters.Read)}";
     }
 
     private static string FormatSanitizationProgressDetail(SanitizationProgress progress)

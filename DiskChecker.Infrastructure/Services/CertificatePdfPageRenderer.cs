@@ -40,9 +40,23 @@ internal sealed class CertificatePdfPageRenderer
             var canvas = pdf.BeginPage(595f, 842f);
             canvas.Save();
             canvas.Scale(595f / W);
-            renderer.Draw(canvas, main);
+            if (AbsoluteCertificateDetails.IsAbsolute(main) && main.PairedCertificate == null)
+                renderer.DrawAbsoluteCover(canvas, main);
+            else
+                renderer.Draw(canvas, main);
             canvas.Restore();
             pdf.EndPage();
+            if (AbsoluteCertificateDetails.IsAbsolute(main) && main.PairedCertificate == null)
+            {
+                var seek = pdf.BeginPage(595f, 842f);
+                seek.Save(); seek.Scale(595f / W);
+                renderer.DrawAbsoluteSeekPage(seek, main);
+                seek.Restore(); pdf.EndPage();
+                var sanitize = pdf.BeginPage(595f, 842f);
+                sanitize.Save(); sanitize.Scale(595f / W);
+                renderer.DrawAbsoluteSanitizePage(sanitize, main);
+                sanitize.Restore(); pdf.EndPage();
+            }
             pdf.Close();
         }
 
@@ -168,10 +182,172 @@ internal sealed class CertificatePdfPageRenderer
         var renderer = new CertificatePdfPageRenderer(report);
         using var surface = SKSurface.Create(new SKImageInfo((int)W, (int)H))
             ?? throw new InvalidOperationException("Cannot allocate certificate preview.");
-        renderer.Draw(surface.Canvas, main);
+        if (AbsoluteCertificateDetails.IsAbsolute(main) && main.PairedCertificate == null)
+            renderer.DrawAbsoluteCover(surface.Canvas, main);
+        else
+            renderer.Draw(surface.Canvas, main);
         using var image = surface.Snapshot();
         using var bytes = image.Encode(SKEncodedImageFormat.Jpeg, 88);
         return bytes.ToArray();
+    }
+
+    private void AbsoluteHeader(SKCanvas c, DiskCertificate cert, string heading, int page, SKFont large, SKFont title, SKFont small, SKFont tiny)
+    {
+        c.Clear(SKColors.White);
+        Text(c, "DISKCHECKER", 50, 76, large, Blue);
+        Text(c, L(report, heading), 50, 112, title, Ink);
+        DrawBarcodeHeader(c, cert, tiny, small);
+        Text(c, ClipHeaderText(cert.DiskModel, small, 1060), 68, 157, small, Ink);
+        Text(c, $"S/N: {cert.SerialNumber}", 68, 186, small, Ink);
+        Text(c, F(report, "CertificateReport.AbsolutePage", page), 1060, 1716, small, Muted);
+    }
+
+    private void DrawAbsoluteCover(SKCanvas c, DiskCertificate cert)
+    {
+        using var large = Font(37, true);
+        using var title = Font(24, true);
+        using var body = Font(19);
+        using var small = Font(16);
+        using var tiny = Font(14);
+        AbsoluteHeader(c, cert, "CertificateReport.AbsoluteTitle", 1, large, title, small, tiny);
+        Box(c, 48, 210, 1144, 190, Panel);
+        Text(c, L(report, "CertificateReport.Device"), 68, 248, title, Blue);
+        Text(c, F(report, "CertificateReport.CapacityType", cert.Capacity, cert.DiskType), 68, 285, body, Ink);
+        Text(c, F(report, "CertificateReport.InterfaceFirmware", Display(cert.Interface), Display(cert.Firmware)), 68, 318, small, Ink);
+        Text(c, F(report, "CertificateReport.GradeScore", cert.Grade, cert.Score), 68, 356, title, GradeColor(cert.Grade));
+        Text(c, F(report, "CertificateReport.TestDuration", cert.TestType, cert.TestDuration.ToString(@"d\.hh\:mm\:ss")), 68, 385, small, Ink);
+        Text(c, F(report, "CertificateReport.ErrorsTemp", cert.ErrorCount, Display(cert.TemperatureRange)), 650, 318, small, Ink);
+
+        Box(c, 48, 418, 1144, 228, Panel);
+        Text(c, L(report, "CertificateReport.SmartTitle"), 68, 455, title, Blue);
+        var details = cert.AbsoluteDetails;
+        var before = details?.Before;
+        var after = details?.After;
+        Text(c, L(report, "CertificateReport.AbsoluteBefore"), 365, 490, small, Blue);
+        Text(c, L(report, "CertificateReport.AbsoluteAfter"), 770, 490, small, Blue);
+        void SmartRow(string key, string? first, string? last, float y)
+        {
+            Text(c, F(report, key, ""), 68, y, small, Ink);
+            Text(c, first ?? "N/A", 365, y, small, Ink);
+            Text(c, last ?? "N/A", 770, y, small, Ink);
+        }
+        SmartRow("CertificateReport.Hours", before?.PowerOnHours?.ToString(), after?.PowerOnHours?.ToString(), 520);
+        SmartRow("CertificateReport.Starts", before?.PowerCycleCount.ToString(), after?.PowerCycleCount.ToString(), 548);
+        SmartRow("CertificateReport.Reallocated", before?.ReallocatedSectorCount?.ToString(), after?.ReallocatedSectorCount?.ToString(), 576);
+        SmartRow("CertificateReport.Pending", before?.PendingSectorCount?.ToString(), after?.PendingSectorCount?.ToString(), 604);
+        SmartRow("CertificateReport.Uncorrectable", before?.UncorrectableErrorCount?.ToString(), after?.UncorrectableErrorCount?.ToString(), 632);
+
+        Box(c, 48, 664, 1144, 270, Panel);
+        Text(c, L(report, "CertificateReport.AbsoluteSeek"), 68, 703, title, Blue);
+        for (int i = 0; i < 3; i++)
+        {
+            var seek = details?.Seeks.ElementAtOrDefault(i);
+            float y = 746 + i * 53;
+            Text(c, SeekName(i), 68, y, body, Ink);
+            Text(c, F(report, "CertificateReport.SeekAverage", Ms(seek?.AverageLatencyMs), Ms(seek?.P95LatencyMs)), 340, y, small, Ink);
+            Text(c, F(report, "CertificateReport.AbsoluteCountErrors", seek?.SeekCount.ToString() ?? "N/A", seek?.ErrorCount.ToString() ?? "N/A"), 835, y, small, Ink);
+        }
+        Text(c, F(report, "CertificateReport.PageDetails", 2), 68, 908, tiny, Muted);
+
+        Box(c, 48, 952, 1144, 220, Panel);
+        Text(c, L(report, "CertificateReport.AbsoluteSanitize"), 68, 990, title, Blue);
+        DrawPassSummary(c, cert, 0, 1032, small);
+        DrawPassSummary(c, cert, 1, 1072, small);
+        Text(c, F(report, "CertificateReport.AbsoluteSpeedChange", Percent(cert.WriteSpeedChangePercent), Percent(cert.ReadSpeedChangePercent)), 68, 1112, small, Ink);
+        Text(c, F(report, "CertificateReport.PageDetails", 3), 68, 1150, tiny, Muted);
+
+        Box(c, 48, 1190, 1144, 484, Panel);
+        Text(c, L(report, "CertificateReport.Recommendation"), 68, 1230, title, Blue);
+        Wrapped(c, report.TranslateKnownRecommendation(cert.RecommendationNotes), 68, 1263, 1090, small, Ink, 4);
+        Text(c, L(report, "CertificateReport.Assessment"), 68, 1390, title, Blue);
+        Wrapped(c, string.IsNullOrWhiteSpace(cert.TechnicianAssessment) ? L(report, "CertificateReport.NoAssessment") : cert.TechnicianAssessment, 68, 1422, 1090, small, Ink, 3);
+        Text(c, L(report, "CertificateReport.Notes"), 68, 1525, title, Blue);
+        Wrapped(c, cert.Notes, 68, 1558, 1090, tiny, Ink, 3);
+        Wrapped(c, L(report, "CertificateReport.AbsoluteScope"), 68, 1635, 1090, tiny, Muted, 2);
+    }
+
+    private string SeekName(int i) => L(report, i switch
+    {
+        0 => "CertificateReport.AbsoluteFullStroke",
+        1 => "CertificateReport.AbsoluteRandom",
+        _ => "CertificateReport.AbsoluteSkip"
+    });
+
+    private string Percent(double? value) => value.HasValue && double.IsFinite(value.Value) ? report.Number(value.Value, "+0.0;-0.0;0.0") + "%" : "N/A";
+
+    private void DrawPassSummary(SKCanvas c, DiskCertificate cert, int index, float y, SKFont font)
+    {
+        var pass = index == 0 ? cert.AbsoluteDetails?.First : cert.AbsoluteDetails?.Second;
+        var write = index == 0 ? cert.Sanitize1AvgWriteMBps : cert.Sanitize2AvgWriteMBps;
+        var read = index == 0 ? cert.Sanitize1AvgReadMBps : cert.Sanitize2AvgReadMBps;
+        var errors = index == 0 ? cert.Sanitize1Errors : cert.Sanitize2Errors;
+        Text(c, F(report, "CertificateReport.AbsolutePass", index + 1), 68, y, font, Blue);
+        Text(c, F(report, "CertificateReport.AbsolutePassMetrics",
+            SpeedValue(pass?.WriteSpeedMBps ?? write ?? 0, true, report),
+            SpeedValue(pass?.ReadSpeedMBps ?? read ?? 0, true, report),
+            (pass?.ErrorsDetected ?? errors)?.ToString() ?? "N/A",
+            pass == null ? "N/A" : pass.Duration.ToString(@"d\.hh\:mm\:ss")), 250, y, font, Ink);
+    }
+
+    private void DrawAbsoluteSeekPage(SKCanvas c, DiskCertificate cert)
+    {
+        using var large = Font(37, true);
+        using var title = Font(24, true);
+        using var small = Font(16);
+        using var tiny = Font(14);
+        AbsoluteHeader(c, cert, "CertificateReport.AbsoluteSeek", 2, large, title, small, tiny);
+        var results = cert.AbsoluteDetails?.Seeks;
+        double commonMax = results?.Where(r => r != null).SelectMany(r => r!.Samples)
+            .Where(s => !s.HasError && double.IsFinite(s.LatencyMs) && s.LatencyMs > 0)
+            .Select(s => s.LatencyMs).DefaultIfEmpty(1).Max() ?? 1;
+        commonMax = Math.Max(commonMax, results?.Where(r => r != null && double.IsFinite(r.P99LatencyMs)).Select(r => r!.P99LatencyMs).DefaultIfEmpty(1).Max() ?? 1);
+        for (int i = 0; i < 3; i++)
+        {
+            float y = 215 + i * 485;
+            var seek = results?.ElementAtOrDefault(i);
+            Box(c, 48, y, 1144, 462, Panel);
+            Text(c, SeekName(i), 68, y + 38, title, Blue);
+            Text(c, F(report, "CertificateReport.SeekAverage", Ms(seek?.AverageLatencyMs), Ms(seek?.P95LatencyMs)), 68, y + 72, small, Ink);
+            Text(c, F(report, "CertificateReport.SeekCount", Ms(seek?.P99LatencyMs), seek?.SeekCount.ToString() ?? "N/A"), 630, y + 72, small, Ink);
+            Text(c, F(report, "CertificateReport.AbsoluteCountErrors", seek?.SeekCount.ToString() ?? "N/A", seek?.ErrorCount.ToString() ?? "N/A"), 68, y + 101, small, Ink);
+            var values = seek?.Samples.Where(s => !s.HasError && s.LatencyMs > 0 && double.IsFinite(s.LatencyMs))
+                .OrderBy(s => s.Index).Select(s => s.LatencyMs).ToArray() ?? Array.Empty<double>();
+            var points = new List<double>();
+            int count = Math.Min(1024, values.Length);
+            for (int j = 0; j < count; j++) points.Add(values[(int)((long)j * (values.Length - 1) / Math.Max(1, count - 1))]);
+            DrawSeekChart(c, new DiskCertificate { SeekLatencyPoints = points, SeekTotalCount = seek?.SeekCount, SeekP95LatencyMs = seek?.P95LatencyMs, SeekP99LatencyMs = seek?.P99LatencyMs }, 68, y + 120, 1104, 324, tiny, commonMax);
+        }
+    }
+
+    private void DrawAbsoluteSanitizePage(SKCanvas c, DiskCertificate cert)
+    {
+        using var large = Font(37, true);
+        using var title = Font(24, true);
+        using var small = Font(16);
+        using var tiny = Font(14);
+        AbsoluteHeader(c, cert, "CertificateReport.AbsoluteSanitize", 3, large, title, small, tiny);
+        var all = cert.Sanitize1WritePoints.Concat(cert.Sanitize1ReadPoints).Concat(cert.Sanitize2WritePoints).Concat(cert.Sanitize2ReadPoints);
+        var commonMax = all.Where(v => double.IsFinite(v) && v > 0).DefaultIfEmpty(1).Max();
+        for (int i = 0; i < 2; i++)
+        {
+            float y = 215 + i * 650;
+            Box(c, 48, y, 1144, 625, Panel);
+            Text(c, F(report, "CertificateReport.AbsolutePass", i + 1), 68, y + 38, title, Blue);
+            DrawPassSummary(c, cert, i, y + 75, small);
+            var pass = i == 0 ? cert.AbsoluteDetails?.First : cert.AbsoluteDetails?.Second;
+            Text(c, F(report, "CertificateReport.AbsoluteVerification", pass == null ? "N/A" : L(report, pass.Success && pass.ErrorsDetected == 0 ? "CertificateReport.AbsoluteVerified" : "CertificateReport.AbsoluteNotVerified")), 68, y + 110, small, Ink);
+            var write = i == 0 ? cert.Sanitize1WritePoints : cert.Sanitize2WritePoints;
+            var read = i == 0 ? cert.Sanitize1ReadPoints : cert.Sanitize2ReadPoints;
+            if (write.Count == 0 && read.Count == 0)
+            {
+                Box(c, 68, y + 140, 1104, 455, SKColors.White);
+                Text(c, L(report, "CertificateReport.NoChart"), 88, y + 190, small, Muted);
+            }
+            else
+                DrawSpeedChart(c, new DiskCertificate { SanitizationPerformed = true, TestType = "Sanitization", WriteProfilePoints = write, ReadProfilePoints = read }, 68, y + 140, 1104, 455, tiny, commonMax);
+        }
+        Text(c, F(report, "CertificateReport.AbsoluteSpeedChange", Percent(cert.WriteSpeedChangePercent), Percent(cert.ReadSpeedChangePercent)), 68, 1545, small, Ink);
+        Wrapped(c, L(report, "CertificateReport.AbsoluteScope"), 68, 1600, 1090, small, Muted, 3);
     }
 
     private static SKFont Font(float size, bool bold = false)
@@ -525,7 +701,7 @@ internal sealed class CertificatePdfPageRenderer
     };
 
     private void DrawSpeedChart(SKCanvas c, DiskCertificate cert, float x, float y,
-        float width, float height, SKFont small)
+        float width, float height, SKFont small, double? sharedMaximum = null)
     {
         Box(c, x, y, width, height, SKColors.White, 6);
         Text(c, SpeedChartTitle(cert, report), x + 15, y + 30, small, Blue);
@@ -549,6 +725,7 @@ internal sealed class CertificatePdfPageRenderer
         DrawAxes(c, left, top, plotW, plotH);
         double maximum = series.SelectMany(item => item.Points)
             .Where(v => double.IsFinite(v) && v > 0).DefaultIfEmpty(1d).Max();
+        maximum = Math.Max(maximum, sharedMaximum ?? 0);
         if (maximum <= 0) maximum = 1;
         foreach (var s in series)
         {
@@ -562,7 +739,7 @@ internal sealed class CertificatePdfPageRenderer
     }
 
     private void DrawSeekChart(SKCanvas c, DiskCertificate cert, float x, float y,
-        float width, float height, SKFont small)
+        float width, float height, SKFont small, double? sharedMaximum = null)
     {
         Box(c, x, y, width, height, SKColors.White, 6);
         Text(c, L(report, "CertificateReport.SeekChart"), x + 15, y + 30, small, Blue);
@@ -575,7 +752,7 @@ internal sealed class CertificatePdfPageRenderer
             return;
         }
 
-        double max = Math.Max(values.Max(), cert.SeekP99LatencyMs ?? 0);
+        double max = Math.Max(Math.Max(values.Max(), cert.SeekP99LatencyMs ?? 0), sharedMaximum ?? 0);
         if (max <= 0) max = 1;
         max *= 1.08;
         DrawSeries(c, values, left, top, plotW, plotH, max, Blue);

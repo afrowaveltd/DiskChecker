@@ -36,6 +36,40 @@
         <ScrollViewer Grid.Row="1" Margin="16">
             <StackPanel Spacing="12">
                 
+                <!-- Chart appearance -->
+                <Border Background="{DynamicResource ThemeCardBackgroundBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="16">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="{Binding L[Settings.Appearance]}" FontSize="14" FontWeight="Bold"/>
+                        <TextBlock Text="{Binding L[Settings.ChartAppearanceHint]}" TextWrapping="Wrap"/>
+                        <Grid ColumnDefinitions="2*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                            <TextBlock Grid.Column="1" Text="{Binding L[Settings.ChartColor]}"/>
+                            <TextBlock Grid.Column="2" Text="{Binding L[Settings.ChartWidth]}"/>
+                            <TextBlock Grid.Column="3" Text="{Binding L[Settings.ChartPattern]}"/>
+                        <TextBlock Grid.Row="1" Text="{Binding L[Settings.ChartActiveWrite]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ActiveWriteStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding ActiveWriteStyle.Width, Mode=TwoWay}"/>
+                        <ComboBox Grid.Row="1" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding ActiveWriteStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                        <TextBlock Grid.Row="2" Text="{Binding L[Settings.ChartPreviousWrite]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PreviousWriteStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding PreviousWriteStyle.Width, Mode=TwoWay}"/>
+                        <ComboBox Grid.Row="2" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding PreviousWriteStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                        <TextBlock Grid.Row="3" Text="{Binding L[Settings.ChartActiveRead]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ActiveReadStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding ActiveReadStyle.Width, Mode=TwoWay}"/>
+                        <ComboBox Grid.Row="3" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding ActiveReadStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                        <TextBlock Grid.Row="4" Text="{Binding L[Settings.ChartPreviousRead]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding PreviousReadStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <TextBox Grid.Row="4" Grid.Column="2" Text="{Binding PreviousReadStyle.Width, Mode=TwoWay}"/>
+                        <ComboBox Grid.Row="4" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding PreviousReadStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                        <TextBlock Grid.Row="5" Text="{Binding L[Settings.ChartSeek]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SeekStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <TextBox Grid.Row="5" Grid.Column="2" Text="{Binding SeekStyle.Width, Mode=TwoWay}"/>
+                        <ComboBox Grid.Row="5" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding SeekStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
+                        </Grid>
+                        <Button Content="{Binding L[Settings.ChartReset]}" Command="{Binding ResetChartAppearanceCommand}" HorizontalAlignment="Left"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- General Settings -->
                 <Border Background="{DynamicResource ThemeCardBackgroundBrush}"
                        BorderBrush="{DynamicResource ThemeBorderBrush}"

@@ -1988,6 +1988,7 @@ public class CertificateGenerator : ICertificateGenerator
     {
         TryPopulateSeekMetrics(certificate, session);
         TryPopulateSanitizationComparisonMetrics(certificate, session);
+        DiskChecker.Core.Services.AbsoluteCertificateDetails.Hydrate(certificate, session);
     }
 
     private static void TryPopulateSeekMetrics(DiskCertificate certificate, TestSession session)

@@ -47,6 +47,8 @@ public sealed class LongTestRecoverySnapshot
     public int ErrorCount { get; set; }
     public string? Failure { get; set; }
     public SanitizationResult? FinalSanitizationResult { get; set; }
+    /// <summary>Terminal absolute measurement, captured before database access; no raw resume authority.</summary>
+    public TestSession? FinalAbsoluteSession { get; set; }
     public SmartaData? SmartBefore { get; set; }
     public SmartaData? SmartAfter { get; set; }
     public string? BorrowedSmartProvenance { get; set; }
@@ -258,6 +260,36 @@ public sealed class LongTestRecoveryJournal
                 ? LongTestRecoveryState.Cancelled
                 : result.Success ? LongTestRecoveryState.Completed : LongTestRecoveryState.Failed;
             _snapshot.Failure = result.Success ? null : result.ErrorMessage;
+            _snapshot.UpdatedAtUtc = DateTime.UtcNow;
+            SaveLocked();
+        }
+    }
+
+    /// <summary>
+    /// Flush the real terminal absolute result before attempting database writes.
+    /// No automatic import or physical resume is authorized by this record.
+    /// </summary>
+    public void FinishAbsoluteDestructive(TestSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        lock (_gate)
+        {
+            if (_snapshot.TestKind != "AbsoluteDestructive" ||
+                _snapshot.State != LongTestRecoveryState.Running ||
+                session.TestType != TestType.AbsoluteDestructive ||
+                session.SessionId != RunId || session.Id != 0 ||
+                session.DiskCard != null || session.CompletedAt == null ||
+                session.Status is not (TestStatus.Completed or TestStatus.Failed))
+                throw new InvalidOperationException("Expected the matching terminal absolute measurement.");
+
+            // Freeze an independent snapshot before EF assigns local IDs.
+            var copy = JsonSerializer.Deserialize<TestSession>(
+                JsonSerializer.SerializeToUtf8Bytes(session, JsonOptions), JsonOptions)
+                ?? throw new InvalidDataException("Unable to capture the absolute result.");
+            _snapshot.FinalAbsoluteSession = copy;
+            _snapshot.EndedAtUtc = session.CompletedAt;
+            _snapshot.State = session.Status == TestStatus.Completed
+                ? LongTestRecoveryState.Completed : LongTestRecoveryState.Failed;
             _snapshot.UpdatedAtUtc = DateTime.UtcNow;
             SaveLocked();
         }

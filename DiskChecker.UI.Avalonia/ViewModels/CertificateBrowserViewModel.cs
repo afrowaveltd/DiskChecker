@@ -995,6 +995,7 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
             if (session.DiskCardId != certificate.DiskCardId)
                 throw new InvalidOperationException("Certificate session belongs to a different disk card.");
             certificate.ChartImagePath = session.ChartImagePath;
+            AbsoluteCertificateDetails.Hydrate(certificate, session);
             if (certificate.ErrorCount == 0)
             {
                 certificate.ErrorCount = Math.Max(0, session.WriteErrors) + Math.Max(0, session.ReadErrors) + Math.Max(0, session.VerificationErrors);

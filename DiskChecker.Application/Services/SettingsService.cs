@@ -19,6 +19,7 @@ public class SettingsService : ISettingsService
     private string _defaultExportPath = GetDefaultDocumentsFolder();
     private string _language = "cs";
     private string _reportLanguage = "follow";
+    private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
     private bool _enableLogging = true;
     private string _logLevel = "Information";
     private List<string> _lockedDisks = new();
@@ -333,6 +334,7 @@ public class SettingsService : ISettingsService
         _defaultExportPath = GetDefaultDocumentsFolder();
         _language = "cs";
         _reportLanguage = "follow";
+        _chartAppearance = ChartAppearanceSettings.Default;
         _enableLogging = true;
         _logLevel = "Information";
         // Safety locks must NOT be cleared by resetting cosmetic/general
@@ -350,6 +352,18 @@ public class SettingsService : ISettingsService
         return Task.CompletedTask;
     }
     
+    public Task<ChartAppearanceSettings> GetChartAppearanceAsync() => Task.FromResult(_chartAppearance);
+
+    public Task SetChartAppearanceAsync(ChartAppearanceSettings value)
+    {
+        if (value?.IsValid != true) throw new ArgumentException("Invalid chart appearance.", nameof(value));
+        var previous = _chartAppearance;
+        _chartAppearance = value;
+        try { SaveSettingsToFile(); }
+        catch { _chartAppearance = previous; throw; }
+        return Task.CompletedTask;
+    }
+
     // Theme settings
     public Task<bool> GetIsDarkThemeAsync() => Task.FromResult(_isDarkTheme);
     
@@ -504,6 +518,11 @@ public class SettingsService : ISettingsService
                         _language = language!.ToString()!;
                     if (doc.TryGetValue("ReportLanguage", out var reportLanguage))
                         _reportLanguage = NormalizeReportLanguage(reportLanguage?.ToString());
+                    if (doc.TryGetValue("ChartAppearance", out var chartValue) && chartValue is JsonElement chartJson)
+                    {
+                        try { _chartAppearance = ChartAppearanceSettings.Normalize(chartJson.Deserialize<ChartAppearanceSettings>()); }
+                        catch (JsonException) { _chartAppearance = ChartAppearanceSettings.Default; }
+                    }
                     if (doc.TryGetValue("EnableLogging", out var logging) && bool.TryParse(logging?.ToString(), out var logs))
                         _enableLogging = logs;
                     if (doc.TryGetValue("LogLevel", out var logLevel) && !string.IsNullOrWhiteSpace(logLevel?.ToString()))
@@ -559,6 +578,7 @@ public class SettingsService : ISettingsService
                 ["DefaultExportPath"] = _defaultExportPath,
                 ["Language"] = _language,
                 ["ReportLanguage"] = _reportLanguage,
+                ["ChartAppearance"] = _chartAppearance,
                 ["EnableLogging"] = _enableLogging,
                 ["LogLevel"] = _logLevel,
                 ["SmartCacheTtlMinutes"] = _smartCacheTtlMinutes,
