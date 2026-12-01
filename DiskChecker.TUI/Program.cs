@@ -1,4 +1,5 @@
 using System.Text;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.App;
 using DiskChecker.TUI.Screens;
 using DiskChecker.TUI.Services;
@@ -14,7 +15,7 @@ namespace DiskChecker.TUI;
 /// </summary>
 public static class Program
 {
-    public static async Task<int> Main(string[] args)
+    public static int Main(string[] args)
     {
         var options = TuiOptions.Parse(args);
         if (options.ShowHelp)
@@ -29,6 +30,27 @@ public static class Program
             return 0;
         }
 
+        // Keep ownership on this synchronous entry thread for the entire async shell.
+        SingleInstanceGuard? instance;
+        try { instance = SingleInstanceGuard.TryAcquire(); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Threading.WaitHandleCannotBeOpenedException)
+        {
+            Console.Error.WriteLine("DiskChecker cannot acquire its machine-wide lock: " + ex.Message);
+            return 1;
+        }
+        using (instance)
+        {
+            if (instance == null)
+            {
+                Console.Error.WriteLine("DiskChecker is already running. / DiskChecker je již spuštěn.");
+                return 1;
+            }
+            return RunAsync(options).GetAwaiter().GetResult();
+        }
+    }
+
+    private static async Task<int> RunAsync(TuiOptions options)
+    {
         try
         {
             Console.OutputEncoding = Encoding.UTF8;
