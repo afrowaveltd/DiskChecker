@@ -118,6 +118,8 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
    private double _readPhaseMaxElapsedSeconds;
    private int _selectedZoomIndex = 1; // Default 5 min
    private int _currentPhase; // 0 = Write, 1 = Read (default is 0)
+   private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
+   private ISeries[] _speedSeries = [];
    private CancellationTokenSource? _testCancellation;
    private int _sanitizationWritePauseSeconds;
    private bool _disposed;
@@ -182,29 +184,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       WriteSeriesValues = new ObservableCollection<ObservablePoint>();
       ReadSeriesValues = new ObservableCollection<ObservablePoint>();
 
-      SpeedSeries =
-      [
-          new LineSeries<ObservablePoint>
-            {
-                Name = L.Get("SurfaceTest.Chart.Write"),
-                Values = WriteSeriesValues,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(239, 68, 68), 2), // Red
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            },
-            new LineSeries<ObservablePoint>
-            {
-                Name = L.Get("SurfaceTest.Chart.Read"),
-                Values = ReadSeriesValues,
-                Fill = null,
-                GeometrySize = 0,
-                Stroke = new SolidColorPaint(new SKColor(34, 197, 94), 2), // Green
-                LineSmoothness = 0,
-                AnimationsSpeed = TimeSpan.Zero
-            }
-      ];
+      RebuildSpeedSeries();
 
       SpeedXAxes =
       [
@@ -262,6 +242,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             _ => (profile.Name, profile.Description)
          };
       }
+      RebuildSpeedSeries();
    }
 
    public ObservableCollection<CoreDriveInfo> AvailableDrives { get; }
@@ -275,7 +256,70 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
    public ObservableCollection<GraphZoomLevel> ZoomLevels { get; }
    public ObservableCollection<ObservablePoint> WriteSeriesValues { get; }
    public ObservableCollection<ObservablePoint> ReadSeriesValues { get; }
-   public ISeries[] SpeedSeries { get; }
+   public ISeries[] SpeedSeries
+   {
+      get => _speedSeries;
+      private set => SetProperty(ref _speedSeries, value);
+   }
+
+   private bool IsActiveChartPhase(bool write) => IsTesting && CurrentPhase == (write ? 0 : 1);
+   private ChartLineStyle WriteChartStyle => _chartAppearance.ForSanitization(true, IsActiveChartPhase(true));
+   private ChartLineStyle ReadChartStyle => _chartAppearance.ForSanitization(false, IsActiveChartPhase(false));
+
+   /// <summary>Legend and sample indicator colors follow the actual chart paints.</summary>
+   public global::Avalonia.Media.IBrush WriteChartBrush => new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(WriteChartStyle.Color));
+   public global::Avalonia.Media.IBrush ReadChartBrush => new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(ReadChartStyle.Color));
+   public double WriteChartWidth => WriteChartStyle.Width;
+   public double ReadChartWidth => ReadChartStyle.Width;
+   public global::Avalonia.Collections.AvaloniaList<double>? WriteChartDashes => ChartStrokeFactory.LegendDashes(WriteChartStyle);
+   public global::Avalonia.Collections.AvaloniaList<double>? ReadChartDashes => ChartStrokeFactory.LegendDashes(ReadChartStyle);
+   public bool ShowWriteChartLegend => WriteSeriesValues.Count > 0 || IsActiveChartPhase(true);
+   public bool ShowReadChartLegend => ReadSeriesValues.Count > 0 || IsActiveChartPhase(false);
+
+   private LineSeries<ObservablePoint> CreateSpeedLine(bool write)
+   {
+      var paint = ChartStrokeFactory.Create(write ? WriteChartStyle : ReadChartStyle);
+      paint.ZIndex = IsActiveChartPhase(write) ? 10 : 1;
+      return new LineSeries<ObservablePoint>
+      {
+         Name = L.Get(write ? "SurfaceTest.Chart.Write" : "SurfaceTest.Chart.Read"),
+         Values = write ? WriteSeriesValues : ReadSeriesValues,
+         Fill = null,
+         GeometrySize = 0,
+         Stroke = paint,
+         LineSmoothness = 0,
+         AnimationsSpeed = TimeSpan.Zero
+      };
+   }
+
+   private void RebuildSpeedSeries()
+   {
+      var write = CreateSpeedLine(true);
+      var read = CreateSpeedLine(false);
+      // The active line is rendered last, above a coincident reference line.
+      SpeedSeries = IsActiveChartPhase(true) ? [read, write] : [write, read];
+      OnPropertyChanged(nameof(WriteChartBrush));
+      OnPropertyChanged(nameof(ReadChartBrush));
+      OnPropertyChanged(nameof(WriteChartWidth));
+      OnPropertyChanged(nameof(ReadChartWidth));
+      OnPropertyChanged(nameof(WriteChartDashes));
+      OnPropertyChanged(nameof(ReadChartDashes));
+      NotifyChartLegendVisibility();
+   }
+
+   private void NotifyChartLegendVisibility()
+   {
+      OnPropertyChanged(nameof(ShowWriteChartLegend));
+      OnPropertyChanged(nameof(ShowReadChartLegend));
+   }
+
+   /// <summary>Reloads the shared presentation settings without changing measurement data.</summary>
+   internal async Task ReloadChartAppearanceAsync()
+   {
+      _chartAppearance = ChartAppearanceSettings.Normalize(_settingsService == null
+          ? null : await _settingsService.GetChartAppearanceAsync());
+      RebuildSpeedSeries();
+   }
    public Axis[] SpeedXAxes { get; }
    public Axis[] SpeedYAxes { get; }
    public int ChartPointCount => WriteSeriesValues.Count + ReadSeriesValues.Count;
@@ -610,6 +654,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             _phaseStartedAtUtc = DateTime.UtcNow;
             CurrentDataPercent = 0;
             UpdateXAxisLimits(0);
+            RebuildSpeedSeries();
          }
       }
    }
@@ -677,6 +722,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       {
          if(SetProperty(ref _isTesting, value))
          {
+            RebuildSpeedSeries();
             OnPropertyChanged(nameof(CanStartTest));
             OnPropertyChanged(nameof(CanChangeDisk));
             NotifyGaugeChanged();
@@ -775,6 +821,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
 
    public void OnNavigatedTo()
    {
+      _ = ReloadChartAppearanceAsync();
       if(AvailableDrives.Count == 0)
       {
          _ = LoadDrivesAsync();
@@ -917,14 +964,18 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
          // A short recent window is still useful for time-based zoom.
          AppendCapped(WriteSpeedHistory, dataPoint);
          _writePhaseMaxElapsedSeconds = Math.Max(_writePhaseMaxElapsedSeconds, xPosition);
+         var firstWriteSample = WriteSeriesValues.Count == 0;
          AppendRetainedPoint(_writeRetainedSamples, WriteSeriesValues, sample);
+         if(firstWriteSample) NotifyChartLegendVisibility();
          TriggerSamplePulse(isWrite: true);
       }
       else
       {
          AppendCapped(ReadSpeedHistory, dataPoint);
          _readPhaseMaxElapsedSeconds = Math.Max(_readPhaseMaxElapsedSeconds, xPosition);
+         var firstReadSample = ReadSeriesValues.Count == 0;
          AppendRetainedPoint(_readRetainedSamples, ReadSeriesValues, sample);
+         if(firstReadSample) NotifyChartLegendVisibility();
          TriggerSamplePulse(isWrite: false);
       }
 
@@ -1123,6 +1174,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       CurrentDataPercent = 0;
       DisplayMaxSpeed = 50;
       _currentPhase = 0;
+      RebuildSpeedSeries();
       NotifyGaugeChanged();
       _currentPhaseTotalBytes = Math.Max(SelectedDrive?.TotalSize ?? 0L, 1L);
       _testStartTime = DateTime.UtcNow;
@@ -1234,6 +1286,8 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       var cancellationToken = _testCancellation.Token;
 
       ResetTestState();
+      CurrentPhase = profile.IsDestructive ? 0 : 1;
+      await ReloadChartAppearanceAsync();
       _borrowedSmartProvenance = null;
       _hasLiveSmartTemperature = false;
       SmartSourceInfo = L.Get("SurfaceTest.SmartSource.NotMeasured");
