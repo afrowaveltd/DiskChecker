@@ -1,5 +1,10 @@
 # Avalonia UI implementation status
 
+## 2026-12-01 — superseding recovery / single-instance decision
+
+Maintainer requires one DiskChecker instance per machine (Avalonia and TUI) to avoid distorted performance tests. PR #45 head `dbdd2dfa4b59140bfc23ccc4b330ca925b78d5e8` adds a shared cross-user/session named mutex held before normal startup until shutdown; duplicate GUI shows a minimal notice without measurement services, duplicate TUI writes an error and exits. New tests cover contention/reacquisition (threads); actual independent process, crash, cross-user/session and GUI runtime acceptance still needed. Under exclusive startup, explicit cleanup no longer protects old damaged/interrupted/recent artifacts solely because of age/state. Unimportable leftovers offer Save (copy/flush then remove source outside scanned storage), Delete or Ignore, also after partial import. Existing valid DB/telemetry, backups and PDFs remain untouched. No historical measurements reconstructed. Previous head `5053d78` passed four workflows; latest changes require new CI; PR remains open. See A0b; older descriptions of age protection below are superseded.
+
+
 ## 2026-12-01 — PR #44 merged, pending result recovery choice
 
 PR #44 merged as `99b181b0f89ddb056979a1c793828d45cd20308d` after 4/4 workflows passed and paired layout review resolved. Real physical/PDF acceptance remains. PR #45 implements explicit read-only startup inventory with Ignore/Delete/Import, safe confirmation and selected terminal-result import, including new-format absolute sessions. Current-head CI and live GUI pending; protected artifacts retained. No prior user results reconstructed. See root current plan/status. Historical entries below describe older states.
