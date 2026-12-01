@@ -111,6 +111,63 @@ public sealed class LongTestRecoveryReconcilerTests
     }
 
     [Fact]
+    public async Task ExplicitImportRestoresAbsoluteResultWithoutReplayingDiskIo()
+    {
+        var dir = NewDirectory();
+        try
+        {
+            var journal = new LongTestRecoveryJournal(new CoreDriveInfo
+            {
+                Path = "/dev/nonexistent-absolute-import",
+                Name = "Synthetic HDD", SerialNumber = "ABSOLUTE-IMPORT-FIXTURE", TotalSize = 1000
+            }, "AbsoluteDestructive", directoryOverride: dir);
+            var ended = DateTime.UtcNow.AddMinutes(-4);
+            journal.FinishAbsoluteDestructive(new TestSession
+            {
+                SessionId = journal.RunId, TestType = TestType.AbsoluteDestructive,
+                StartedAt = ended.AddHours(-2), CompletedAt = ended, Duration = TimeSpan.FromHours(2),
+                Status = TestStatus.Failed, Result = DiskChecker.Core.Models.TestResult.Fail,
+                IsDestructive = true, Grade = "F", BytesWritten = 2000, BytesRead = 1800,
+                SeekResultsJson = JsonSerializer.Serialize(new
+                {
+                    FullStroke = new SeekTestResult { IsCompleted = true },
+                    Random = new SeekTestResult { IsCompleted = true },
+                    Skip = new SeekTestResult { IsCompleted = true }
+                }),
+                Sanitize1ResultJson = JsonSerializer.Serialize(new SanitizationResult { Success = true }),
+                Sanitize2ResultJson = JsonSerializer.Serialize(new SanitizationResult { Success = false })
+            });
+            var snapshot = JsonSerializer.Deserialize<LongTestRecoverySnapshot>(File.ReadAllText(journal.FilePath))!;
+            snapshot.UpdatedAtUtc = ended;
+            File.WriteAllText(journal.FilePath, JsonSerializer.Serialize(snapshot));
+            File.SetLastWriteTimeUtc(journal.FilePath, ended);
+            var inventory = RecoveryPendingActions.Inspect(dir, dir);
+            await using var connection = new SqliteConnection("Data Source=:memory:");
+            var ct = TestContext.Current.CancellationToken;
+            await connection.OpenAsync(ct);
+            var options = new DbContextOptionsBuilder<DiskCheckerDbContext>().UseSqlite(connection).Options;
+            await using var db = new DiskCheckerDbContext(options);
+            await db.Database.EnsureCreatedAsync(ct);
+            var generator = Substitute.For<ICertificateGenerator>();
+            var cards = new DiskCardTestService(db, Substitute.For<IQualityCalculator>(), null, generator);
+            var reconciler = new LongTestRecoveryReconciler(db, cards, generator, new DiskCardRepository(db));
+            // No import merely by inspecting. Only after explicit user action.
+            Assert.Equal(0, await db.TestSessions.CountAsync(ct));
+            var summary = await reconciler.ReconcileSelectedAsync(inventory, ct);
+            Assert.Equal(1, summary.Imported);
+            Assert.Equal(1, summary.Cleaned);
+            var session = Assert.Single(await db.TestSessions.AsSplitQuery().ToListAsync(ct));
+            Assert.Equal(journal.RunId, session.SessionId);
+            Assert.Equal(ended.AddHours(-2), session.StartedAt);
+            Assert.Equal(TestType.AbsoluteDestructive, session.TestType);
+            Assert.Equal(TestStatus.Failed, session.Status);
+            Assert.Equal(1800L, session.BytesRead);
+            Assert.False(File.Exists(journal.FilePath));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task ExistingMatchingSessionIsNotDuplicatedAndJournalCanBeCleaned()
     {
         var dir = NewDirectory();
