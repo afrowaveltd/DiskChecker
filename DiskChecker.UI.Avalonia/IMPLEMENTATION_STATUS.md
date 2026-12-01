@@ -1,5 +1,9 @@
 # Avalonia UI implementation status
 
+## 2026-12-01 — PR #44 merged, pending result recovery choice
+
+PR #44 merged as `99b181b0f89ddb056979a1c793828d45cd20308d` after 4/4 workflows passed and paired layout review resolved. Real physical/PDF acceptance remains. PR #45 implements explicit read-only startup inventory with Ignore/Delete/Import, safe confirmation and selected terminal-result import, including new-format absolute sessions. Current-head CI and live GUI pending; protected artifacts retained. No prior user results reconstructed. See root current plan/status. Historical entries below describe older states.
+
 ## 2026-11-30 — absolute destructive persistence failure
 
 PR #44 now also moves absolute result persistence to DiskCardTestService, sharing sanitization's stable identity, preflight, independently committed session and later certificate/PDF steps. Recovery journal retains terminal absolute session, not only phase metadata; Show Certificate retries frozen result in the current instance (no disk I/O). Separate CS/EN diagnostics for session vs artifact failure. Existing raw I/O and partition safety guards retained. Earlier reports of green CI predate this change; current final-head CI, real UI failure/retry and hardware acceptance pending. No automatic restart import of absolute results; no retroactive recovery promise for old metadata-only sidecars. See root A0a/status.
