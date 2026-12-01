@@ -74,14 +74,14 @@ public partial class MessageBoxViewModel : ObservableObject
         DialogType.Error => "✕",
         DialogType.Question => "?",
         DialogType.Danger => "☠",
-        DialogType.Recovery => "⚠",
+        DialogType.Recovery or DialogType.RecoveryArchive => "⚠",
         _ => "•"
     };
 
     // Button visibility
-    public bool ShowPrimary => DialogType is DialogType.Info or DialogType.Success or DialogType.Warning or DialogType.Error or DialogType.Question or DialogType.Danger or DialogType.Recovery;
-    public bool ShowNoButton => DialogType is DialogType.Question or DialogType.Danger or DialogType.Recovery;
-    public bool ShowCancel => DialogType is DialogType.Question or DialogType.Danger or DialogType.Recovery;
+    public bool ShowPrimary => DialogType is DialogType.Info or DialogType.Success or DialogType.Warning or DialogType.Error or DialogType.Question or DialogType.Danger or DialogType.Recovery or DialogType.RecoveryArchive;
+    public bool ShowNoButton => DialogType is DialogType.Question or DialogType.Danger or DialogType.Recovery or DialogType.RecoveryArchive;
+    public bool ShowCancel => DialogType is DialogType.Question or DialogType.Danger or DialogType.Recovery or DialogType.RecoveryArchive;
 
     // Button text - localized via LocaleService
     public string PrimaryButtonText => DialogType switch
@@ -89,11 +89,12 @@ public partial class MessageBoxViewModel : ObservableObject
         DialogType.Question => _locale.Get("Common.Yes"),
         DialogType.Danger => _locale.Get("Common.YesDelete"),
         DialogType.Recovery => _locale.Get("PendingRecovery.Import"),
+        DialogType.RecoveryArchive => _locale.Get("PendingRecovery.Archive"),
         _ => _locale.Get("Common.OK")
     };
     
-    public string NoButtonText => _locale.Get(DialogType == DialogType.Recovery ? "PendingRecovery.Delete" : "Common.No");
-    public string CancelButtonText => _locale.Get(DialogType == DialogType.Recovery ? "PendingRecovery.Ignore" : "Common.Cancel");
+    public string NoButtonText => _locale.Get(DialogType is DialogType.Recovery or DialogType.RecoveryArchive ? "PendingRecovery.Delete" : "Common.No");
+    public string CancelButtonText => _locale.Get(DialogType is DialogType.Recovery or DialogType.RecoveryArchive ? "PendingRecovery.Ignore" : "Common.Cancel");
 
     // Button colors as Brushes
     public Brush PrimaryButtonBackground => DialogType switch
@@ -135,5 +136,6 @@ public enum DialogType
     Error,
     Question,
     Danger, // For destructive operations
-    Recovery // Explicit import/discard/ignore selection
+    Recovery, // Explicit import/discard/ignore selection
+    RecoveryArchive // Save/discard/ignore unusable evidence
 }
