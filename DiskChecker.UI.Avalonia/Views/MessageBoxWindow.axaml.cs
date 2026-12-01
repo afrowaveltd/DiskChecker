@@ -88,12 +88,12 @@ public partial class MessageBoxViewModel : ObservableObject
     {
         DialogType.Question => _locale.Get("Common.Yes"),
         DialogType.Danger => _locale.Get("Common.YesDelete"),
-        DialogType.Recovery => _locale.Get("Recovery.Import"),
+        DialogType.Recovery => _locale.Get("PendingRecovery.Import"),
         _ => _locale.Get("Common.OK")
     };
     
-    public string NoButtonText => _locale.Get(DialogType == DialogType.Recovery ? "Recovery.Delete" : "Common.No");
-    public string CancelButtonText => _locale.Get(DialogType == DialogType.Recovery ? "Recovery.Ignore" : "Common.Cancel");
+    public string NoButtonText => _locale.Get(DialogType == DialogType.Recovery ? "PendingRecovery.Delete" : "Common.No");
+    public string CancelButtonText => _locale.Get(DialogType == DialogType.Recovery ? "PendingRecovery.Ignore" : "Common.Cancel");
 
     // Button colors as Brushes
     public Brush PrimaryButtonBackground => DialogType switch
