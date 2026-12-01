@@ -74,24 +74,26 @@ public partial class MessageBoxViewModel : ObservableObject
         DialogType.Error => "✕",
         DialogType.Question => "?",
         DialogType.Danger => "☠",
+        DialogType.Recovery => "⚠",
         _ => "•"
     };
 
     // Button visibility
-    public bool ShowPrimary => DialogType is DialogType.Info or DialogType.Success or DialogType.Warning or DialogType.Error or DialogType.Question or DialogType.Danger;
-    public bool ShowNoButton => DialogType is DialogType.Question or DialogType.Danger;
-    public bool ShowCancel => DialogType is DialogType.Question or DialogType.Danger;
+    public bool ShowPrimary => DialogType is DialogType.Info or DialogType.Success or DialogType.Warning or DialogType.Error or DialogType.Question or DialogType.Danger or DialogType.Recovery;
+    public bool ShowNoButton => DialogType is DialogType.Question or DialogType.Danger or DialogType.Recovery;
+    public bool ShowCancel => DialogType is DialogType.Question or DialogType.Danger or DialogType.Recovery;
 
     // Button text - localized via LocaleService
     public string PrimaryButtonText => DialogType switch
     {
         DialogType.Question => _locale.Get("Common.Yes"),
         DialogType.Danger => _locale.Get("Common.YesDelete"),
+        DialogType.Recovery => _locale.Get("Recovery.Import"),
         _ => _locale.Get("Common.OK")
     };
     
-    public string NoButtonText => _locale.Get("Common.No");
-    public string CancelButtonText => _locale.Get("Common.Cancel");
+    public string NoButtonText => _locale.Get(DialogType == DialogType.Recovery ? "Recovery.Delete" : "Common.No");
+    public string CancelButtonText => _locale.Get(DialogType == DialogType.Recovery ? "Recovery.Ignore" : "Common.Cancel");
 
     // Button colors as Brushes
     public Brush PrimaryButtonBackground => DialogType switch
@@ -132,5 +134,6 @@ public enum DialogType
     Warning,
     Error,
     Question,
-    Danger  // For destructive operations
+    Danger, // For destructive operations
+    Recovery // Explicit import/discard/ignore selection
 }
