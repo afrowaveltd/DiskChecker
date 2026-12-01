@@ -18,7 +18,6 @@ using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
-using LiveChartsCore.SkiaSharpView.Painting.Effects;
 using SkiaSharp;
 
 namespace DiskChecker.UI.Avalonia.ViewModels;
@@ -814,15 +813,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private global::Avalonia.Media.IBrush LegendBrush(int pass, bool write) =>
         new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(StyleFor(pass, write).Color));
 
-    internal static SolidColorPaint CreateChartStroke(ChartLineStyle style)
-    {
-        var paint = new SolidColorPaint(SKColor.Parse(style.Color), (float)style.Width);
-        if (style.Pattern == ChartLinePattern.Dashed)
-            paint.PathEffect = new DashEffect(new float[] { 9, 5 });
-        else if (style.Pattern == ChartLinePattern.Dotted)
-            paint.PathEffect = new DashEffect(new float[] { 2, 5 });
-        return paint;
-    }
+    internal static SolidColorPaint CreateChartStroke(ChartLineStyle style) => ChartStrokeFactory.Create(style);
 
     private LineSeries<ObservablePoint> CreateChartLine(string name, ObservableCollection<ObservablePoint> points, ChartLineStyle style) =>
         new()
