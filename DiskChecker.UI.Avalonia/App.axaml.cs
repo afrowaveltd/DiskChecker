@@ -70,42 +70,60 @@ public partial class App : global::Avalonia.Application
             
             desktop.MainWindow = mainWindow;
 
-            // Reconcile only explicitly terminal disk-test checkpoints.
-            // This never resumes raw writes, reopens a selected drive,
-            // formats a volume or deletes unverified evidence.
+            // Read-only inventory at startup. Import and discard are explicit
+            // user decisions; neither can reopen a disk or restart raw I/O.
             mainWindow.Opened += async (_, _) =>
             {
                 try
                 {
                     using var recoveryScope = _serviceProvider.CreateScope();
-                    var reconciler = recoveryScope.ServiceProvider
-                        .GetRequiredService<LongTestRecoveryReconciler>();
-                    var recovered = await reconciler.ReconcileAsync();
-                    if (recovered.Unresolved > 0)
+                    var provider = recoveryScope.ServiceProvider;
+                    var dialogs = provider.GetRequiredService<IDialogService>();
+                    var locale = provider.GetRequiredService<LocaleService>();
+                    var inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
+                    if (inventory.RecordCount == 0 && inventory.PendingBinaryCount == 0) return;
+                    var choice = await dialogs.ShowRecoveryChoiceAsync(
+                        locale.Get("Recovery.Title"), locale.Get("Recovery.Message",
+                            inventory.RecordCount, inventory.PendingBinaryCount,
+                            inventory.DeletableCount, inventory.ProtectedCount));
+                    if (choice == RecoveryChoice.Ignore) return;
+
+                    if (choice == RecoveryChoice.Delete)
                     {
-                        await recoveryScope.ServiceProvider
-                            .GetRequiredService<IDialogService>().ShowWarningAsync(
-                                "DiskChecker – recovery",
-                                $"Reconstructed {recovered.Imported} test sessions; " +
-                                $"{recovered.Unresolved} recovery records still need review " +
-                                $"(including {recovered.PendingBinaryArchives} legacy pending telemetry files). " +
-                                "Raw disk operations are never resumed automatically. " +
-                                "Do not delete pending telemetry or SQLite WAL files.");
+                        if (inventory.DeletableCount == 0)
+                        {
+                            await dialogs.ShowWarningAsync(locale.Get("Recovery.Title"), locale.Get("Recovery.NothingDeletable"));
+                            return;
+                        }
+                        if (!await dialogs.ShowDangerConfirmationAsync(locale.Get("Recovery.Title"),
+                                locale.Get("Recovery.ConfirmDelete", inventory.DeletableCount))) return;
+                        var discarded = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Discard(inventory));
+                        var remaining = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
+                        await dialogs.ShowInfoAsync(locale.Get("Recovery.Title"), locale.Get("Recovery.Deleted",
+                            discarded.Deleted, discarded.Skipped, remaining.RecordCount + remaining.PendingBinaryCount));
+                        return;
                     }
-                    else if (recovered.Imported > 0)
-                    {
-                        await recoveryScope.ServiceProvider
-                            .GetRequiredService<IDialogService>().ShowInfoAsync(
-                                "DiskChecker – recovery",
-                                $"Successfully restored {recovered.Imported} completed test sessions.");
-                    }
+
+                    if (choice != RecoveryChoice.Import) return;
+                    var reconciler = provider.GetRequiredService<LongTestRecoveryReconciler>();
+                    var recovered = await reconciler.ReconcileSelectedAsync(inventory);
+                    var pending = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
+                    var message = locale.Get("Recovery.Imported", recovered.Imported,
+                        recovered.AlreadyInDatabase, pending.RecordCount + pending.PendingBinaryCount);
+                    if (!string.IsNullOrWhiteSpace(recovered.LastIssue))
+                        message += Environment.NewLine + recovered.LastIssue;
+                    if (pending.RecordCount + pending.PendingBinaryCount > 0)
+                        await dialogs.ShowWarningAsync(locale.Get("Recovery.Title"), message);
+                    else
+                        await dialogs.ShowInfoAsync(locale.Get("Recovery.Title"), message);
                 }
                 catch (Exception ex)
                 {
-                    // Recovery must never prevent the desktop from starting.
-                    // It must also never quietly erase the only checkpoint.
-                    System.Diagnostics.Trace.TraceWarning(
-                        "Recovery inspection failed without removing files: " + ex.Message);
+                    // Recovery must never prevent startup or erase evidence
+                    // after an exception.
+                    System.Diagnostics.Trace.TraceWarning("Recovery action failed: " + ex.Message);
+                    await _serviceProvider.GetRequiredService<IDialogService>()
+                        .ShowWarningAsync("DiskChecker – recovery", ex.Message);
                 }
             };
         }
