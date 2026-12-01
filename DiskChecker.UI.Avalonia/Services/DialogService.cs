@@ -61,6 +61,17 @@ public class DialogService : IDialogService
         return result == MessageBoxResult.Yes || result == MessageBoxResult.OK;
     }
 
+    public async Task<RecoveryChoice> ShowRecoveryChoiceAsync(string title, string message)
+    {
+        var result = await ShowDialogAsync(title, message, DialogType.Recovery);
+        return result switch
+        {
+            MessageBoxResult.OK => RecoveryChoice.Import,
+            MessageBoxResult.No => RecoveryChoice.Delete,
+            _ => RecoveryChoice.Ignore
+        };
+    }
+
     public async Task<string?> ShowPromptAsync(string title, string message, string defaultValue = "")
     {
         return await ShowInputDialogAsync(title, message, defaultValue);
@@ -142,7 +153,7 @@ public class DialogService : IDialogService
         
         if (mainWindow != null)
         {
-            return await messageBox.ShowDialog<MessageBoxResult>(mainWindow);
+            return await messageBox.ShowDialog<MessageBoxResult?>(mainWindow) ?? MessageBoxResult.Cancel;
         }
         
         // Do not treat a dialog without an owner as consent. In particular,
