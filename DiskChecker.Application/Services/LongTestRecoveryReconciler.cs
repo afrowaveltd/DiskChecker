@@ -39,7 +39,7 @@ public sealed class LongTestRecoveryReconciler
         string? recoveryDirectoryOverride = null,
         CancellationToken cancellationToken = default)
         => await ReconcileEntriesAsync(LongTestRecoveryJournal.Inspect(recoveryDirectoryOverride, maxFiles: 100),
-            recoveryDirectoryOverride == null, cancellationToken);
+            recoveryDirectoryOverride == null, false, cancellationToken);
 
     /// <summary>Import only the unchanged records displayed in the confirmed recovery dialog.</summary>
     public async Task<LongTestRecoverySummary> ReconcileSelectedAsync(
@@ -47,7 +47,7 @@ public sealed class LongTestRecoveryReconciler
     {
         ArgumentNullException.ThrowIfNull(inventory);
         var entries = inventory.GetUnchangedEntries();
-        var summary = await ReconcileEntriesAsync(entries, false, cancellationToken);
+        var summary = await ReconcileEntriesAsync(entries, false, true, cancellationToken);
         var changed = inventory.RecordCount - entries.Count;
         summary.Found += changed;
         summary.Unresolved += changed;
@@ -57,7 +57,7 @@ public sealed class LongTestRecoveryReconciler
     }
 
     private async Task<LongTestRecoverySummary> ReconcileEntriesAsync(
-        IReadOnlyList<LongTestRecoveryEntry> entries, bool inventoryDefaultBinary,
+        IReadOnlyList<LongTestRecoveryEntry> entries, bool inventoryDefaultBinary, bool exclusiveStartup,
         CancellationToken cancellationToken)
     {
         var summary = new LongTestRecoverySummary();
@@ -73,7 +73,7 @@ public sealed class LongTestRecoveryReconciler
             }
 
             var snapshot = entry.Snapshot;
-            if(!IsAutomaticImportCandidate(snapshot))
+            if(!IsImportCandidate(snapshot, exclusiveStartup))
             {
                 summary.Unresolved++;
                 continue;
@@ -268,14 +268,21 @@ public sealed class LongTestRecoveryReconciler
     /// The record must have aged at least two minutes to avoid racing
     /// another live DiskChecker instance finishing its own DB writes.
     /// </summary>
-    public static bool IsAutomaticImportCandidate(LongTestRecoverySnapshot snapshot)
+    public static bool IsAutomaticImportCandidate(LongTestRecoverySnapshot snapshot) =>
+        IsImportCandidate(snapshot, false);
+
+    /// <summary>For explicit startup import while holding the machine-wide instance guard.</summary>
+    public static bool IsExclusiveStartupImportCandidate(LongTestRecoverySnapshot snapshot) =>
+        IsImportCandidate(snapshot, true);
+
+    private static bool IsImportCandidate(LongTestRecoverySnapshot snapshot, bool exclusiveStartup)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if(snapshot.FormatVersion != 1 ||
            snapshot.RunId == Guid.Empty ||
            snapshot.State == LongTestRecoveryState.Running ||
            snapshot.EndedAtUtc == null ||
-           snapshot.UpdatedAtUtc > DateTime.UtcNow.AddMinutes(-2))
+           (!exclusiveStartup && snapshot.UpdatedAtUtc > DateTime.UtcNow.AddMinutes(-2)))
             return false;
         if (snapshot.TestKind == "Sanitization")
         {
