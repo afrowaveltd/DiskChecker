@@ -983,7 +983,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
          AppendCapped(TemperatureHistory, new TemperatureDataPoint(now, elapsed, CurrentTemperature));
 
       // Statistics still process every measurement, not just retained extrema.
-      UpdateStatisticsIncremental(speed);
+      UpdateStatisticsIncremental(speed, phase);
       UpdateXAxisLimits(100);
       OnPropertyChanged(nameof(ChartPointCount));
    }
@@ -1003,14 +1003,23 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       buffer.Add(sample);
       // Only the newest progress bucket changes. Earlier buckets remain intact,
       // including the first point; no RemoveAt(0) or unbounded raw list.
-      while(chart.Count > buffer.ActiveStartIndex)
-         chart.RemoveAt(chart.Count - 1);
-
+      // Keep unchanged chart points alive instead of emitting remove/add
+      // notifications for every sample in the active bucket.
       for(var i = buffer.ActiveStartIndex; i < buffer.Count; i++)
       {
          var retained = buffer.Samples[i];
-         chart.Add(new ObservablePoint(retained.ProgressPercent, retained.SpeedMBps));
+         if(i >= chart.Count)
+         {
+            chart.Add(new ObservablePoint(retained.ProgressPercent, retained.SpeedMBps));
+         }
+         else if(chart[i].X != retained.ProgressPercent || chart[i].Y != retained.SpeedMBps)
+         {
+            chart[i] = new ObservablePoint(retained.ProgressPercent, retained.SpeedMBps);
+         }
       }
+
+      while(chart.Count > buffer.Count)
+         chart.RemoveAt(chart.Count - 1);
    }
 
    private void TriggerSamplePulse(bool isWrite)
@@ -1020,7 +1029,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       IsReadSamplePulseVisible = !isWrite;
    }
 
-   private void UpdateStatisticsIncremental(double speed)
+   private void UpdateStatisticsIncremental(double speed, int phase)
    {
       CurrentSpeed = speed;
       _combinedSpeedSum += speed;
@@ -1033,7 +1042,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       MaxSpeed = Math.Max(_maxSpeed, speed);
       AvgSpeed = _combinedSpeedSamples == 0 ? 0 : _combinedSpeedSum / _combinedSpeedSamples;
 
-      if(_currentPhase == 0)
+      if(phase == 0)
       {
          WriteCurrentSpeed = speed;
          _writeSpeedSum += speed;
@@ -1493,8 +1502,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             var isWritePhase = p.IsWritePhase;
             var isReadVerifyPhase = p.IsReadVerifyPhase;
 
-            // Never scroll the live zoom viewport backwards on stale callbacks.
-            CurrentDataPercent = Math.Max(CurrentDataPercent, p.ProgressPercent);
+            // Only measured I/O samples may move the recorded-data cursor.
             CurrentPhase = isWritePhase ? 0 : isReadVerifyPhase ? 1 : CurrentPhase;
 
             // Update phase-specific progress bars
