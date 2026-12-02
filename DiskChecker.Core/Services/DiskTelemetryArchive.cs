@@ -334,7 +334,7 @@ public sealed class DiskTelemetryArchive : IDisposable
     /// </summary>
     public static List<TestTelemetrySample> Read(
         Guid sessionGuid, double startPercent = 0, double endPercent = 100,
-        int bucketsPerPhase = 1000)
+        int bucketsPerPhase = 4000 / ProgressSpeedSampleBuffer.SamplesPerBucket)
     {
         var path = GetSessionPath(sessionGuid);
         if (!File.Exists(path))
