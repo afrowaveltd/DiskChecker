@@ -1,3 +1,11 @@
+# Active handoff — 2026-12-02
+
+PR #46 merged successfully at `8de8ab69d19eddb6c3a0d9ebaaeba82ea69fb67c`, final PR head `8773e8ffafad76f378691b37a191c8378127ae23`. All four exact-head workflows passed: [surface/SMART/TUI](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530325) (main suite 720 passed, 4 skipped, 0 failed; TUI 288 passed, 0 failed), [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530268), [certificate](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530303), [installers](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530264) (Windows and Linux artifacts present). No unresolved review threads. Post-merge [surface](https://github.com/afrowaveltd/DiskChecker/actions/runs/46832948139) and [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46832948163) were in progress at inspection. No public release.
+
+A1 ordinary surface/sanitization chart slice is merged and automated gates passed; actual GUI rendering remains unverified. Next slice: standalone seek, then history/analysis, graphical picker and preview. A0/A0b real hardware, PDF, recovery and independent-process acceptance remain pending. A2–A4 unchanged. See previous implementation details below; historical open/pending PR #46 descriptions are superseded.
+
+---
+
 # Active handoff — 2026-12-01, A1 first slice
 
 - PR #45 merged at `dafb9af6efd505fa4edf847ee800e574365656a2`; final head `dbdd2dfa4b59140bfc23ccc4b330ca925b78d5e8` passed [surface/SMART/TUI](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644646), [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644699), [certificate](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644668), [installers](https://github.com/afrowaveltd/DiskChecker/actions/runs/46591644776); no review threads. Master [surface](https://github.com/afrowaveltd/DiskChecker/actions/runs/46594893682) and [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46594893779) both succeeded. Actual multi-process/cross-user/session lock, crash and GUI recovery acceptance remain open (A0b).
