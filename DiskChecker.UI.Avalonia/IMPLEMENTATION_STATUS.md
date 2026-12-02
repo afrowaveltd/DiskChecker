@@ -1,3 +1,13 @@
+# Avalonia UI implementation status — current 2026-12-01
+
+PR #45 merged at `dafb9af6efd505fa4edf847ee800e574365656a2`; all four final PR workflows and both post-merge master workflows passed. Real independent process/cross-user/session, crash recovery and visual dialog acceptance remain open.
+
+PR #46 is the A1 first slice (ordinary surface read and sanitization). Test-first RED confirmed at `c6b0544` (workflow 46639019030). Implementation through `13a9b388` uses existing persisted settings and shared chart paint factory for actual read/write phase styles; reference lines are drawn below active ones, the legend reflects color/width/pattern, read-only runs have no write legend, sample collections and axes/zoom remain intact. Both lines become reference styles when the run finishes. Exact-head CI, actual GUI legibility and hardware acceptance remain pending. No changes to PDF style, TUI or raw I/O; no release. Next after #46 review/CI: standalone seek, history/analysis, graphical picker and preview. See root plan/status.
+
+---
+
+## Superseded historical entries
+
 # Avalonia UI implementation status
 
 ## 2026-12-01 — superseding recovery / single-instance decision
