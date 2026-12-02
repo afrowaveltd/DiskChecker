@@ -32,11 +32,11 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
    private const int MaxGraphPoints = 8000;
 
    private const double GbInBytes = 1024d * 1024d * 1024d;
-   private const int PersistedProgressBuckets = 500; // 2,000 points per saved phase
+   private const int PersistedProgressBuckets = 2000 / ProgressSpeedSampleBuffer.SamplesPerBucket; // 2,000 points per saved phase
 
    // Preserve the full 0–100% disk range with a fixed memory budget.
-   private readonly ProgressSpeedSampleBuffer _writeRetainedSamples = new(MaxGraphPoints / 4);
-   private readonly ProgressSpeedSampleBuffer _readRetainedSamples = new(MaxGraphPoints / 4);
+   private readonly ProgressSpeedSampleBuffer _writeRetainedSamples = new(MaxGraphPoints / ProgressSpeedSampleBuffer.SamplesPerBucket);
+   private readonly ProgressSpeedSampleBuffer _readRetainedSamples = new(MaxGraphPoints / ProgressSpeedSampleBuffer.SamplesPerBucket);
    private DiskTelemetryArchive? _telemetryArchive;
    private LongTestRecoveryJournal? _recoveryJournal;
    private string? _telemetryArchiveWarning;
@@ -1644,7 +1644,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             {
                var card = await _cardTestService.GetOrCreateCardAsync(SelectedDrive!, _borrowedSmartProvenance == null ? smartSnapshot : null, cancellationToken);
 
-               // A bounded 500-bucket snapshot (<= 2,000 points per phase)
+               // A bounded progress-bucket snapshot (<= 2,000 points per phase)
                // retains the entire disk and the worst speed dips.
                var writeSamples = await CaptureSanitizationSamplesAsync(_writeRetainedSamples);
                var readSamples = await CaptureSanitizationSamplesAsync(_readRetainedSamples);
