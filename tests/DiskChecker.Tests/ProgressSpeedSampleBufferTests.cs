@@ -70,7 +70,7 @@ public class ProgressSpeedSampleBufferTests
             live.Add(Sample(pct, speed, i));
         }
 
-        var saved = new ProgressSpeedSampleBuffer(bucketCount: 500);
+        var saved = new ProgressSpeedSampleBuffer(bucketCount: 2000 / ProgressSpeedSampleBuffer.SamplesPerBucket);
         foreach (var s in live.Samples)
             saved.Add(s);
 
@@ -92,6 +92,25 @@ public class ProgressSpeedSampleBufferTests
         buffer.Add(Sample(0, 33, 2));
         Assert.Single(buffer.Samples);
         Assert.Equal(33, buffer.Samples[0].SpeedMBps);
+    }
+
+    [Fact]
+    public void RepeatedStallsAtDifferentOffsets_KeepMeasuredRecoveryBetweenZeros()
+    {
+        var buffer = new ProgressSpeedSampleBuffer(bucketCount: 10);
+        buffer.Add(Sample(90, 32, 1));
+        buffer.Add(Sample(90.01, 35, 2));
+        buffer.Add(Sample(90.01, 0, 3));
+        buffer.Add(Sample(90.02, 18, 4));
+        buffer.Add(Sample(90.02, 0, 5));
+
+        Assert.Equal(new[] { 32d, 35d, 0d, 18d, 0d },
+            buffer.Samples.Select(s => s.SpeedMBps));
+        Assert.Equal(90.02, buffer.Samples[3].ProgressPercent);
+        Assert.Equal(5, buffer.Count);
+        buffer.Add(Sample(100, 30, 6));
+        Assert.Equal(30, buffer.Samples[^1].SpeedMBps);
+        Assert.True(buffer.Count <= buffer.MaxSamples);
     }
 
     private static readonly DateTime Epoch = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

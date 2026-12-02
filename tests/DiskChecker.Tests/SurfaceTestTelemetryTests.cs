@@ -118,6 +118,51 @@ public class SurfaceTestTelemetryTests
         Assert.Equal(100, retained[^1].ProgressPercent);
     }
 
+    [Fact]
+    public void RepeatedStallSamples_KeepStableChartPointsAndResumeAtActualProgress()
+    {
+        using var vm = CreateMinimalViewModel();
+        vm.CurrentPhase = 0;
+        InvokeAddSpeedPointCore(vm, 32, 90, phase: 0);
+        var first = vm.WriteSeriesValues[0];
+        InvokeAddSpeedPointCore(vm, 0, 90, phase: 0);
+        var stall = vm.WriteSeriesValues[1];
+        for (int i = 0; i < 100; i++)
+            InvokeAddSpeedPointCore(vm, 0, 90, phase: 0);
+
+        Assert.Same(first, vm.WriteSeriesValues[0]);
+        Assert.Same(stall, vm.WriteSeriesValues[1]);
+        Assert.All(vm.WriteSeriesValues, point => Assert.Equal(90d, point.X));
+        InvokeAddSpeedPointCore(vm, 18, 90.01, phase: 0);
+        InvokeAddSpeedPointCore(vm, 30, 90.02, phase: 0);
+        Assert.Equal(90.02, vm.WriteSeriesValues[^1].X);
+        Assert.Equal(30d, vm.WriteSeriesValues[^1].Y);
+        Assert.Same(first, vm.WriteSeriesValues[0]);
+        Assert.Same(stall, vm.WriteSeriesValues[1]);
+
+        var retained = GetRetainedWriteSamples(vm);
+        Assert.Equal(retained.Count, vm.WriteSeriesValues.Count);
+        for (int i = 0; i < retained.Count; i++)
+        {
+            Assert.Equal(retained[i].ProgressPercent, vm.WriteSeriesValues[i].X);
+            Assert.Equal(retained[i].SpeedMBps, vm.WriteSeriesValues[i].Y);
+        }
+    }
+
+    [Fact]
+    public void DelayedWriteSample_DoesNotPolluteReadPhaseStatistics()
+    {
+        using var vm = CreateMinimalViewModel();
+        vm.CurrentPhase = 1;
+        InvokeAddSpeedPointCore(vm, 31, 90, phase: 1);
+        InvokeAddSpeedPointCore(vm, 45, 99, phase: 0);
+
+        Assert.Equal(31d, vm.ReadCurrentSpeed);
+        Assert.Equal(31d, vm.ReadAvgSpeed);
+        Assert.Equal(45d, vm.WriteCurrentSpeed);
+        Assert.Equal(45d, vm.WriteAvgSpeed);
+    }
+
     // ── Test 3: Downsampling preserves first and last sample ─────────
 
     [Fact]
