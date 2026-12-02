@@ -87,7 +87,7 @@ public class DiskTelemetryArchiveTests
             }
             Assert.True(File.Exists(path));
             Assert.InRange(new FileInfo(path).Length, 1_000_000L, 5_000_000L);
-            var overview = DiskTelemetryArchive.Read(sessionId, bucketsPerPhase: 500);
+            var overview = DiskTelemetryArchive.Read(sessionId, bucketsPerPhase: 2000 / ProgressSpeedSampleBuffer.SamplesPerBucket);
             Assert.InRange(overview.Count, 2, 2000);
             Assert.Equal(0, overview[0].ProgressPercent);
             Assert.Equal(100, overview[^1].ProgressPercent);
