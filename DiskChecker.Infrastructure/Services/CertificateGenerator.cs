@@ -1345,7 +1345,7 @@ public class CertificateGenerator : ICertificateGenerator
         // and last point of every spatial bucket, bounded by the PDF budget.
         // Raw, higher-resolution data remains in the session .dat archive.
         var buffer = new DiskChecker.Core.Services.ProgressSpeedSampleBuffer(
-            Math.Max(1, targetPoints / 4));
+            Math.Max(1, targetPoints / DiskChecker.Core.Services.ProgressSpeedSampleBuffer.SamplesPerBucket));
         foreach (var sample in samples)
             buffer.Add(sample);
 
