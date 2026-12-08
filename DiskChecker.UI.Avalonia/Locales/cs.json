@@ -3048,6 +3048,7 @@
   "WriteShort": "ZÁPIS",
   "WriteSpeed": "Rychlost zápisu",
   "Common.NavigationBlocked": "Probíhá test nebo operace s diskem – nejprve ji dokončete nebo přerušte.",
+  "Common.CloseBlocked": "Probíhá test nebo operace s diskem. Okno nelze zavřít. Nejprve operaci dokončete nebo bezpečně zastavte.",
   "Settings.ExportImport": "Export / import dat",
   "DiskCardDetailView.SeekLatency": "Latence přístupů (Seek)",
   "Settings.SmartProbeTimeoutLabel": "Časový limit SMART dotazu (s):",
