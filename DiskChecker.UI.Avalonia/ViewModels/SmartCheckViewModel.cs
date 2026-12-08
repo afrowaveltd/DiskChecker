@@ -23,8 +23,12 @@ namespace DiskChecker.UI.Avalonia.ViewModels;
 /// Full-featured SMART data viewer and disk health monitor.
 /// Supports ATA/SATA, NVMe, and SCSI/SAS drives.
 /// </summary>
-public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, IDisposable
+public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, IDisposable, INavigationActivity
 {
+    // SMART polling and its start/refresh operations must not lose their view.
+    // A drive self-test explicitly started without polling runs independently.
+    public bool IsNavigationBlocked => IsChecking || IsSelfTestRunning;
+
     private readonly ISmartaProvider _smartaProvider;
     private readonly IDiskDetectionService _diskDetectionService;
     private readonly IQualityCalculator _qualityCalculator;
@@ -143,6 +147,7 @@ public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, I
         {
             if (SetProperty(ref _isChecking, value))
             {
+                OnPropertyChanged(nameof(IsNavigationBlocked));
                 OnPropertyChanged(nameof(CanRunSelfTest));
                 RefreshCommand.NotifyCanExecuteChanged();
                 RunShortTestCommand.NotifyCanExecuteChanged();
@@ -309,6 +314,7 @@ public string SelectedTestType
         {
             if (SetProperty(ref _isSelfTestRunning, value))
             {
+                OnPropertyChanged(nameof(IsNavigationBlocked));
                 OnPropertyChanged(nameof(CanRunSelfTest));
                 RunShortTestCommand.NotifyCanExecuteChanged();
                 RunLongTestCommand.NotifyCanExecuteChanged();
