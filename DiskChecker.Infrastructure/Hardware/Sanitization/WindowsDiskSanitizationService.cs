@@ -143,7 +143,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                 var writeResult = await WriteZerosAsync(rawHandle, diskSize, pacing, progress, cancellationToken);
                 result.ErrorDetails.AddRange(writeResult.ErrorDetails);
 
-            
+
                 result.BytesWritten = writeResult.BytesWritten;
                 result.WriteSpeedMBps = writeResult.SpeedMBps;
                 result.SustainedWriteDropCount = writeResult.DropDetector.HasMeasurements ? writeResult.DropDetector.Count : null;
@@ -242,7 +242,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
 
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
             {
-                _logger.LogInformation("Disk sanitization completed successfully for {DevicePath}. Duration: {Duration}", 
+                _logger.LogInformation("Disk sanitization completed successfully for {DevicePath}. Duration: {Duration}",
                     devicePath, result.Duration);
             }
         }
@@ -335,7 +335,7 @@ offline disk";
                 if (process.ExitCode != 0)
                 {
                     // Log warning but continue - we'll try to open the disk anyway
-                    _logger?.LogWarning("diskpart offline warning (ExitCode={ExitCode}): {Error}", 
+                    _logger?.LogWarning("diskpart offline warning (ExitCode={ExitCode}): {Error}",
                         process.ExitCode, error);
                 }
 
@@ -506,7 +506,7 @@ offline disk";
                     cancellationToken,
                     drainOnCancellation: true);
                 var bytesWrittenThisChunk = chunk.Value;
-                
+
                 // Guard against infinite loop: if the device returns 0 bytes
                 // (e.g. stuck sector that returns immediately without data),
                 // skip the block and continue testing the rest of the disk.
@@ -539,7 +539,7 @@ offline disk";
                     bytesWritten += bytesToWrite;
                     continue;
                 }
-                
+
                 if (bytesWrittenThisChunk != bytesToWrite)
                 {
                     result.Errors++;
@@ -553,7 +553,7 @@ offline disk";
                     });
                      if (_logger != null && _logger.IsEnabled(LogLevel.Warning))
                      {
-                         _logger.LogWarning("Write incomplete at offset {Offset}: wrote {Written} of {Expected}", 
+                         _logger.LogWarning("Write incomplete at offset {Offset}: wrote {Written} of {Expected}",
                              bytesWritten, bytesWrittenThisChunk, bytesToWrite);
                      }
                 }
@@ -609,7 +609,7 @@ offline disk";
             result.PauseDuration = writePacing.TotalPaused;
             result.PauseCount = writePacing.PauseCount;
             result.SpeedMBps = result.Duration.TotalSeconds > 0
-                ? bytesWritten / (1024.0 * 1024.0) / result.Duration.TotalSeconds 
+                ? bytesWritten / (1024.0 * 1024.0) / result.Duration.TotalSeconds
                 : 0;
         }
         catch (OperationCanceledException) { throw; }
@@ -731,18 +731,18 @@ offline disk";
                     });
                      if (_logger != null && _logger.IsEnabled(LogLevel.Warning))
                      {
-                         _logger.LogWarning("Read incomplete at offset {Offset}: read {Read} of {Expected}", 
+                         _logger.LogWarning("Read incomplete at offset {Offset}: read {Read} of {Expected}",
                              bytesRead, bytesReadThisChunk, bytesToRead);
                      }
                  }
- 
+
                  // Verify all zeros
                 // Almost every successfully sanitized block is all zero.
                 // Use the optimized span search instead of a scalar scan of
                 // every byte, while preserving exact counts for bad blocks.
                 var (nonZeroCount, firstNonZeroOffset) =
                     ZeroBufferVerifier.Inspect(buffer.AsSpan(0, bytesReadThisChunk));
- 
+
                 if (nonZeroCount > 0)
                 {
                     result.Errors++;
@@ -755,7 +755,7 @@ offline disk";
                         OffsetBytes = bytesRead + Math.Max(firstNonZeroOffset, 0)
                     });
                 }
- 
+
                  if (result.Errors >= 10)
                  {
                      result.Success = false;
@@ -800,8 +800,8 @@ offline disk";
             result.Success = true;
             result.BytesRead = bytesRead;
             result.Duration = stopwatch.Elapsed;
-            result.SpeedMBps = stopwatch.Elapsed.TotalSeconds > 0 
-                ? bytesRead / (1024.0 * 1024.0) / stopwatch.Elapsed.TotalSeconds 
+            result.SpeedMBps = stopwatch.Elapsed.TotalSeconds > 0
+                ? bytesRead / (1024.0 * 1024.0) / stopwatch.Elapsed.TotalSeconds
                 : 0;
         }
         catch (OperationCanceledException) { throw; }
@@ -868,7 +868,7 @@ offline disk";
         try
         {
             var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
-            
+
             // Respect format=false: writing a partition table must not silently
             // format the volume. The Windows format and label remain NTFS/SCCM.
             var diskpartScript = $@"select disk {driveNumber}
@@ -905,7 +905,7 @@ create partition primary" +
                 var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
                 var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
                 await process.WaitForExitAsync(cancellationToken);
-                
+
                 var output = await outputTask;
                 var error = await errorTask;
 
@@ -954,7 +954,7 @@ create partition primary" +
         try
         {
             var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
-            
+
             // First, ensure the partition has a drive letter assigned
             // diskpart create partition primary doesn't always assign a letter automatically
             var assignScript = $@"select disk {driveNumber}
@@ -983,10 +983,10 @@ assign";
                     var assignOutputTask = processAssign.StandardOutput.ReadToEndAsync(cancellationToken);
                     var assignErrorTask = processAssign.StandardError.ReadToEndAsync(cancellationToken);
                     await processAssign.WaitForExitAsync(cancellationToken);
-                    
+
                     var assignOutput = await assignOutputTask;
                     var assignError = await assignErrorTask;
-                    
+
                     if (_logger != null && _logger.IsEnabled(LogLevel.Information))
                     {
                         _logger.LogInformation("diskpart assign output: {Output}, error: {Error}", assignOutput, assignError);
@@ -1003,12 +1003,12 @@ assign";
 
             // Find the newly created volume - try multiple methods
             var volumeLetter = await FindNewVolumeAsync(driveNumber, cancellationToken);
-            
+
             if (volumeLetter == null)
             {
                 // If we still can't find it, try to refresh disk information and wait longer
                 _logger?.LogWarning("Could not find volume immediately, attempting refresh...");
-                
+
                 // Force disk rescan
                 var rescanProcess = Process.Start(new ProcessStartInfo
                 {
@@ -1020,7 +1020,7 @@ assign";
                     UseShellExecute = false,
                     CreateNoWindow = true
                 });
-                
+
                 if (rescanProcess != null)
                 {
                     await rescanProcess.StandardInput.WriteLineAsync("rescan");
@@ -1028,7 +1028,7 @@ assign";
                     rescanProcess.StandardInput.Close();
                     await rescanProcess.WaitForExitAsync(cancellationToken);
                 }
-                
+
                 await Task.Delay(2000, cancellationToken);
                 volumeLetter = await FindNewVolumeAsync(driveNumber, cancellationToken);
             }
@@ -1070,7 +1070,7 @@ assign";
             var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
             var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
             await process.WaitForExitAsync(cancellationToken);
-            
+
             var output = await outputTask;
             var error = await errorTask;
 
@@ -1083,7 +1083,7 @@ assign";
             result.Success = true;
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
             {
-                _logger.LogInformation("Volume {VolumeLetter} formatted as NTFS with label {Label}", 
+                _logger.LogInformation("Volume {VolumeLetter} formatted as NTFS with label {Label}",
                     volumeLetter, volumeLabel);
             }
         }
@@ -1130,7 +1130,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
             var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
             var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
             await process.WaitForExitAsync(cancellationToken);
-            
+
             var output = await outputTask;
             var error = await errorTask;
 
@@ -1141,7 +1141,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
 
             var letters = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             var letter = letters.FirstOrDefault()?.Trim();
-            
+
             if (!string.IsNullOrEmpty(letter))
             {
                 return letter;
@@ -1150,7 +1150,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
             // Method 2: Use diskpart to list volumes and find unformatted ones
             var diskpartScript = $@"list volume";
             var tempScriptPath = Path.Combine(Path.GetTempPath(), $"diskpart_list_{Guid.NewGuid():N}.txt");
-            
+
             try
             {
                 await File.WriteAllTextAsync(tempScriptPath, diskpartScript, cancellationToken);
@@ -1308,8 +1308,15 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         ct.ThrowIfCancellationRequested();
         // This is a device-scoped storage request, never a bus or hub reset.
         // Query the actual open handle; USB must be positively identified.
+        progress?.Report(new SanitizationProgress
+        {
+            PhaseKind = SanitizationProgressPhase.ReadVerify,
+            Phase = "Read and verify", BytesProcessed = 0, TotalBytes = diskSize,
+            IsStalled = true, IsWaitingForDevice = true,
+            StatusDetail = "First read timed out; attempting recovery on the original device."
+        });
         var reset = await IoStallMonitor.ExecuteAsync(
-            token => WindowsSynchronousIo.RunAsync(() => TryResetUsbStorage(handle), token),
+            token => WindowsSynchronousIo.RunAsync(() => TryResetUsbStorage(handle, token), token),
             (elapsed, stall) =>
             {
                 var sample = CreateStalledProgress(SanitizationProgressPhase.ReadVerify, "Read and verify",
@@ -1321,7 +1328,10 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
             operationTimeout: TimeSpan.FromSeconds(30), drainOnCancellation: true);
 
         if (reset.Value == UsbResetOutcome.NotUsbOrUnknown)
+        {
+            _logger?.LogWarning("Read transition recovery refused: the original device could not be verified as USB storage.");
             return false;
+        }
 
         var detail = reset.Value == UsbResetOutcome.Accepted
             ? "Device-scoped USB storage reset accepted; retrying the first read on the original handle."
@@ -1344,7 +1354,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
 
     private enum UsbResetOutcome { NotUsbOrUnknown, Accepted, Refused }
 
-    private static UsbResetOutcome TryResetUsbStorage(SafeFileHandle handle)
+    private static UsbResetOutcome TryResetUsbStorage(SafeFileHandle handle, CancellationToken ct)
     {
         // STORAGE_PROPERTY_QUERY: StorageDeviceProperty (0), PropertyStandardQuery (0).
         // STORAGE_DEVICE_DESCRIPTOR.BusType is a 32-bit enum at byte offset 28.
@@ -1358,6 +1368,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
                 || returned < 32 || Marshal.ReadInt32(descriptor, 28) != Win32DiskInterop.BusTypeUsb)
                 return UsbResetOutcome.NotUsbOrUnknown;
 
+            ct.ThrowIfCancellationRequested();
             return Win32DiskInterop.DeviceIoControl(handle, Win32DiskInterop.IOCTL_STORAGE_RESET_DEVICE,
                 IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero)
                 ? UsbResetOutcome.Accepted : UsbResetOutcome.Refused;

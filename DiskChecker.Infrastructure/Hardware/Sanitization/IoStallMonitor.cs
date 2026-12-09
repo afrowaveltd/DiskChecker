@@ -51,14 +51,14 @@ internal static class IoStallMonitor
             while (!task.IsCompleted)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-    
+
                 var delay = Task.Delay(interval, cancellationToken);
                 var completed = await Task.WhenAny(task, delay).ConfigureAwait(false);
                 if (completed == task)
                 {
                     break;
                 }
-    
+
                 cancellationToken.ThrowIfCancellationRequested();
                 var elapsed = stopwatch.Elapsed;
                 if (elapsed >= threshold)
@@ -66,7 +66,7 @@ internal static class IoStallMonitor
                     var stallDuration = elapsed - threshold;
                     totalReportedStall = stallDuration;
                     stalledReported = true;
-    
+
                     var sample = stalledProgressFactory(elapsed, stallDuration);
                     sample.IsStalled = true;
                     sample.IsWaitingForDevice = true;
@@ -77,7 +77,7 @@ internal static class IoStallMonitor
                     sample.StatusDetail ??= $"Waiting for device response... stalled for {stallDuration:g}.";
                     progress?.Report(sample);
                 }
-    
+
                 if (!warningReported && elapsed >= warningAt)
                 {
                     warningReported = true;
@@ -87,14 +87,14 @@ internal static class IoStallMonitor
                         offsetBytes,
                         elapsed);
                 }
-    
+
                 if (timeout > TimeSpan.Zero && elapsed >= timeout)
                 {
                     throw new TimeoutException(
                         $"Device did not respond during {phase} at offset {offsetBytes:#,0} for {elapsed:g}.");
                 }
             }
-    
+
             cancellationToken.ThrowIfCancellationRequested();
             var value = await task.ConfigureAwait(false);
             stopwatch.Stop();
@@ -115,6 +115,8 @@ internal static class IoStallMonitor
                     var stall = elapsed > threshold ? elapsed - threshold : TimeSpan.Zero;
                     var sample = stalledProgressFactory(elapsed, stall);
                     sample.IsStalled = sample.IsWaitingForDevice = true;
+                    sample.CurrentOperationElapsed = elapsed;
+                    sample.StallDuration = stall;
                     sample.CurrentSpeedMBps = 0;
                     sample.RawOperationSpeedMBps = 0;
                     sample.StatusDetail = "Cancellation requested; waiting for the driver to release the I/O. If it does not respond, disconnect only the tested USB disk.";

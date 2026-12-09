@@ -2348,7 +2348,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             var stall = progress.StallDuration ?? TimeSpan.Zero;
             var effective = progress.EffectiveSpeedMBps ?? 0;
-            return $"{progress.Phase} — Waiting for device response… stall {stall:mm\\:ss}, current 0.0 MB/s, effective {effective:F1} MB/s" + (string.IsNullOrWhiteSpace(progress.StatusDetail) ? "" : " — " + progress.StatusDetail);
+            return $"{progress.Phase} — Waiting for device response… stall {stall:mm\\:ss}, current 0.0 MB/s, effective {effective:F1} MB/s" + (string.IsNullOrWhiteSpace(progress.StatusDetail) || progress.StatusDetail.StartsWith("Waiting for device response", StringComparison.Ordinal) ? "" : " — " + progress.StatusDetail);
         }
 
         var raw = progress.RawOperationSpeedMBps ?? progress.CurrentSpeedMBps;
