@@ -1,3 +1,4 @@
+using DiskChecker.Infrastructure.Hardware.Sanitization;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -57,7 +58,8 @@ public sealed record TuiSafeTransferProgress(
     double SpeedMbps,
     TimeSpan Elapsed,
     TimeSpan? Eta,
-    long UnreadableBytes = 0)
+    long UnreadableBytes = 0,
+    string? StatusDetail = null)
 {
     /// <summary>Completion of the operation in percent.</summary>
     public double Percent => TotalBytes <= 0 ? 0 : Math.Clamp(BytesProcessed * 100d / TotalBytes, 0, 100);
@@ -295,12 +297,25 @@ public sealed class TuiSafeWorkflowService
                         $"Obraz je kratší než manifest: obnoveno {TuiFormats.Bytes(bytesWritten)} z {TuiFormats.Bytes(totalBytes)}.");
                 }
 
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                await DiskStreamIoWatchdog.RunAsync(() =>
+                {
+                    target.Write(buffer, 0, read);
+                    return read;
+                }, "Restore write", bytesWritten, detail => progress?.Report(
+                    BuildProgress(bytesWritten, totalBytes, 0, startedAt.Elapsed) with { SpeedMbps = 0, StatusDetail = detail }),
+                    cancellationToken).ConfigureAwait(false);
                 bytesWritten += read;
                 progress?.Report(BuildProgress(bytesWritten, totalBytes, 0, startedAt.Elapsed));
             }
 
-            await target.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await DiskStreamIoWatchdog.RunAsync(() =>
+            {
+                if (target is FileStream file) file.Flush(flushToDisk: true);
+                else target.Flush();
+                return true;
+            }, "Restore flush", bytesWritten, detail => progress?.Report(
+                BuildProgress(bytesWritten, totalBytes, 0, startedAt.Elapsed) with { SpeedMbps = 0, StatusDetail = detail }),
+                cancellationToken).ConfigureAwait(false);
         }
 
         return new TuiSafeRestoreResult(imagePath, targetPath, bytesWritten);
@@ -351,7 +366,10 @@ public sealed class TuiSafeWorkflowService
             cancellationToken.ThrowIfCancellationRequested();
 
             int wanted = (int)Math.Min(BlockSize, totalBytes - hashed);
-            int read = await stream.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
+            int read = await DiskStreamIoWatchdog.RunAsync(() => stream.Read(buffer, 0, wanted),
+                "Image/restore verification", hashed, detail => progress?.Report(
+                    BuildProgress(hashed, totalBytes, 0, startedAt.Elapsed) with { SpeedMbps = 0, StatusDetail = detail }),
+                cancellationToken).ConfigureAwait(false);
             if (read <= 0)
             {
                 throw new EndOfStreamException(
@@ -504,5 +522,5 @@ public sealed class TuiSafeWorkflowService
         new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BlockSize, FileOptions.SequentialScan);
 
     private static Stream CreateTargetStream(string path) =>
-        new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read, BlockSize, FileOptions.SequentialScan);
+        new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.Read, 1, FileOptions.SequentialScan | FileOptions.WriteThrough);
 }

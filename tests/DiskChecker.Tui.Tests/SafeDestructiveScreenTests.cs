@@ -159,6 +159,57 @@ public sealed class SafeDestructiveScreenTests
     }
 
     [Fact]
+    public async Task ReturnedSanitizationFailureDoesNotCompleteTestAndRestoresOriginalBytes()
+    {
+        using var workspace = new Workspace();
+        var sanitization = new CorruptingSanitizationService(workspace.SourcePath, returnFailure: true);
+        using var harness = CreateHarness(workspace, sanitization);
+        harness.Context.Selection.SelectedDisk = workspace.CreateDisk();
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen(workspace).ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, sanitization.SanitizeCalls);
+        Assert.Equal(workspace.Content, File.ReadAllBytes(workspace.SourcePath));
+        Assert.Contains("Nouzová obnova", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("simulované selhání", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        using var scope = harness.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IDiskCardRepository>();
+        var card = await repository.GetByDevicePathAsync(workspace.SourcePath);
+        if (card != null)
+            Assert.Empty(await repository.GetTestSessionsAsync(card.Id));
+    }
+
+    [Fact]
+    public async Task ReplacementDeviceAtSamePathRefusesEmergencyRestoreAndRetainsBackup()
+    {
+        using var workspace = new Workspace();
+        var sanitization = new CorruptingSanitizationService(workspace.SourcePath, returnFailure: true);
+        using var harness = CreateHarness(workspace, sanitization);
+        harness.Context.Selection.SelectedDisk = workspace.CreateDisk();
+        var detection = Assert.IsType<FakeDiskDetectionService>(harness.GetRequiredService<IDiskDetectionService>());
+        sanitization.BeforeFailure = () =>
+        {
+            var replacement = workspace.CreateDisk();
+            replacement.SerialNumber = "SN-REPLACEMENT";
+            detection.Drives.Clear();
+            detection.Drives.Add(replacement);
+        };
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen(workspace).ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, sanitization.SanitizeCalls);
+        Assert.Equal(new byte[4096], File.ReadAllBytes(workspace.SourcePath));
+        Assert.Equal(workspace.Content, File.ReadAllBytes(workspace.SingleImagePath()));
+        Assert.Contains("serial number changed", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task SessionAndCertificateArePersisted()
     {
         using var workspace = new Workspace();
@@ -380,6 +431,13 @@ public sealed class SafeDestructiveScreenTests
             services.AddSingleton(sanitize);
             services.RemoveAll<ISeekTestExecutor>();
             services.AddSingleton<ISeekTestExecutor>(executor);
+            if (workspace is not null)
+            {
+                var detection = new FakeDiskDetectionService();
+                detection.Drives.Add(workspace.CreateDisk());
+                services.RemoveAll<IDiskDetectionService>();
+                services.AddSingleton<IDiskDetectionService>(detection);
+            }
         });
 
         if (workspace is not null)
@@ -545,9 +603,15 @@ public sealed class SafeDestructiveScreenTests
     {
         private readonly string _path;
 
-        public CorruptingSanitizationService(string path) => _path = path;
+        private readonly bool _returnFailure;
+        public CorruptingSanitizationService(string path, bool returnFailure = false)
+        {
+            _path = path;
+            _returnFailure = returnFailure;
+        }
 
         public int SanitizeCalls { get; private set; }
+        public Action? BeforeFailure { get; set; }
 
         public Task<SanitizationResult> SanitizeDiskAsync(
             string devicePath,
@@ -573,6 +637,9 @@ public sealed class SafeDestructiveScreenTests
 
             // The destructive phase has already overwritten part of the disk.
             File.WriteAllBytes(_path, new byte[4096]);
+            BeforeFailure?.Invoke();
+            if (_returnFailure)
+                return Task.FromResult(new SanitizationResult { Success = false, ErrorMessage = "simulované selhání destruktivní fáze" });
             throw new IOException("simulované selhání destruktivní fáze");
         }
 

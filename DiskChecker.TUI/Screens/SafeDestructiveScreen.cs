@@ -1,3 +1,6 @@
+using DiskChecker.Application.Services;
+using Microsoft.Extensions.DependencyInjection;
+using DiskChecker.Core.Services;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -42,6 +45,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
     private readonly Dictionary<SeekTestType, SeekTestResult> _seeks = new();
 
     private CoreDriveInfo? _disk;
+    private PhysicalTargetIdentity? _confirmedTarget;
     private TuiSafeMode _mode = TuiSafeMode.RawBackupRestore;
     private IReadOnlyList<TuiSafeBackupTarget> _targets = Array.Empty<TuiSafeBackupTarget>();
     private TuiSafeBackupTarget? _selectedTarget;
@@ -394,6 +398,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         _restoreCompleted = false;
         _seeks.Clear();
 
+        _confirmedTarget = PhysicalTargetIdentity.Capture(_disk);
         var target = _selectedTarget;
         var startedAt = DateTime.UtcNow;
         double[] weights = BuildWeights(_mode);
@@ -446,6 +451,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 }
                 else
                 {
+                    await VerifyTargetAsync(context, linked.Token).ConfigureAwait(false);
                     _destructivePhaseStarted = true;
                     await RunTestAsync(context, state, weights, bases, writeSeries, readSeries, linked.Token).ConfigureAwait(false);
                     await RunRestoreAsync(context, state, weights, bases, writeSeries, linked.Token).ConfigureAwait(false);
@@ -625,13 +631,18 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         double phaseBase = bases[PhaseTest];
         double phaseSpan = weights[PhaseTest];
         const double sanitizeShare = 0.6;
-        double lastPoint = -1;
+        double lastWritePoint = -1, lastReadPoint = -1;
 
         var sanitization = context.GetRequiredService<IDiskSanitizationService>();
         var reporter = new InlineProgress<SanitizationProgress>(update =>
         {
-            double fraction = Math.Clamp(update.ProgressPercent / 100d, 0, 1) * sanitizeShare;
-            state.Percent = Math.Min(99, phaseBase + fraction * phaseSpan);
+            if (!update.IsWritePhase && !update.IsReadVerifyPhase)
+            {
+                if (!string.IsNullOrWhiteSpace(update.StatusDetail)) state.Detail = update.StatusDetail;
+                return;
+            }
+            double fraction = ((update.IsReadVerifyPhase ? 1 : 0) + Math.Clamp(update.ProgressPercent / 100d, 0, 1)) * sanitizeShare / 2;
+            state.Percent = Math.Max(state.Percent, Math.Min(99, phaseBase + fraction * phaseSpan));
             state.Phase = string.IsNullOrWhiteSpace(update.Phase)
                 ? context.L("Tui.SafeDestructive.Phase.Test")
                 : update.Phase;
@@ -647,10 +658,11 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 state.EtaText = TuiFormats.Eta(remaining);
             }
 
-            state.Detail = context.L("Tui.SafeDestructive.Detail.Sanitize",
+            state.Detail = update.StatusDetail ?? context.L("Tui.SafeDestructive.Detail.Sanitize",
                 update.ProgressPercent.ToString("F0", CultureInfo.InvariantCulture));
 
-            if (update.CurrentSpeedMBps > 0 && update.ProgressPercent - lastPoint >= 0.5)
+            ref double lastPoint = ref (update.IsReadVerifyPhase ? ref lastReadPoint : ref lastWritePoint);
+            if (update.IsStalled || (update.CurrentSpeedMBps > 0 && update.ProgressPercent - lastPoint >= 0.5))
             {
                 lastPoint = update.ProgressPercent;
                 TuiSeries series = update.IsReadVerifyPhase ? readSeries : writeSeries;
@@ -658,21 +670,18 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             }
         });
 
-        _sanitize = await Task.Run(
-                () => sanitization.SanitizeDiskAsync(
-                    disk.Path,
-                    disk.TotalSize,
-                    createPartition: false,
-                    format: false,
-                    volumeLabel: string.Empty,
-                    progress: reporter,
-                    cancellationToken),
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        if (_sanitize is not null && !_sanitize.Success)
+        try
         {
-            state.AddLog(context.L("Tui.SafeDestructive.Log.SanitizeFailed", _sanitize.ErrorMessage ?? string.Empty));
+            _sanitize = await Task.Run(
+                    () => SafeSanitizationPass.RunAsync(sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            state.SetPhaseState(PhaseTest, TuiPhaseState.Failed, ex.Message);
+            state.AddLog(context.L("Tui.SafeDestructive.Log.SanitizeFailed", ex.Message));
+            throw; // ExecuteAsync retains the verified image and invokes emergency restoration.
         }
 
         var seekService = context.GetRequiredService<SeekTestService>();
@@ -733,6 +742,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         state.SetPhaseState(PhaseRestore, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.Restore"));
         state.Phase = context.L("Tui.SafeDestructive.Phase.Restore");
 
+        await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
         var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, series, null);
         var restored = await Workflow.RestoreAsync(
                 backup.ImagePath,
@@ -742,7 +752,6 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 cancellationToken)
             .ConfigureAwait(false);
 
-        _restoreCompleted = true;
         state.SetPhaseState(
             PhaseRestore,
             TuiPhaseState.Completed,
@@ -767,6 +776,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         state.SetPhaseState(PhaseVerifyRestore, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.VerifyRestore"));
         state.Phase = context.L("Tui.SafeDestructive.Phase.VerifyRestore");
 
+        await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
         var reporter = CreateTransferReporter(state, weights, bases, PhaseVerifyRestore, null, null);
         bool verified = await Workflow.VerifyRestoreAsync(
                 disk.Path,
@@ -782,6 +792,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             throw new IOException(context.L("Tui.SafeDestructive.Error.RestoreVerify"));
         }
 
+        _restoreCompleted = true;
         state.SetPhaseState(PhaseVerifyRestore, TuiPhaseState.Completed, context.L("Tui.SafeDestructive.Detail.Verified"));
         state.Percent = bases[PhaseVerifyRestore] + weights[PhaseVerifyRestore];
     }
@@ -833,6 +844,16 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         }
     }
 
+    private Task VerifyTargetAsync(TuiContext context, CancellationToken ct)
+    {
+        var expected = _confirmedTarget ?? throw new InvalidOperationException("Destructive target identity has not been confirmed.");
+        var path = _disk?.Path ?? throw new InvalidOperationException("Destructive target is unavailable.");
+        return context.UseScopedAsync(provider => new PhysicalTargetGuard(
+            provider.GetRequiredService<IDiskDetectionService>(),
+            provider.GetRequiredService<ISettingsService>(),
+            provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
+    }
+
     private async Task EmergencyRestoreAsync(
         TuiContext context,
         TuiProgress state,
@@ -855,10 +876,12 @@ public sealed class SafeDestructiveScreen : ITuiScreen
 
         try
         {
+            await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
             var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, null, null);
             await Workflow.RestoreAsync(backup.ImagePath, disk.Path, backup.TotalBytes, reporter, CancellationToken.None)
                 .ConfigureAwait(false);
 
+            await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
             bool verified = await Workflow.VerifyRestoreAsync(
                     disk.Path,
                     backup.TotalBytes,
@@ -867,7 +890,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                     CancellationToken.None)
                 .ConfigureAwait(false);
 
-            _restoreCompleted = true;
+            _restoreCompleted = verified;
             state.SetPhaseState(
                 PhaseRestore,
                 verified ? TuiPhaseState.Completed : TuiPhaseState.Failed,
@@ -1216,7 +1239,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             state.SpeedText = TuiFormats.Speed(update.SpeedMbps);
             state.ElapsedText = TuiFormats.Duration(update.Elapsed);
             state.EtaText = TuiFormats.Eta(update.Eta);
-            state.Detail = string.Create(
+            state.Detail = update.StatusDetail ?? string.Create(
                 CultureInfo.InvariantCulture,
                 $"{TuiFormats.Bytes(update.BytesProcessed)} / {TuiFormats.Bytes(update.TotalBytes)}");
 

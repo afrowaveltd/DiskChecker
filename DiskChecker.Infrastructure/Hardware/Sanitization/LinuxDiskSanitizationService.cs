@@ -472,7 +472,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
                     _logger,
                     "Write",
                     bytesWritten,
-                    cancellationToken);
+                    cancellationToken, drainOnCancellation: true);
 
                 if (chunk.Value != bytesToWrite)
                     throw new IOException($"Short direct write at offset {bytesWritten}: {chunk.Value} of {bytesToWrite} bytes.");
@@ -589,7 +589,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
                         _logger,
                         "Write",
                         bytesWritten,
-                        cancellationToken);
+                        cancellationToken, drainOnCancellation: true);
 
                     bytesWritten += bytesToWrite;
                     // Uses FileOptions.WriteThrough for write-through semantics.
@@ -761,7 +761,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
                     _logger,
                     "Read",
                     bytesRead,
-                    cancellationToken);
+                    cancellationToken, drainOnCancellation: true);
 
                 var bytesReadThisChunk = chunk.Value;
 
@@ -892,7 +892,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
                         _logger,
                         "Read",
                         bytesRead,
-                        cancellationToken);
+                        cancellationToken, drainOnCancellation: true);
                     var bytesReadThisChunk = chunk.Value;
 
                     if (bytesReadThisChunk != bytesToRead)
