@@ -6,7 +6,7 @@ This section supersedes older plans below where they conflict. Read [AGENTS.md](
 
 1. Finish and validate Avalonia 1.0.0, our first final release. Feature freeze except the explicitly approved chart-accessibility work and small fixes needed for release quality.
 2. Finish TUI 1.0 separately after Avalonia; retain shared Core/Application behavior and improve terminal usability without duplicating business logic.
-3. Web/remote interface is 2.0 work; do not start it during this release audit. Named appearance presets, named profiles and configurable PDF palettes are deferred to 1.1 or later.
+3. Web/remote monitoring with SignalR, locally authorized MCP diagnostics and additional removable/optical media are 2.0 work; do not start implementation during the 1.0 release audit. See [DiskChecker 2.0 roadmap](docs/DISKCHECKER_2_0_ROADMAP_EN.md). Named appearance presets, named profiles and configurable PDF palettes are deferred to 1.1 or later.
 
 ## Ordered work items (do not skip release gates)
 
