@@ -4,6 +4,7 @@ using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using DiskChecker.Core.Services;
 using DiskChecker.Infrastructure.Hardware;
+using DiskChecker.Infrastructure.Hardware.Sanitization;
 using DiskChecker.UI.Avalonia.Services;
 using DiskChecker.UI.Avalonia.Services.Interfaces;
 using LiveChartsCore;
@@ -1478,7 +1479,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       // authorization to write the saved image onto a different drive.
       await VerifyConfirmedTargetAsync(DiskPath, ct);
       using var targetStream = new FileStream(DiskPath, FileMode.Open, FileAccess.Write,
-          FileShare.Read, blockSize, FileOptions.SequentialScan);
+          FileShare.Read, 1, FileOptions.SequentialScan | FileOptions.WriteThrough);
 
       try
       {
@@ -1504,7 +1505,11 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
             try
             {
-               await targetStream.WriteAsync(buffer.AsMemory(0, bytesReadNow), ct);
+               await DiskStreamIoWatchdog.RunAsync(() =>
+               {
+                  targetStream.Write(buffer, 0, bytesReadNow);
+                  return bytesReadNow;
+               }, "Restore write", bytesWritten, ReportRestoreWait, ct);
             }
             catch(IOException ex) when(IsDeviceDisappearedError(ex))
             {
@@ -1556,7 +1561,11 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          throw new IOException($"Obnova zapsala jen {FormatBytesLong(bytesWritten)} z {FormatBytesLong(totalSize)}.");
 
       // Flush and close the writer before independent raw readback.
-      targetStream.Flush(flushToDisk: true);
+      await DiskStreamIoWatchdog.RunAsync(() =>
+      {
+         targetStream.Flush(flushToDisk: true);
+         return true;
+      }, "Restore flush", bytesWritten, ReportRestoreWait, ct);
       targetStream.Dispose();
       await VerifyConfirmedTargetAsync(DiskPath, ct);
       await VerifyRestoredDiskAsync(ct);
@@ -2157,14 +2166,14 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       StatusMessage = "Ověřuji obnovená data na disku...";
       Log("Ověřuji obnovený disk plným čtením a SHA-256...");
 
-      var actual = await ComputeFileRegionSha256Async(DiskPath, 0, _backupTotalBytes, ct);
+      var actual = await ComputeFileRegionSha256Async(DiskPath, 0, _backupTotalBytes, ct, ReportRestoreWait);
       if(!string.Equals(actual, _backupSha256, StringComparison.OrdinalIgnoreCase))
          throw new InvalidOperationException("Ověření obnovy selhalo — data na disku neodpovídají ověřené záloze.");
 
       Log($"✅ Obnova ověřena SHA-256: {actual}");
    }
 
-   private static async Task<string> ComputeFileRegionSha256Async(string path, long offset, long bytesToHash, CancellationToken ct)
+   private static async Task<string> ComputeFileRegionSha256Async(string path, long offset, long bytesToHash, CancellationToken ct, Action<string>? onWait = null)
    {
       const int bufferSize = 1024 * 1024;
       var buffer = new byte[bufferSize];
@@ -2178,7 +2187,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       {
          ct.ThrowIfCancellationRequested();
          int toRead = (int)Math.Min(buffer.Length, remaining);
-         int read = await stream.ReadAsync(buffer.AsMemory(0, toRead), ct);
+         int read = onWait is null
+            ? await stream.ReadAsync(buffer.AsMemory(0, toRead), ct)
+            : await DiskStreamIoWatchdog.RunAsync(() => stream.Read(buffer, 0, toRead),
+                "Restore verification", offset + bytesToHash - remaining, onWait, ct);
          if(read == 0)
             throw new EndOfStreamException("Neočekávaný konec souboru při výpočtu kontrolního součtu.");
          hash.AppendData(buffer, 0, read);
@@ -2186,6 +2198,14 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       }
 
       return Convert.ToHexString(hash.GetHashAndReset());
+   }
+
+   private void ReportRestoreWait(string detail)
+   {
+      Dispatcher.UIThread.Post(() =>
+      {
+         if (!_disposed && Phase == SafeDestructivePhase.Restore) StatusMessage = detail;
+      });
    }
 
    private async Task TryEmergencyRestoreAsync(string reason)

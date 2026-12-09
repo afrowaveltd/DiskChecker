@@ -404,6 +404,13 @@ public sealed class SafeDestructiveScreenTests
             services.AddSingleton(sanitize);
             services.RemoveAll<ISeekTestExecutor>();
             services.AddSingleton<ISeekTestExecutor>(executor);
+            if (workspace is not null)
+            {
+                var detection = new FakeDiskDetectionService();
+                detection.Drives.Add(workspace.CreateDisk());
+                services.RemoveAll<IDiskDetectionService>();
+                services.AddSingleton<IDiskDetectionService>(detection);
+            }
         });
 
         if (workspace is not null)
