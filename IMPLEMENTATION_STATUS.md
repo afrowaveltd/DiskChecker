@@ -1,3 +1,9 @@
+# Roadmap note — 2026-12-09 (planning only)
+
+The maintainer requested a 2.0 plan covering web/SignalR monitoring and remote certificate workflows, MCP agent-directed diagnostics within locally authorized sessions, and additional removable/optical media (USB flash, floppy, ZIP, CD, DVD, Blu-ray with capability-specific sacrificial write/verify). See [2.0 roadmap](docs/DISKCHECKER_2_0_ROADMAP_EN.md). The active release order remains Avalonia 1.0, then TUI 1.0, then 2.0. No implementation or release of 2.0 is authorized by this planning change. At inspection master was `33d3fa1f7cd420cb9797a2ccdd487829fd92b0bb`; PR #51 remained open, with hardware acceptance and exact-head CI to be rechecked. This note does not close any 1.0 gates or replace the existing active handoff below. Next action remains 1.0 stabilization; start V2-00 only after both 1.0 releases.
+
+---
+
 # Active handoff — 2026-12-02
 
 PR #46 merged successfully at `8de8ab69d19eddb6c3a0d9ebaaeba82ea69fb67c`, final PR head `8773e8ffafad76f378691b37a191c8378127ae23`. All four exact-head workflows passed: [surface/SMART/TUI](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530325) (main suite 720 passed, 4 skipped, 0 failed; TUI 288 passed, 0 failed), [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530268), [certificate](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530303), [installers](https://github.com/afrowaveltd/DiskChecker/actions/runs/46639530264) (Windows and Linux artifacts present). No unresolved review threads. Post-merge [surface](https://github.com/afrowaveltd/DiskChecker/actions/runs/46832948139) and [safety](https://github.com/afrowaveltd/DiskChecker/actions/runs/46832948163) were in progress at inspection. No public release.
