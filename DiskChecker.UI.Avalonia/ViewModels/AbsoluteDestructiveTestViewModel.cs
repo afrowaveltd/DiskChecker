@@ -40,7 +40,7 @@ public enum ManualTestProfile
 /// </summary>
 public partial class TestPhaseViewModel : ObservableObject
 {
-    public string Name { get; init; } = string.Empty;
+    [ObservableProperty] private string _name = string.Empty;
     public string Icon { get; init; } = string.Empty;
     public int PhaseIndex { get; init; }
 
@@ -341,7 +341,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new Axis
             {
-                Name = "Vzorek",
+                Name = L.Get("DestructiveTest.Chart.Sample"),
                 MinLimit = null,
                 MaxLimit = null,
                 LabelsPaint = new SolidColorPaint(new SKColor(148, 163, 184)),
@@ -366,7 +366,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new Axis
             {
-                Name = "Progres (%)",
+                Name = L.Get("DestructiveTest.Chart.Progress"),
                 MinLimit = 0,
                 MaxLimit = 100,
                 LabelsPaint = new SolidColorPaint(new SKColor(148, 163, 184)),
@@ -390,7 +390,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new LineSeries<ObservablePoint>
             {
-                Name = "Latence",
+                Name = L.Get("DestructiveTest.Chart.Latency"),
                 Values = _seekFullStrokePoints,
                 Fill = null,
                 GeometrySize = 3,
@@ -406,7 +406,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new Axis
             {
-                Name = "Seek #",
+                Name = L.Get("DestructiveTest.Chart.SeekNumber"),
                 MinLimit = 0,
                 LabelsPaint = new SolidColorPaint(new SKColor(148, 163, 184)),
                 TextSize = 10
@@ -417,7 +417,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new Axis
             {
-                Name = "Latence (ms)",
+                Name = L.Get("DestructiveTest.Chart.LatencyMs"),
                 MinLimit = 0,
                 LabelsPaint = new SolidColorPaint(new SKColor(148, 163, 184)),
                 TextSize = 10
@@ -425,8 +425,9 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         };
 
         // Initialize observable properties with localized values
-        StatusMessage = L.Get("DestructiveTest.Status.Ready");
+        SetLocalizedStatus("DestructiveTest.Status.Ready");
         SmartBaselineSummary = L.Get("DestructiveTest.Waiting");
+        OnLocaleChanged();
     }
 
     // ──────────────────────────────────────────────
@@ -438,7 +439,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         SelectedDrive = _selectedDiskService.SelectedDisk;
         if (SelectedDrive == null)
         {
-            StatusMessage = L.Get("DestructiveTest.Status.NoDisk");
+            SetLocalizedStatus("DestructiveTest.Status.NoDisk");
             return;
         }
 
@@ -450,7 +451,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         try
         {
             await ReloadChartAppearanceAsync();
-            StatusMessage = L.Get("DestructiveTest.Status.CheckingSmart");
+            SetLocalizedStatus("DestructiveTest.Status.CheckingSmart");
 
             // Use pre-detected SMART support flag to avoid device contention
             if (SelectedDrive!.SupportsSmart)
@@ -464,14 +465,14 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                     ShowManualProfileSelector = false;
                     _smartBaseline = smarta;
                     SmartBaselineSummary = FormatSmartSummary(smarta, "Výchozí");
-                    StatusMessage = L.Get("DestructiveTest.Status.SmartAvailable", smarta.DeviceModel);
+                    SetLocalizedStatus("DestructiveTest.Status.SmartAvailable", smarta.DeviceModel);
                 }
                 else
                 {
                     IsSmartAvailable = false;
                     ShowManualProfileSelector = true;
                     SmartBaselineSummary = L.Get("DestructiveTest.Status.SmartUnavailable");
-                    StatusMessage = L.Get("DestructiveTest.Status.SmartUnavailable");
+                    SetLocalizedStatus("DestructiveTest.Status.SmartUnavailable");
                 }
             }
             else
@@ -479,7 +480,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 IsSmartAvailable = false;
                 ShowManualProfileSelector = true;
                 SmartBaselineSummary = L.Get("DestructiveTest.Status.SmartUnavailable");
-                StatusMessage = L.Get("DestructiveTest.Status.SmartUnavailable");
+                SetLocalizedStatus("DestructiveTest.Status.SmartUnavailable");
             }
         }
         catch
@@ -487,7 +488,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             IsSmartAvailable = false;
             ShowManualProfileSelector = true;
             SmartBaselineSummary = L.Get("DestructiveTest.Status.SmartUnavailable");
-            StatusMessage = L.Get("DestructiveTest.Status.SmartUnavailable");
+            SetLocalizedStatus("DestructiveTest.Status.SmartUnavailable");
         }
     }
 
@@ -544,14 +545,14 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         var databaseReady = await _cardTestService.CheckDatabaseWriteReadyAsync();
         if (!databaseReady.IsReady)
         {
-            StatusMessage = L.Get("SurfaceTest.Preflight.DatabaseFailed", databaseReady.Detail);
+            SetLocalizedStatus("SurfaceTest.Preflight.DatabaseFailed", databaseReady.Detail);
             await _dialogService.ShowErrorAsync(L.Get("SurfaceTest.Preflight.Title"), StatusMessage);
             return;
         }
         var telemetryReady = DiskTelemetryArchive.InspectStorage();
         if (!telemetryReady.IsWritable)
         {
-            StatusMessage = L.Get("SurfaceTest.Preflight.TelemetryFailed",
+            SetLocalizedStatus("SurfaceTest.Preflight.TelemetryFailed",
                 telemetryReady.DirectoryPath, telemetryReady.Failure ?? "unknown error");
             await _dialogService.ShowErrorAsync(L.Get("SurfaceTest.Preflight.Title"), StatusMessage);
             return;
@@ -603,6 +604,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         ResetSanitizationCounters(_confirmedTarget!.Capacity);
 
         // Reset all phases
+        _phaseDetailRenderers.Clear();
         foreach (var p in Phases) { p.Status = TestPhaseStatus.Pending; p.Detail = string.Empty; p.ProgressPercent = 0; }
 
         try
@@ -611,7 +613,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             try
             {
                 _powerSession = await _powerManagementService.BeginTestSessionAsync(_testCancellation.Token);
-                StatusMessage = L.Get("DestructiveTest.Status.PowerActive");
+                SetLocalizedStatus("DestructiveTest.Status.PowerActive");
             }
             catch (Exception ex)
             {
@@ -628,13 +630,13 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             TryRecoveryUpdate(j => j.RecordFailure("User cancelled the absolute destructive test.", cancelled: true));
             WasAborted = true;
-            StatusMessage = L.Get("DestructiveTest.Cancelled");
+            SetLocalizedStatus("DestructiveTest.Cancelled");
         }
         catch (Exception ex)
         {
             TryRecoveryUpdate(j => j.RecordFailure(ex.Message));
             WasAborted = true;
-            StatusMessage = L.Get("DestructiveTest.Error", ex.Message);
+            SetLocalizedStatus("DestructiveTest.Error", ex.Message);
             await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.TestFailedWith"), ex.Message));
         }
         finally
@@ -671,7 +673,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private void CancelTest()
     {
         _testCancellation?.Cancel();
-        StatusMessage = L.Get("DestructiveTest.Status.Interrupting");
+        SetLocalizedStatus("DestructiveTest.Status.Interrupting");
     }
 
     [RelayCommand]
@@ -685,13 +687,13 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
         try
         {
-            StatusMessage = L.Get("DestructiveTest.Status.GeneratingCert");
+            SetLocalizedStatus("DestructiveTest.Status.GeneratingCert");
             if (!_certificatePersisted && !await SaveTestSessionAsync())
             {
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), _saveFailure ?? L.Get("Notification.CertificateNotSaved"));
                 return;
             }
-            StatusMessage = L.Get("DestructiveTest.Status.CertSaved", Certificate.CertificateNumber);
+            SetLocalizedStatus("DestructiveTest.Status.CertSaved", Certificate.CertificateNumber);
 
             _selectedDiskService.SelectedCertificateId = Certificate.Id;
             _navigationService.NavigateTo<CertificateViewModel>();
@@ -753,7 +755,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new LineSeries<ObservablePoint>
             {
-                Name = "Latence",
+                Name = L.Get("DestructiveTest.Chart.Latency"),
                 Values = points,
                 Fill = null,
                 GeometrySize = 3,
@@ -768,7 +770,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new Axis
             {
-                Name = "Seek #",
+                Name = L.Get("DestructiveTest.Chart.SeekNumber"),
                 MinLimit = 0,
                 LabelsPaint = new SolidColorPaint(new SKColor(148, 163, 184)),
                 TextSize = 10
@@ -778,7 +780,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             new Axis
             {
-                Name = "Latence (ms)",
+                Name = L.Get("DestructiveTest.Chart.LatencyMs"),
                 MinLimit = 0,
                 LabelsPaint = new SolidColorPaint(new SKColor(148, 163, 184)),
                 TextSize = 10
@@ -887,7 +889,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         await RunPhaseAsync(0, "Příprava", async () =>
         {
             ct.ThrowIfCancellationRequested();
-            SetPhase(0, TestPhaseStatus.Running, L.Get("DestructiveTest.Phase.ReadingSmart"));
+            SetPhaseLocalized(0, TestPhaseStatus.Running, "DestructiveTest.Phase.ReadingSmart");
 
             // Capture baseline SMART if not already done (only if drive supports SMART)
             if (_smartBaseline == null && SelectedDrive!.SupportsSmart)
@@ -925,14 +927,14 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 if (!cont) throw new OperationCanceledException();
             }
 
-            SetPhase(0, TestPhaseStatus.Completed, "Připraveno");
+            SetPhaseLocalized(0, TestPhaseStatus.Completed, "DestructiveTest.Status.Ready");
         }, ct);
 
         // Phase 1: First sanitization
         await RunPhaseAsync(1, "1. Sanitizace", async () =>
         {
             ct.ThrowIfCancellationRequested();
-            SetPhase(1, TestPhaseStatus.Running, "Zápis nul + ověření...");
+            SetPhaseLocalized(1, TestPhaseStatus.Running, "DestructiveTest.Detail.WriteVerify");
 
             IsSanitizePass2 = false;
             SanitizeChartTitle = L.Get("DestructiveTest.SanitizeChart1");
@@ -976,7 +978,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[1].ProgressPercent = p.ProgressPercent;
-                        Phases[1].Detail = FormatSanitizationProgressDetail(p);
+                        SetLivePhaseDetail(1, () => FormatSanitizationProgressDetail(p));
                         UpdateTemperature(_temperatureMonitor.CurrentTemperature ?? _smartBaseline?.Temperature ?? 30);
                         UpdateOverallProgress();
 
@@ -1014,8 +1016,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             // Finalize adaptive sampler for pass 1
             _samplerPass1?.FinalizePhase();
 
-            SetPhase(1, TestPhaseStatus.Completed,
-                $"Write: {_sanitize1Result.WriteSpeedMBps:F1} MB/s | Read: {_sanitize1Result.ReadSpeedMBps:F1} MB/s | Chyby: {_sanitize1Result.ErrorsDetected}");
+            SetPhaseLocalized(1, TestPhaseStatus.Completed, "DestructiveTest.Detail.SanitizeResult",
+                _sanitize1Result.WriteSpeedMBps, _sanitize1Result.ReadSpeedMBps, _sanitize1Result.ErrorsDetected);
         }, ct);
 
         // Cooldown 1
@@ -1043,7 +1045,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         await RunPhaseAsync(5, "2. Sanitizace", async () =>
         {
             ct.ThrowIfCancellationRequested();
-            SetPhase(5, TestPhaseStatus.Running, "Zápis nul + ověření (finální)...");
+            SetPhaseLocalized(5, TestPhaseStatus.Running, "DestructiveTest.Detail.WriteVerifyFinal");
 
             IsSanitizePass2 = true;
             SanitizeChartTitle = L.Get("DestructiveTest.SanitizeChart2");
@@ -1083,7 +1085,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[5].ProgressPercent = p.ProgressPercent;
-                        Phases[5].Detail = FormatSanitizationProgressDetail(p);
+                        SetLivePhaseDetail(5, () => FormatSanitizationProgressDetail(p));
                         UpdateOverallProgress();
 
                         if (p.IsWritePhase || p.IsReadVerifyPhase)
@@ -1117,8 +1119,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             // Finalize adaptive sampler for pass 2
             _samplerPass2?.FinalizePhase();
 
-            SetPhase(5, TestPhaseStatus.Completed,
-                $"Write: {_sanitize2Result.WriteSpeedMBps:F1} MB/s | Read: {_sanitize2Result.ReadSpeedMBps:F1} MB/s | Chyby: {_sanitize2Result.ErrorsDetected}");
+            SetPhaseLocalized(5, TestPhaseStatus.Completed, "DestructiveTest.Detail.SanitizeResult",
+                _sanitize2Result.WriteSpeedMBps, _sanitize2Result.ReadSpeedMBps, _sanitize2Result.ErrorsDetected);
         }, ct);
 
         // An email may only be sent after certificate persistence.
@@ -1127,7 +1129,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         await RunPhaseAsync(6, "Finalizace", async () =>
         {
             ct.ThrowIfCancellationRequested();
-            SetPhase(6, TestPhaseStatus.Running, "Shromažďování výsledků...");
+            SetPhaseLocalized(6, TestPhaseStatus.Running, "DestructiveTest.Detail.Collecting");
 
             // Final SMART snapshot
             _smartFinal = await CaptureSmartAsync(ct);
@@ -1177,7 +1179,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             if (!certificatePersisted || SelectedDrive == null)
             {
-                SetPhase(7, TestPhaseStatus.Skipped, "Nejprve je nutné uložit certifikát.");
+                SetPhaseLocalized(7, TestPhaseStatus.Skipped, "DestructiveTest.Detail.CertRequired");
                 return;
             }
 
@@ -1190,7 +1192,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
                 if (prepared == null)
                 {
-                    SetPhase(7, TestPhaseStatus.Skipped, "Příprava disku přeskočena uživatelem.");
+                    SetPhaseLocalized(7, TestPhaseStatus.Skipped, "DestructiveTest.Detail.PartitionSkipped");
                 }
                 else if (prepared.Success)
                 {
@@ -1207,7 +1209,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
             catch (OperationCanceledException)
             {
-                SetPhase(7, TestPhaseStatus.Skipped, "Příprava disku zrušena.");
+                SetPhaseLocalized(7, TestPhaseStatus.Skipped, "DestructiveTest.Detail.PartitionCancelled");
             }
             catch (Exception ex)
             {
@@ -1225,7 +1227,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
             catch (OperationCanceledException)
             {
-                StatusMessage = L.Get("Notification.CertificateSendCancelled");
+                SetLocalizedStatus("Notification.CertificateSendCancelled");
             }
             catch (Exception ex)
             {
@@ -1239,9 +1241,69 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     //  Phase helpers
     // ──────────────────────────────────────────────
 
+    private int _displayPhaseIndex = -1;
+    private string? _statusKey;
+    private object[] _statusArgs = Array.Empty<object>();
+    private static readonly string[] PhaseKeys =
+    {
+        "DestructiveTest.Phase.Prep", "DestructiveTest.Phase.Sanitize1",
+        "DestructiveTest.Phase.SeekFS", "DestructiveTest.Phase.SeekRND",
+        "DestructiveTest.Phase.SeekSKIP", "DestructiveTest.Phase.Sanitize2",
+        "DestructiveTest.Phase.Finalize", "DestructiveTest.Phase.Partition"
+    };
+
+    private void SetLocalizedStatus(string key, params object[] args)
+    {
+        StatusMessage = L.Get(key, args);
+        _statusKey = key;
+        _statusArgs = args;
+    }
+
+    partial void OnStatusMessageChanged(string value) => _statusKey = null;
+
+    protected override void OnLocaleChanged()
+    {
+        base.OnLocaleChanged();
+        if (_disposed) return;
+        foreach (var phase in Phases)
+            phase.Name = L.Get(PhaseKeys[phase.PhaseIndex]);
+        foreach (var profile in ManualProfiles)
+        {
+            var key = "DestructiveTest.Profile." + profile.Profile;
+            profile.Name = L.Get(key);
+            profile.Description = L.Get(key + "Desc");
+        }
+        if (_displayPhaseIndex >= 0)
+            CurrentPhaseName = L.Get(PhaseKeys[_displayPhaseIndex]);
+        if (_statusKey is { } keyStatus)
+            SetLocalizedStatus(keyStatus, _statusArgs);
+        SanitizeChartTitle = L.Get(IsSanitizePass2 ? "DestructiveTest.SanitizeChart2" : "DestructiveTest.SanitizeChart1");
+        if (_sanitizeCounters is { } counters)
+            UpdateSanitizationCounters(counters);
+        else
+        {
+            SanitizeDataWritten = L.Get("DestructiveTest.Sanitize.Written") + ": 0 / 0 GiB";
+            SanitizeDataRead = L.Get("DestructiveTest.Sanitize.Read") + ": 0 / 0 GiB";
+        }
+        CurrentPhaseXAxes[0].Name = L.Get("DestructiveTest.Chart.Sample");
+        SanitizeChartXAxes[0].Name = L.Get("DestructiveTest.Chart.Progress");
+        SeekChartXAxes[0].Name = L.Get("DestructiveTest.Chart.SeekNumber");
+        SeekChartYAxes[0].Name = L.Get("DestructiveTest.Chart.LatencyMs");
+        SeekChartTitle = L.Get(SelectedSeekChartIndex switch
+        {
+            1 => "SeekTest.Random", 2 => "SeekTest.Skip", _ => "SeekTest.FullStroke"
+        });
+        foreach (var series in SeekChartSeries.OfType<LineSeries<ObservablePoint>>())
+            series.Name = L.Get("DestructiveTest.Chart.Latency");
+        RebuildSanitizeChart();
+        foreach (var entry in _phaseDetailRenderers)
+            Phases[entry.Key].Detail = entry.Value();
+    }
+
     private async Task RunPhaseAsync(int index, string name, Func<Task> action, CancellationToken ct)
     {
-        CurrentPhaseName = name;
+        _displayPhaseIndex = index;
+        CurrentPhaseName = L.Get(PhaseKeys[index]);
         _phaseStartTime = DateTime.UtcNow;
         _currentPhasePoints.Clear();
         _readPhasePoints.Clear();
@@ -1255,7 +1317,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         }
         catch (OperationCanceledException)
         {
-            SetPhase(index, TestPhaseStatus.Failed, "Přerušeno");
+            SetPhaseLocalized(index, TestPhaseStatus.Failed, "DestructiveTest.Detail.Interrupted");
             throw;
         }
         catch (Exception ex)
@@ -1278,7 +1340,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             var preSmart = await CaptureSmartAsync(ct);
             StorePreSeekSmart(seekType, preSmart);
 
-            SetPhase(index, TestPhaseStatus.Running, $"Spouštím {name}...");
+            SetPhase(index, TestPhaseStatus.Running, () => L.Get("DestructiveTest.Detail.StartSeek", L.Get(PhaseKeys[index])));
 
             var seekCount = GetSeekCount();
             var request = new SeekTestRequest
@@ -1313,7 +1375,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         if (_disposed) return;
                         CurrentPhaseProgress = progress.PercentComplete;
                         Phases[index].ProgressPercent = progress.PercentComplete;
-                        Phases[index].Detail = $"{progress.SeeksCompleted}/{progress.TotalSeeks} seeků";
+                        SetLivePhaseDetail(index, () => L.Get("DestructiveTest.Detail.Seeks", progress.SeeksCompleted, progress.TotalSeeks));
 
                         if (progress.LatestSample != null && !progress.LatestSample.HasError)
                         {
@@ -1348,8 +1410,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 ? result.Samples.Average(s => s.LatencyMs)
                 : 0;
 
-            SetPhase(index, TestPhaseStatus.Completed,
-                $"avg: {avgLatency:F2} ms | P95: {result.P95LatencyMs:F2} ms | vzorků: {result.SeekCount}");
+            SetPhaseLocalized(index, TestPhaseStatus.Completed, "DestructiveTest.Detail.SeekResult", avgLatency, result.P95LatencyMs, result.SeekCount);
 
             // Mark seek charts as available and force chart refresh.
             // LiveCharts2 SkiaSharp needs series reassignment to detect ObservableCollection changes.
@@ -1369,18 +1430,32 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             {
                 if (_disposed) return;
                 var remaining = end - DateTime.UtcNow;
-                StatusMessage = L.Get("DestructiveTest.Status.TempStabilizing", remaining.TotalSeconds.ToString("F0"));
+                SetLocalizedStatus("DestructiveTest.Status.TempStabilizing", remaining.TotalSeconds.ToString("F0"));
             });
         }
     }
 
+    private readonly Dictionary<int, Func<string>> _phaseDetailRenderers = new();
+
+    private void SetLivePhaseDetail(int index, Func<string> render)
+    {
+        _phaseDetailRenderers[index] = render;
+        Phases[index].Detail = render();
+    }
+
+    private void SetPhaseLocalized(int index, TestPhaseStatus status, string key, params object[] args)
+        => SetPhase(index, status, () => L.Get(key, args));
+
     private void SetPhase(int index, TestPhaseStatus status, string detail)
+        => SetPhase(index, status, () => detail);
+
+    private void SetPhase(int index, TestPhaseStatus status, Func<string> render)
     {
         Dispatcher.UIThread.Post(() =>
         {
             if (_disposed) return;
             Phases[index].Status = status;
-            Phases[index].Detail = detail;
+            SetLivePhaseDetail(index, render);
             if (status == TestPhaseStatus.Completed)
                 Phases[index].ProgressPercent = 100;
         });
@@ -2001,7 +2076,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             if (recoveryDeleted) _recoveryJournal = null;
             _certificatePersisted = true;
             _saveFailure = null;
-            StatusMessage = L.Get("DestructiveTest.Status.TestDoneCertSaved", Certificate.CertificateNumber);
+            SetLocalizedStatus("DestructiveTest.Status.TestDoneCertSaved", Certificate.CertificateNumber);
             return true;
         }
         catch (Exception ex)
@@ -2332,25 +2407,26 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         const double bytesPerGiB = 1024d * 1024d * 1024d;
         string Format(long bytes) =>
             $"{bytes / bytesPerGiB:F1} / {counters.Capacity / bytesPerGiB:F1} GiB ({(counters.Capacity > 0 ? 100d * bytes / counters.Capacity : 0):F0}%)";
-        SanitizeDataWritten = $"Zapsáno: {Format(counters.Written)}";
-        SanitizeDataRead = $"Přečteno: {Format(counters.Read)}";
+        SanitizeDataWritten = $"{L.Get("DestructiveTest.Sanitize.Written")}: {Format(counters.Written)}";
+        SanitizeDataRead = $"{L.Get("DestructiveTest.Sanitize.Read")}: {Format(counters.Read)}";
     }
 
-    private static string FormatSanitizationProgressDetail(SanitizationProgress progress)
+    private string FormatSanitizationProgressDetail(SanitizationProgress progress)
     {
+        var phase = progress.IsReadVerifyPhase ? L.Get("DestructiveTest.Detail.Read") : progress.IsWritePhase ? L.Get("DestructiveTest.Detail.Write") : progress.Phase;
         if (progress.IsStalled || progress.IsWaitingForDevice)
         {
             var stall = progress.StallDuration ?? TimeSpan.Zero;
             var effective = progress.EffectiveSpeedMBps ?? 0;
-            return $"{progress.Phase} — Waiting for device response… stall {stall:mm\\:ss}, current 0.0 MB/s, effective {effective:F1} MB/s";
+            return L.Get("DestructiveTest.Detail.Stall", phase, stall, effective);
         }
 
         var raw = progress.RawOperationSpeedMBps ?? progress.CurrentSpeedMBps;
         var effectiveSpeed = progress.EffectiveSpeedMBps ?? progress.CurrentSpeedMBps;
-        var detail = $"{progress.Phase} — {progress.CurrentSpeedMBps:F1} MB/s";
+        var detail = L.Get("DestructiveTest.Detail.Speed", phase, progress.CurrentSpeedMBps);
         if (progress.RawOperationSpeedMBps.HasValue || progress.EffectiveSpeedMBps.HasValue)
         {
-            detail += $" (raw {raw:F1}, effective {effectiveSpeed:F1})";
+            detail += L.Get("DestructiveTest.Detail.SpeedExtra", raw, effectiveSpeed);
         }
 
         if (!string.IsNullOrWhiteSpace(progress.StatusDetail))
@@ -2457,10 +2533,10 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 /// <summary>
 /// Manual profile option for UI selection.
 /// </summary>
-public class ManualProfileOption
+public partial class ManualProfileOption : ObservableObject
 {
     public ManualTestProfile Profile { get; init; }
-    public string Name { get; init; } = string.Empty;
-    public string Description { get; init; } = string.Empty;
+    [ObservableProperty] private string _name = string.Empty;
+    [ObservableProperty] private string _description = string.Empty;
     public int SeekCount { get; init; }
 }
