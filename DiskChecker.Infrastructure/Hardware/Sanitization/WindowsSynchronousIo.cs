@@ -55,7 +55,7 @@ internal static class WindowsSynchronousIo
                         _ = Win32DiskInterop.CancelSynchronousIo(thread);
                 }
             }
-            await Task.WhenAny(worker, Task.Delay(100)).ConfigureAwait(false);
+            await Task.WhenAny(worker, Task.Delay(100, CancellationToken.None)).ConfigureAwait(false);
         }
 
         try
