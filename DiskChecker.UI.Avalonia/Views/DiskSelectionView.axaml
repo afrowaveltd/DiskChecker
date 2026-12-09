@@ -361,7 +361,7 @@
                            Margin="16,0"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="16,0" Spacing="8">
                     <Border Background="{DynamicResource ThemeSuccessBrush}" Width="8" Height="8" CornerRadius="4"/>
-                    <TextBlock FontSize="10" Foreground="{DynamicResource ThemeTextMutedBrush}">Aplikace připravena</TextBlock>
+                    <TextBlock FontSize="10" Foreground="{DynamicResource ThemeTextMutedBrush}" Text="{Binding L[DiskSelection.AppReady]}"/>
                 </StackPanel>
             </Grid>
         </Border>

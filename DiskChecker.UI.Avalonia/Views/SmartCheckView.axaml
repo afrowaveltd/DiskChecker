@@ -284,7 +284,7 @@
                                 </Button.Styles>
                             </Button>
                         </Grid>
-                        <Button Content="SMART certifikát"
+                        <Button Content="{Binding L[SmartCheck.SmartCertificate]}"
                                 Command="{Binding GenerateSmartCertificateCommand}"
                                 IsVisible="{Binding CanGenerateSmartCertificate}"
                                 IsEnabled="{Binding CanGenerateSmartCertificate}"
@@ -435,7 +435,7 @@
                         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
                             <TextBlock Text="{Binding L[SmartCheckView.SmartDataOutput]}" FontSize="11" FontWeight="Bold"
                                       Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
-                            <Button Content="🔄 Obnovit" 
+                            <Button Content="{Binding L[SmartCheck.RefreshRaw]}" 
                                     Command="{Binding RefreshRawOutputCommand}"
                                     FontSize="9" Padding="6,2" Margin="10,0,0,0"
                                     Background="{DynamicResource ThemeInfoBrush}" 
@@ -505,7 +505,7 @@
                                     FontWeight="SemiBold" 
                                     Padding="10,6"
                                     CornerRadius="6"/>
-                            <Button Content="🔁 Obnovit" 
+                            <Button Content="{Binding L[SmartCheck.RefreshList]}" 
                                     Command="{Binding RefreshCommand}"
                                     IsEnabled="{Binding !IsChecking}"
                                     Background="{DynamicResource ThemeSecondaryBackgroundBrush}"
@@ -569,10 +569,10 @@
                                      CanUserSortColumns="True">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="25"/>
-                                <DataGridTextColumn Header="Typ" Binding="{Binding TestTypeName}" SortMemberPath="Type" Width="80"/>
-                                <DataGridTextColumn Header="Stav" Binding="{Binding StatusName}" SortMemberPath="Status" Width="*"/>
-                                <DataGridTextColumn Header="Hod." Binding="{Binding FormattedHours}" SortMemberPath="LifeTimeHours" Width="50"/>
-                                <DataGridTextColumn Header="Progress" Binding="{Binding FormattedProgress}" SortMemberPath="RemainingPercent" Width="55"/>
+                                <DataGridTextColumn Header="{Binding L[SmartCheck.LogType]}" Binding="{Binding TestTypeName}" SortMemberPath="Type" Width="80"/>
+                                <DataGridTextColumn Header="{Binding L[SmartCheck.LogStatus]}" Binding="{Binding StatusName}" SortMemberPath="Status" Width="*"/>
+                                <DataGridTextColumn Header="{Binding L[SmartCheck.LogHours]}" Binding="{Binding FormattedHours}" SortMemberPath="LifeTimeHours" Width="50"/>
+                                <DataGridTextColumn Header="{Binding L[SmartCheck.LogProgress]}" Binding="{Binding FormattedProgress}" SortMemberPath="RemainingPercent" Width="55"/>
                             </DataGrid.Columns>
                         </DataGrid>
                     </Grid>

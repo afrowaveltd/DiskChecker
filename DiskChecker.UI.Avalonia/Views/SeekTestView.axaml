@@ -146,10 +146,10 @@
                         <Grid Grid.Row="0" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto">
                             <TextBlock Text="{Binding L[SeekTest.TestConfiguration]}" Classes="SeekSectionTitle"/>
                             <TextBlock Grid.Column="1"
-                                       Text="{Binding MaxSafeSeekCount, StringFormat='Max bezpečně: {0}'}"
+                                       
                                        FontSize="10"
                                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"
-                                       VerticalAlignment="Center"/>
+                                       VerticalAlignment="Center"><Run Text="{Binding L[SeekTest.MaxSafePrefix]}"/><Run Text=" "/><Run Text="{Binding MaxSafeSeekCount}"/></TextBlock>
                         </Grid>
 
                         <!-- Test Type Selection -->
@@ -293,8 +293,8 @@
 
                         <!-- Stats -->
                         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                            <TextBlock Text="{Binding CompletedSeeks, StringFormat='{}Seeků: {0}'}"
-                                      FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                            <TextBlock 
+                                      FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}"><Run Text="{Binding L[SeekTest.CompletedPrefix]}"/><Run Text=" "/><Run Text="{Binding CompletedSeeks}"/></TextBlock>
                             <TextBlock Grid.Column="1" Text="/" FontSize="11"
                                       Foreground="{DynamicResource ThemeTextMutedBrush}"
                                       HorizontalAlignment="Center"/>

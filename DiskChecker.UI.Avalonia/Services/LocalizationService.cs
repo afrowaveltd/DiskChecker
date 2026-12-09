@@ -19,7 +19,7 @@ public class LocaleService : ILocaleProvider, INotifyPropertyChanged
     private const string LocalesFolder = "Locales";
     private const string FallbackLocale = "cs";
 
-    private readonly Dictionary<string, string> _current = new(StringComparer.OrdinalIgnoreCase);
+    private volatile Dictionary<string, string> _current = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _fallback = new(StringComparer.OrdinalIgnoreCase);
     private string _currentLocale = FallbackLocale;
     private int _generation; // incremented on each locale change to trigger binding refresh
@@ -85,13 +85,16 @@ public class LocaleService : ILocaleProvider, INotifyPropertyChanged
     /// </summary>
     public void SetLocale(string locale)
     {
-        _current.Clear();
-        LoadLocale(locale, _current);
+        // Publish a complete snapshot; background test callbacks may read translations concurrently.
+        var next = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        LoadLocale(locale, next);
+        _current = next;
         _currentLocale = locale;
         _generation++;
         LocaleChanged?.Invoke();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Generation)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item"));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
     }
 
     /// <summary>

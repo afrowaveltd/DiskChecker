@@ -130,8 +130,8 @@
                                             <TextBlock Text="{Binding DisplayName}" FontSize="11"
                                                        Foreground="{DynamicResource ThemeTextPrimaryBrush}"
                                                        TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding FreeSpaceText, StringFormat='Volné: {0}'}" FontSize="9"
-                                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                                            <TextBlock  FontSize="9"
+                                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"><Run Text="{ReflectionBinding $parent[UserControl].DataContext.L[SafeDestructive.FreeSpacePrefix]}"/><Run Text=" "/><Run Text="{Binding FreeSpaceText}"/></TextBlock>
                                         </StackPanel>
                                         <Border Grid.Column="2"
                                                 Background="{Binding IsSelected, Converter={StaticResource BooleanToBrushConverter}, ConverterParameter='Selected:ThemePrimaryBrush;Normal:Transparent'}"
@@ -340,10 +340,10 @@
 
                         <!-- Data counters -->
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-                            <TextBlock Grid.Column="0" Text="{Binding SanitizeBytesWrittenText, StringFormat='Zapsáno: {0}'}"
-                                       FontSize="10" Foreground="{DynamicResource ThemeDangerBrush}"/>
-                            <TextBlock Grid.Column="1" Text="{Binding SanitizeBytesReadText, StringFormat='Přečteno: {0}'}"
-                                       FontSize="10" Foreground="{DynamicResource ThemeSuccessBrush}"/>
+                            <TextBlock Grid.Column="0" 
+                                       FontSize="10" Foreground="{DynamicResource ThemeDangerBrush}"><Run Text="{Binding L[SafeDestructive.WrittenPrefix]}"/><Run Text=" "/><Run Text="{Binding SanitizeBytesWrittenText}"/></TextBlock>
+                            <TextBlock Grid.Column="1" 
+                                       FontSize="10" Foreground="{DynamicResource ThemeSuccessBrush}"><Run Text="{Binding L[SafeDestructive.ReadPrefix]}"/><Run Text=" "/><Run Text="{Binding SanitizeBytesReadText}"/></TextBlock>
                         </Grid>
 
                         <lvc:CartesianChart Background="{DynamicResource ThemeGraphBackgroundBrush}" Series="{Binding SanitizeChartSeries}"
@@ -442,7 +442,7 @@
                            Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                            VerticalAlignment="Center" FontSize="11"/>
 
-                <Button Grid.Column="1" Content="🛡️ SPUSTIT"
+                <Button Grid.Column="1" Content="{Binding L[SafeDestructive.StartWorkflow]}"
                         Command="{Binding StartWorkflowCommand}"
                         IsVisible="{Binding Phase, Converter={StaticResource EnumEqConverter}, ConverterParameter='Ready'}"
                         Background="{DynamicResource ThemePrimaryBrush}"

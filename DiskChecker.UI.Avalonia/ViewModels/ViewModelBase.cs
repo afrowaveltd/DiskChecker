@@ -7,10 +7,12 @@ namespace DiskChecker.UI.Avalonia.ViewModels
     {
         private LocaleService? _localeService;
         
-        public ViewModelBase()
+        public ViewModelBase() : this(App.GetService<LocaleService>())
         {
-            // Subscribe to locale changes to refresh XAML bindings
-            var ls = App.GetService<LocaleService>();
+        }
+
+        protected ViewModelBase(LocaleService? ls)
+        {
             if (ls != null)
             {
                 _localeService = ls;
@@ -34,6 +36,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 if (_localeService == null)
                 {
                     _localeService = App.GetService<LocaleService>() ?? new LocaleService();
+                    _localeService.LocaleChanged += OnLocaleChanged;
                 }
                 return _localeService;
             }

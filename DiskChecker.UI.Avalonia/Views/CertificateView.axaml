@@ -289,7 +289,7 @@
                                     <Border Background="#FFFFFFFF" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="6" Padding="10"
                                             IsVisible="{Binding HasTemperatureProfile}">
                                         <StackPanel Spacing="6">
-                                            <TextBlock Text="Teplota během testu (°C)" FontSize="11" FontWeight="SemiBold" Foreground="#FF1E3A8A"/>
+                                            <TextBlock Text="{Binding L[CertificateView.TestTemperature]}" FontSize="11" FontWeight="SemiBold" Foreground="#FF1E3A8A"/>
                                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="10">
                                                 <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*,Auto" Height="220" MinWidth="46">
                                                     <TextBlock Grid.Row="0" Text="{Binding TemperatureMaxLabel}" FontSize="10" Foreground="#FF64748B"/>
@@ -318,7 +318,7 @@
                                     <Border Background="#FFFFFFFF" BorderBrush="#FFE2E8F0" BorderThickness="1" CornerRadius="6" Padding="10"
                                             IsVisible="{Binding IsSeekChart}">
                                         <StackPanel Spacing="6">
-                                            <TextBlock Text="Seek latence" FontSize="11" FontWeight="SemiBold" Foreground="#FF1E3A8A"/>
+                                            <TextBlock Text="{Binding L[CertificateView.SeekLatency]}" FontSize="11" FontWeight="SemiBold" Foreground="#FF1E3A8A"/>
                                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="10">
                                                 <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*,Auto" Height="220" MinWidth="46">
                                                     <TextBlock Grid.Row="0" Text="{Binding SeekChartMaxLabel}" FontSize="10" Foreground="#FF64748B"/>
@@ -368,19 +368,19 @@
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasSeekFullStroke}">
                                             <Border Width="10" Height="10" Background="#FF2563EB" CornerRadius="2"/>
-                                            <TextBlock Text="Full Stroke" FontSize="11"/>
+                                            <TextBlock Text="{Binding L[CertificateView.SeekFullStroke]}" FontSize="11"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasSeekRandom}">
                                             <Border Width="10" Height="10" Background="#FFEA580C" CornerRadius="2"/>
-                                            <TextBlock Text="Random" FontSize="11"/>
+                                            <TextBlock Text="{Binding L[CertificateView.SeekRandom]}" FontSize="11"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasSeekSkip}">
                                             <Border Width="10" Height="10" Background="#FF9333EA" CornerRadius="2"/>
-                                            <TextBlock Text="Skip" FontSize="11"/>
+                                            <TextBlock Text="{Binding L[CertificateView.SeekSkip]}" FontSize="11"/>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasSeekLegacy}">
                                             <Border Width="10" Height="10" Background="#FF64748B" CornerRadius="2"/>
-                                            <TextBlock Text="Archivní seek (režim neznámý)" FontSize="11"/>
+                                            <TextBlock Text="{Binding L[CertificateView.ArchivedSeek]}" FontSize="11"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </StackPanel>

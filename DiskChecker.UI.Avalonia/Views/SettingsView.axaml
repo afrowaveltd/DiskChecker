@@ -302,7 +302,7 @@
                                    FontSize="10"
                                    Foreground="{DynamicResource ThemeTextMutedBrush}"/>
 
-                        <Button Content="Test spojení"
+                        <Button Content="{Binding L[Settings.TestDatabaseConnection]}"
                                 Command="{Binding TestDatabaseConnectionCommand}"
                                 HorizontalAlignment="Left"
                                 Background="{DynamicResource ThemeSecondaryBackgroundBrush}"

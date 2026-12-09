@@ -117,7 +117,7 @@
                                     IsEnabled="{Binding IsRawModeForced, Converter={StaticResource InverseBooleanConverter}}"
                                     Padding="12,8" CornerRadius="6" FontSize="11"
                                     Cursor="Hand"/>
-                            <Button Content="💿 Raw obraz (sektory)"
+                            <Button Content="{Binding L[Backup.RawSectorButton]}"
                                     Command="{Binding SwitchToRawModeCommand}"
                                     Background="{Binding IsRawImageMode, Converter={StaticResource BooleanToBrushConverter}, ConverterParameter=Selected:ThemePrimaryBrush;Normal:ThemeSecondaryBackgroundBrush}"
                                     Padding="12,8" CornerRadius="6" FontSize="11"
@@ -153,7 +153,7 @@
                                         Padding="8,4" CornerRadius="4" FontSize="9" Cursor="Hand"/>
                                 <Button Content="{Binding L[BackupView.AddFolder]}" Command="{Binding AddCustomFolderCommand}"
                                         Padding="8,4" CornerRadius="4" FontSize="9" Cursor="Hand"/>
-                                <Button Content="➕ Soubory" Command="{Binding AddCustomFilesCommand}"
+                                <Button Content="{Binding L[Backup.AddFilesButton]}" Command="{Binding AddCustomFilesCommand}"
                                         Padding="8,4" CornerRadius="4" FontSize="9" Cursor="Hand"/>
                             </StackPanel>
                         </Grid>

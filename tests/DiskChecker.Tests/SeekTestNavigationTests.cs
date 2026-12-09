@@ -42,6 +42,43 @@ public static class SeekUiAppBuilder
 public class SeekTestNavigationTests(SeekUiFixture fixture)
 {
     [Fact]
+    public Task MainWindowRejectsRepeatedCloseRequestsUntilActiveOperationEnds()
+        => fixture.Session.Dispatch(() =>
+        {
+            var settings = Substitute.For<ISettingsService>();
+            settings.GetIsDarkThemeAsync().Returns(Task.FromResult(false));
+            var locale = new LocaleService();
+            var vm = new MainWindowViewModel(Substitute.For<INavigationService>(), settings, locale);
+            var active = new NavigationServiceTests.BusyPage();
+            vm.CurrentContent = active;
+            var window = new MainWindow { DataContext = vm };
+            var closed = false;
+            window.Closed += (_, _) => closed = true;
+            try
+            {
+                window.Show();
+                window.Close();
+                window.Close();
+                Assert.False(closed);
+                Assert.True(window.IsVisible);
+                Assert.Same(active, vm.CurrentContent);
+                Assert.Equal(0, active.DisposeCount);
+                Assert.True(active.IsNavigationBlocked);
+                Assert.Equal(locale.Get("Common.CloseBlocked"), vm.StatusMessage);
+
+                active.IsNavigationBlocked = false;
+                window.Close();
+                Assert.True(closed);
+            }
+            finally
+            {
+                active.IsNavigationBlocked = false;
+                if (!closed) window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
     public Task CompletedChartsCanBeRepeatedlyDetachedWithoutSharingSkiaResources()
         => fixture.Session.Dispatch(async () =>
         {

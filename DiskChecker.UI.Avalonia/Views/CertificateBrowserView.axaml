@@ -32,7 +32,7 @@
                             Command="{Binding RefreshCommand}"
                             Background="{DynamicResource ThemeInfoBrush}" Foreground="White"
                             FontWeight="Bold" Padding="12,6" Cursor="Hand"/>
-                    <Button Content="💾 Export PDF"
+                    <Button Content="{Binding L[CertificateBrowserView.ExportPdfButton]}"
                             Command="{Binding ExportPdfCommand}"
                             IsEnabled="{Binding HasSelectedCertificate}"
                             Background="{DynamicResource ThemeSuccessBrush}" Foreground="White"
@@ -66,9 +66,9 @@
                           SelectedItem="{Binding SelectedGradeFilter}"
                           Width="100" Margin="10,0,0,0"/>
 
-                <TextBlock Grid.Column="2" Text="{Binding TotalCertificateCount, StringFormat='Celkem: {0} certifikátů'}"
+                <TextBlock Grid.Column="2" 
                            FontSize="11" Foreground="{DynamicResource ThemeTextMutedBrush}"
-                           VerticalAlignment="Center" Margin="16,0,0,0"/>
+                           VerticalAlignment="Center" Margin="16,0,0,0"><Run Text="{Binding L[CertificateBrowser.CountPrefix]}"/><Run Text=" "/><Run Text="{Binding TotalCertificateCount}"/></TextBlock>
             </Grid>
         </Border>
 
@@ -237,10 +237,10 @@
                             <Border Grid.Column="1" Background="{Binding PanelBackground}" Padding="10" CornerRadius="8">
                                 <StackPanel Spacing="3">
                                     <TextBlock Text="{Binding L[CertificateBrowser.Performance]}" FontWeight="Bold" FontSize="12"/>
-                                    <TextBlock Text="{Binding AvgWriteSpeed, StringFormat='Prům. zápis: {0}'}" FontSize="11"/>
-                                    <TextBlock Text="{Binding AvgReadSpeed, StringFormat='Prům. čtení: {0}'}" FontSize="11"/>
-                                    <TextBlock Text="{Binding MaxWriteSpeed, StringFormat='Max zápis: {0}'}" FontSize="11"/>
-                                    <TextBlock Text="{Binding MaxReadSpeed, StringFormat='Max čtení: {0}'}" FontSize="11"/>
+                                    <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.AvgWritePrefix]}"/><Run Text=" "/><Run Text="{Binding AvgWriteSpeed}"/></TextBlock>
+                                    <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.AvgReadPrefix]}"/><Run Text=" "/><Run Text="{Binding AvgReadSpeed}"/></TextBlock>
+                                    <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.MaxWritePrefix]}"/><Run Text=" "/><Run Text="{Binding MaxWriteSpeed}"/></TextBlock>
+                                    <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.MaxReadPrefix]}"/><Run Text=" "/><Run Text="{Binding MaxReadSpeed}"/></TextBlock>
                                     <TextBlock Text="{Binding HealthStatus, StringFormat='Stav: {0}'}" FontSize="11"/>
                                 </StackPanel>
                             </Border>
@@ -250,10 +250,10 @@
                         <Border Background="{Binding PanelBackground}" Padding="10" CornerRadius="8">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{Binding L[CertificateBrowserView.SmartSummary]}" FontWeight="Bold" FontSize="12"/>
-                                <TextBlock Text="{Binding SmartPowerOnHoursText, StringFormat='Provozní hodiny: {0}'}" FontSize="11"/>
-                                <TextBlock Text="{Binding SmartPowerCyclesText, StringFormat='Počet startů: {0}'}" FontSize="11"/>
-                                <TextBlock Text="{Binding SmartReallocatedSectorsText, StringFormat='Realokované sektory: {0}'}" FontSize="11"/>
-                                <TextBlock Text="{Binding SmartPendingSectorsText, StringFormat='Čekající sektory: {0}'}" FontSize="11"/>
+                                <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.PowerHoursPrefix]}"/><Run Text=" "/><Run Text="{Binding SmartPowerOnHoursText}"/></TextBlock>
+                                <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.PowerCyclesPrefix]}"/><Run Text=" "/><Run Text="{Binding SmartPowerCyclesText}"/></TextBlock>
+                                <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.ReallocatedPrefix]}"/><Run Text=" "/><Run Text="{Binding SmartReallocatedSectorsText}"/></TextBlock>
+                                <TextBlock  FontSize="11"><Run Text="{Binding L[CertificateBrowser.PendingPrefix]}"/><Run Text=" "/><Run Text="{Binding SmartPendingSectorsText}"/></TextBlock>
                                 <Separator Margin="0,3"/>
                                 <TextBlock Text="{Binding L[CertificateBrowser.GradeLegend]}" FontWeight="Bold" FontSize="11"/>
                                 <TextBlock Text="{Binding L[CertificateBrowser.GradeA]}" FontSize="10"/>
@@ -288,21 +288,21 @@
                                 <TextBlock Text="{Binding L[CertificateBrowser.SanitizeComparison]}" FontWeight="Bold" FontSize="12"/>
                                 <TextBlock Text="{Binding L[CertificateBrowser.WriteSpeed]}" FontSize="10" FontWeight="SemiBold"/>
                                 <Grid ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto" ColumnSpacing="8">
-                                    <TextBlock Grid.Column="0" Text="{Binding Sanitize1WriteText, StringFormat='1. sanitizace: {0}'}" FontSize="10"/>
+                                    <TextBlock Grid.Column="0"  FontSize="10"><Run Text="{Binding L[CertificateBrowser.Sanitize1Prefix]}"/><Run Text=" "/><Run Text="{Binding Sanitize1WriteText}"/></TextBlock>
                                     <TextBlock Grid.Column="1" Text="→" FontSize="10" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                                    <TextBlock Grid.Column="2" Text="{Binding Sanitize2WriteText, StringFormat='2. sanitizace: {0}'}" FontSize="10"/>
+                                    <TextBlock Grid.Column="2"  FontSize="10"><Run Text="{Binding L[CertificateBrowser.Sanitize2Prefix]}"/><Run Text=" "/><Run Text="{Binding Sanitize2WriteText}"/></TextBlock>
                                 </Grid>
-                                <TextBlock Text="{Binding WriteSpeedChangeText, StringFormat='Změna: {0}'}" FontSize="10"
-                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                                <TextBlock  FontSize="10"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"><Run Text="{Binding L[CertificateBrowser.ChangePrefix]}"/><Run Text=" "/><Run Text="{Binding WriteSpeedChangeText}"/></TextBlock>
                                 <Separator Margin="0,2"/>
                                 <TextBlock Text="{Binding L[CertificateBrowser.ReadSpeed]}" FontSize="10" FontWeight="SemiBold"/>
                                 <Grid ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto" ColumnSpacing="8">
-                                    <TextBlock Grid.Column="0" Text="{Binding Sanitize1ReadText, StringFormat='1. sanitizace: {0}'}" FontSize="10"/>
+                                    <TextBlock Grid.Column="0"  FontSize="10"><Run Text="{Binding L[CertificateBrowser.Sanitize1Prefix]}"/><Run Text=" "/><Run Text="{Binding Sanitize1ReadText}"/></TextBlock>
                                     <TextBlock Grid.Column="1" Text="→" FontSize="10" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                                    <TextBlock Grid.Column="2" Text="{Binding Sanitize2ReadText, StringFormat='2. sanitizace: {0}'}" FontSize="10"/>
+                                    <TextBlock Grid.Column="2"  FontSize="10"><Run Text="{Binding L[CertificateBrowser.Sanitize2Prefix]}"/><Run Text=" "/><Run Text="{Binding Sanitize2ReadText}"/></TextBlock>
                                 </Grid>
-                                <TextBlock Text="{Binding ReadSpeedChangeText, StringFormat='Změna: {0}'}" FontSize="10"
-                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                                <TextBlock  FontSize="10"
+                                           Foreground="{DynamicResource ThemeTextSecondaryBrush}"><Run Text="{Binding L[CertificateBrowser.ChangePrefix]}"/><Run Text=" "/><Run Text="{Binding ReadSpeedChangeText}"/></TextBlock>
                             </StackPanel>
                         </Border>
 
@@ -321,11 +321,11 @@
                                 IsVisible="{Binding SanitizationPerformed}">
                             <StackPanel Spacing="3">
                                 <TextBlock Text="{Binding L[CertificateBrowserView.SanitizeDetails]}" FontWeight="Bold" FontSize="12"/>
-                                <TextBlock Text="{Binding SanitizationMethod, StringFormat='Metoda: {0}'}" FontSize="10"/>
-                                <TextBlock Text="{Binding DataVerified, StringFormat='Data ověřena: {0}'}" FontSize="10"/>
-                                <TextBlock Text="{Binding PartitionScheme, StringFormat='Schéma: {0}'}" FontSize="10"/>
-                                <TextBlock Text="{Binding FileSystem, StringFormat='Souborový systém: {0}'}" FontSize="10"/>
-                                <TextBlock Text="{Binding VolumeLabel, StringFormat='Label: {0}'}" FontSize="10"/>
+                                <TextBlock  FontSize="10"><Run Text="{Binding L[CertificateBrowser.MethodPrefix]}"/><Run Text=" "/><Run Text="{Binding SanitizationMethod}"/></TextBlock>
+                                <TextBlock  FontSize="10"><Run Text="{Binding L[CertificateBrowser.VerifiedPrefix]}"/><Run Text=" "/><Run Text="{Binding DataVerified}"/></TextBlock>
+                                <TextBlock  FontSize="10"><Run Text="{Binding L[CertificateBrowser.SchemePrefix]}"/><Run Text=" "/><Run Text="{Binding PartitionScheme}"/></TextBlock>
+                                <TextBlock  FontSize="10"><Run Text="{Binding L[CertificateBrowser.FileSystemPrefix]}"/><Run Text=" "/><Run Text="{Binding FileSystem}"/></TextBlock>
+                                <TextBlock  FontSize="10"><Run Text="{Binding L[CertificateBrowser.VolumeLabelPrefix]}"/><Run Text=" "/><Run Text="{Binding VolumeLabel}"/></TextBlock>
                             </StackPanel>
                         </Border>
 
@@ -397,7 +397,7 @@
                         <Border Background="{Binding PanelBackground}" Padding="12" CornerRadius="8"
                                 IsVisible="{Binding HasTemperatureProfile}">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Teplota během testu (°C)" FontWeight="Bold" FontSize="12"/>
+                                <TextBlock Text="{Binding L[CertificateView.TestTemperature]}" FontWeight="Bold" FontSize="12"/>
                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
                                     <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*,Auto" Height="220" MinWidth="46">
                                         <TextBlock Grid.Row="0" Text="{Binding TemperatureMaxLabel}" FontSize="9" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
@@ -427,7 +427,7 @@
                         <Border Background="{Binding PanelBackground}" Padding="12" CornerRadius="8"
                                 IsVisible="{Binding IsSeekChart}">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Seek latence" FontWeight="Bold" FontSize="12"/>
+                                <TextBlock Text="{Binding L[CertificateView.SeekLatency]}" FontWeight="Bold" FontSize="12"/>
                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
                                     <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*,Auto" Height="220" MinWidth="46">
                                         <TextBlock Grid.Row="0" Text="{Binding SeekChartMaxLabel}" FontSize="9" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
@@ -464,19 +464,19 @@
                                 <StackPanel Orientation="Horizontal" Spacing="14">
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekFullStroke}">
                                         <Border Width="10" Height="10" Background="#FF2563EB" CornerRadius="2"/>
-                                        <TextBlock Text="Full Stroke" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.SeekFullStroke]}" FontSize="10"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekRandom}">
                                         <Border Width="10" Height="10" Background="#FFEA580C" CornerRadius="2"/>
-                                        <TextBlock Text="Random" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.SeekRandom]}" FontSize="10"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekSkip}">
                                         <Border Width="10" Height="10" Background="#FF9333EA" CornerRadius="2"/>
-                                        <TextBlock Text="Skip" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.SeekSkip]}" FontSize="10"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekLegacy}">
                                         <Border Width="10" Height="10" Background="#FF64748B" CornerRadius="2"/>
-                                        <TextBlock Text="Historická latence – typ neznámý" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.HistoricalSeek]}" FontSize="10"/>
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>
@@ -509,8 +509,8 @@
                             <StackPanel Spacing="3">
                                 <TextBlock Text="{Binding L[CertificateBrowser.Recommendations]}" FontWeight="Bold" FontSize="12"/>
                                 <TextBlock Text="{Binding RecommendationText}" TextWrapping="Wrap" FontSize="10"/>
-                                <TextBlock Text="{Binding Recommended, StringFormat='Doporučeno k použití: {0}'}" FontSize="10"
-                                           FontWeight="SemiBold" Margin="0,4,0,0"/>
+                                <TextBlock  FontSize="10"
+                                           FontWeight="SemiBold" Margin="0,4,0,0"><Run Text="{Binding L[CertificateBrowser.RecommendedPrefix]}"/><Run Text=" "/><Run Text="{Binding Recommended}"/></TextBlock>
                             </StackPanel>
                         </Border>
 
