@@ -125,53 +125,63 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                 return result;
             }
 
-            // Phase 2: Write zeros
-            progress?.Report(new SanitizationProgress
+            // Keep the exact same device handle across the write/read boundary.
+            // Reopening a PhysicalDrive number after a disconnect can target another disk.
+            using (var rawHandle = CreateFileExclusive(devicePath))
             {
-                PhaseKind = SanitizationProgressPhase.Write,
-                Phase = "Write zeros",
-                ProgressPercent = 0,
-                TotalBytes = diskSize
-            });
+                if (rawHandle.IsInvalid)
+                    throw CreateIoException(Marshal.GetLastWin32Error(), "CreateFile");
+                // Phase 2: Write zeros
+                progress?.Report(new SanitizationProgress
+                {
+                    PhaseKind = SanitizationProgressPhase.Write,
+                    Phase = "Write zeros",
+                    ProgressPercent = 0,
+                    TotalBytes = diskSize
+                });
 
-            var writeResult = await WriteZerosAsync(devicePath, diskSize, pacing, progress, cancellationToken);
-            result.ErrorDetails.AddRange(writeResult.ErrorDetails);
-            if (!writeResult.Success)
-            {
-                result.ErrorMessage = writeResult.ErrorMessage;
-                return result;
-            }
+                var writeResult = await WriteZerosAsync(rawHandle, diskSize, pacing, progress, cancellationToken);
+                result.ErrorDetails.AddRange(writeResult.ErrorDetails);
+
             
-            result.BytesWritten = writeResult.BytesWritten;
-            result.WriteSpeedMBps = writeResult.SpeedMBps;
-            result.SustainedWriteDropCount = writeResult.DropDetector.HasMeasurements ? writeResult.DropDetector.Count : null;
-            result.WriteDuration = writeResult.Duration;
-            result.WritePausedDuration = writeResult.PauseDuration;
-            result.WritePauseCount = writeResult.PauseCount;
-            result.ErrorsDetected += writeResult.Errors;
+                result.BytesWritten = writeResult.BytesWritten;
+                result.WriteSpeedMBps = writeResult.SpeedMBps;
+                result.SustainedWriteDropCount = writeResult.DropDetector.HasMeasurements ? writeResult.DropDetector.Count : null;
+                result.WriteDuration = writeResult.Duration;
+                result.WritePausedDuration = writeResult.PauseDuration;
+                result.WritePauseCount = writeResult.PauseCount;
+                result.ErrorsDetected += writeResult.Errors;
+                if (!writeResult.Success)
+                {
+                    result.ErrorMessage = writeResult.ErrorMessage;
+                    return result;
+                }
 
-            // Phase 3: Read and verify
-            progress?.Report(new SanitizationProgress
-            {
-                PhaseKind = SanitizationProgressPhase.ReadVerify,
-                Phase = "Read and verify",
-                ProgressPercent = 0,
-                TotalBytes = diskSize
-            });
+                // Phase 3: Read and verify
+                progress?.Report(new SanitizationProgress
+                {
+                    PhaseKind = SanitizationProgressPhase.ReadVerify,
+                    Phase = "Read and verify",
+                    ProgressPercent = 0,
+                    TotalBytes = diskSize
+                });
 
-            var readResult = await ReadAndVerifyAsync(devicePath, diskSize, progress, cancellationToken);
-            result.ErrorDetails.AddRange(readResult.ErrorDetails);
-            if (!readResult.Success)
-            {
-                result.ErrorMessage = readResult.ErrorMessage;
-                return result;
+                var readResult = await ReadAndVerifyAsync(rawHandle, diskSize, progress, cancellationToken);
+                result.ErrorDetails.AddRange(readResult.ErrorDetails);
+
+
+                result.BytesRead = readResult.BytesRead;
+                result.ReadSpeedMBps = readResult.SpeedMBps;
+                result.SustainedReadDropCount = readResult.DropDetector.HasMeasurements ? readResult.DropDetector.Count : null;
+                result.ReadDuration = readResult.Duration;
+                result.ErrorsDetected += readResult.Errors;
+                if (!readResult.Success)
+                {
+                    result.ErrorMessage = readResult.ErrorMessage;
+                    return result;
+                }
+
             }
-
-            result.BytesRead = readResult.BytesRead;
-            result.ReadSpeedMBps = readResult.SpeedMBps;
-            result.SustainedReadDropCount = readResult.DropDetector.HasMeasurements ? readResult.DropDetector.Count : null;
-            result.ReadDuration = readResult.Duration;
-            result.ErrorsDetected += readResult.Errors;
 
             // Phase 4: Create GPT partition
             if (createPartition)
@@ -443,14 +453,14 @@ offline disk";
 
     private static bool IsDeviceDisappearedError(Exception ex)
     {
-        var code = ex.HResult & 0xFFFF;
+        var code = ex.InnerException is Win32Exception native ? native.NativeErrorCode : ex.HResult & 0xFFFF;
         return code is 21 or 1167 ||
                ex.Message.Contains("device is not connected", StringComparison.OrdinalIgnoreCase) ||
                ex.Message.Contains("no such device", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<SanitizationPhaseResult> WriteZerosAsync(
-        string devicePath,
+        SafeFileHandle handle,
         long diskSize,
         SanitizationWritePacing? pacing,
         IProgress<SanitizationProgress>? progress,
@@ -463,21 +473,8 @@ offline disk";
         long bytesWritten = 0;
         double smoothedSpeed = 0;
 
-        SafeFileHandle? handle = null;
-
         try
         {
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
-            var physicalPath = $@"\\.\PhysicalDrive{driveNumber}";
-
-            // Open handle with exclusive access
-            handle = CreateFileExclusive(physicalPath);
-            if (handle == null || handle.IsInvalid)
-            {
-                var error = Marshal.GetLastWin32Error();
-                result.ErrorMessage = $"Nelze získat výhradní přístup k disku {physicalPath}. Chyba: {error} ({GetWin32ErrorMessage(error)})";
-                return result;
-            }
 
             // Write zeros in chunks
             while (bytesWritten < diskSize)
@@ -486,13 +483,13 @@ offline disk";
 
                 var bytesToWrite = writePacing.NextWriteLength(BUFFER_SIZE, bytesWritten, diskSize);
                 var chunk = await IoStallMonitor.ExecuteAsync(
-                    _ => ExecuteIoWithUsbRecoveryAsync(
-                        () => WriteFileAsync(handle, buffer, bytesToWrite, bytesWritten, cancellationToken),
+                    ioToken => ExecuteIoWithUsbRecoveryAsync(
+                        () => WriteFileAsync(handle, buffer, bytesToWrite, bytesWritten, ioToken),
                         phase: "Write",
                         bytesWritten,
                         progress,
                         result,
-                        cancellationToken),
+                        ioToken),
                     (operationElapsed, stallDuration) => CreateStalledProgress(
                         SanitizationProgressPhase.Write,
                         "Write zeros",
@@ -506,7 +503,8 @@ offline disk";
                     _logger,
                     "Write",
                     bytesWritten,
-                    cancellationToken);
+                    cancellationToken,
+                    drainOnCancellation: true);
                 var bytesWrittenThisChunk = chunk.Value;
                 
                 // Guard against infinite loop: if the device returns 0 bytes
@@ -614,6 +612,7 @@ offline disk";
                 ? bytesWritten / (1024.0 * 1024.0) / result.Duration.TotalSeconds 
                 : 0;
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             var deviceDisappeared = IsDeviceDisappearedError(ex);
@@ -626,18 +625,16 @@ offline disk";
                 Details = ex.GetType().Name,
                 OffsetBytes = bytesWritten
             });
-             _logger?.LogError(ex, "Error writing zeros to disk");
-        }
-        finally
-        {
-            handle?.Dispose();
+            result.BytesWritten = bytesWritten;
+            result.Duration = writePacing.ActiveElapsed(stopwatch.Elapsed);
+            _logger?.LogError(ex, "Error writing zeros to disk");
         }
 
         return result;
     }
 
     private async Task<SanitizationPhaseResult> ReadAndVerifyAsync(
-        string devicePath,
+        SafeFileHandle handle,
         long diskSize,
         IProgress<SanitizationProgress>? progress,
         CancellationToken cancellationToken)
@@ -648,35 +645,26 @@ offline disk";
         long bytesRead = 0;
         double smoothedSpeed = 0;
 
-        SafeFileHandle? handle = null;
-
         try
         {
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
-            var physicalPath = $@"\\.\PhysicalDrive{driveNumber}";
 
-            handle = CreateFileExclusive(physicalPath);
-            if (handle == null || handle.IsInvalid)
-            {
-                var error = Marshal.GetLastWin32Error();
-                result.ErrorMessage = $"Nelze otevřít disk pro čtení: {physicalPath}. Chyba: {error} ({GetWin32ErrorMessage(error)})";
-                return result;
-            }
-
+            var recoveryRetries = await GetUsbRecoveryMaxRetriesAsync(cancellationToken);
             // Read and verify all zeros
             while (bytesRead < diskSize)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var bytesToRead = (int)Math.Min(BUFFER_SIZE, diskSize - bytesRead);
-                var chunk = await IoStallMonitor.ExecuteAsync(
-                    _ => ExecuteIoWithUsbRecoveryAsync(
-                        () => ReadFileAsync(handle, buffer, bytesToRead, bytesRead, cancellationToken),
+                var chunk = await ReadTransitionRecovery.ExecuteAsync(
+                    bytesRead,
+                    token => IoStallMonitor.ExecuteAsync(
+                    ioToken => ExecuteIoWithUsbRecoveryAsync(
+                        () => ReadFileAsync(handle, buffer, bytesToRead, bytesRead, ioToken),
                         phase: "Read",
                         bytesRead,
                         progress,
                         result,
-                        cancellationToken),
+                        ioToken),
                     (operationElapsed, stallDuration) => CreateStalledProgress(
                         SanitizationProgressPhase.ReadVerify,
                         "Read and verify",
@@ -690,6 +678,11 @@ offline disk";
                     _logger,
                     "Read",
                     bytesRead,
+                    token,
+                    operationTimeout: bytesRead == 0 ? TimeSpan.FromSeconds(60) : null,
+                    drainOnCancellation: true),
+                    token => TryRecoverReadTransitionAsync(handle, diskSize, result, stopwatch, progress, token),
+                    recoveryRetries,
                     cancellationToken);
                 var bytesReadThisChunk = chunk.Value;
 
@@ -811,6 +804,7 @@ offline disk";
                 ? bytesRead / (1024.0 * 1024.0) / stopwatch.Elapsed.TotalSeconds 
                 : 0;
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             var deviceDisappeared = IsDeviceDisappearedError(ex);
@@ -823,12 +817,10 @@ offline disk";
                 Details = ex.GetType().Name,
                 OffsetBytes = bytesRead
             });
-             _logger?.LogError(ex, "Error reading/verifying disk");
+            result.BytesRead = bytesRead;
+            result.Duration = stopwatch.Elapsed;
+            _logger?.LogError(ex, "Error reading/verifying disk");
          }
-         finally
-        {
-            handle?.Dispose();
-        }
 
         return result;
     }
@@ -1243,7 +1235,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
 
     private async Task<int> WriteFileAsync(SafeFileHandle handle, byte[] buffer, int bytesToWrite, long offset, CancellationToken cancellationToken)
     {
-        return await Task.Run(() =>
+        return await WindowsSynchronousIo.RunAsync(() =>
         {
             // Each attempt uses the intended byte offset even after short/zero I/O.
             SeekToOffset(handle, offset);
@@ -1277,7 +1269,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
 
     private async Task<int> ReadFileAsync(SafeFileHandle handle, byte[] buffer, int bytesToRead, long offset, CancellationToken cancellationToken)
     {
-        return await Task.Run(() =>
+        return await WindowsSynchronousIo.RunAsync(() =>
         {
             // Each attempt uses the intended byte offset even after short/zero I/O.
             SeekToOffset(handle, offset);
@@ -1309,6 +1301,74 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         }, cancellationToken);
     }
 
+    private async Task<bool> TryRecoverReadTransitionAsync(
+        SafeFileHandle handle, long diskSize, SanitizationPhaseResult result,
+        Stopwatch stopwatch, IProgress<SanitizationProgress>? progress, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        // This is a device-scoped storage request, never a bus or hub reset.
+        // Query the actual open handle; USB must be positively identified.
+        var reset = await IoStallMonitor.ExecuteAsync(
+            token => WindowsSynchronousIo.RunAsync(() => TryResetUsbStorage(handle), token),
+            (elapsed, stall) =>
+            {
+                var sample = CreateStalledProgress(SanitizationProgressPhase.ReadVerify, "Read and verify",
+                    0, diskSize, result.Errors, stopwatch.Elapsed, elapsed, stall);
+                sample.StatusDetail = "USB transition recovery: querying/resetting the original device.";
+                return sample;
+            },
+            progress, _logger, "USB read transition recovery", 0, ct,
+            operationTimeout: TimeSpan.FromSeconds(30), drainOnCancellation: true);
+
+        if (reset.Value == UsbResetOutcome.NotUsbOrUnknown)
+            return false;
+
+        var detail = reset.Value == UsbResetOutcome.Accepted
+            ? "Device-scoped USB storage reset accepted; retrying the first read on the original handle."
+            : "USB storage reset unsupported or refused; retrying the first read on the original handle.";
+        result.ErrorDetails.Add(new SanitizationErrorDetail
+        {
+            Phase = "ReadTransition", ErrorCode = "USB_TRANSITION_RECOVERY",
+            Message = detail, OffsetBytes = 0
+        });
+        _logger?.LogWarning("{Detail}", detail);
+        progress?.Report(new SanitizationProgress
+        {
+            PhaseKind = SanitizationProgressPhase.ReadVerify,
+            Phase = "Read and verify", BytesProcessed = 0, TotalBytes = diskSize,
+            IsStalled = true, IsWaitingForDevice = true, StatusDetail = detail
+        });
+        await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        return true;
+    }
+
+    private enum UsbResetOutcome { NotUsbOrUnknown, Accepted, Refused }
+
+    private static UsbResetOutcome TryResetUsbStorage(SafeFileHandle handle)
+    {
+        // STORAGE_PROPERTY_QUERY: StorageDeviceProperty (0), PropertyStandardQuery (0).
+        // STORAGE_DEVICE_DESCRIPTOR.BusType is a 32-bit enum at byte offset 28.
+        var query = Marshal.AllocHGlobal(12);
+        var descriptor = Marshal.AllocHGlobal(1024);
+        try
+        {
+            for (var i = 0; i < 12; i++) Marshal.WriteByte(query, i, 0);
+            if (!Win32DiskInterop.DeviceIoControl(handle, Win32DiskInterop.IOCTL_STORAGE_QUERY_PROPERTY,
+                    query, 12, descriptor, 1024, out var returned, IntPtr.Zero)
+                || returned < 32 || Marshal.ReadInt32(descriptor, 28) != Win32DiskInterop.BusTypeUsb)
+                return UsbResetOutcome.NotUsbOrUnknown;
+
+            return Win32DiskInterop.DeviceIoControl(handle, Win32DiskInterop.IOCTL_STORAGE_RESET_DEVICE,
+                IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero)
+                ? UsbResetOutcome.Accepted : UsbResetOutcome.Refused;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(descriptor);
+            Marshal.FreeHGlobal(query);
+        }
+    }
+
     private async Task<int> ExecuteIoWithUsbRecoveryAsync(
         Func<Task<int>> ioOperation,
         string phase,
@@ -1323,6 +1383,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
 
         for (var attempt = 0; ; attempt++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 return await ioOperation();
@@ -1389,7 +1450,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
 
     private static bool IsUsbCommunicationIssue(IOException ex)
     {
-        var win32 = ex.HResult & 0xFFFF;
+        var win32 = ex.InnerException is Win32Exception native ? native.NativeErrorCode : ex.HResult & 0xFFFF;
         return win32 is 23 or 31 or 64 or 1117 or 121;
     }
 

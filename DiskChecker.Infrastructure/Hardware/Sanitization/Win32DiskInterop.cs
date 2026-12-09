@@ -88,6 +88,21 @@ internal static class Win32DiskInterop
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern bool CloseHandle(IntPtr hObject);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern IntPtr OpenThread(uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint threadId);
+
+    [DllImport("kernel32.dll")]
+    internal static extern uint GetCurrentThreadId();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CancelSynchronousIo(IntPtr thread);
+
+    internal const uint THREAD_TERMINATE = 0x0001;
+    internal const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
+    internal const uint IOCTL_STORAGE_RESET_DEVICE = 0x002D5004;
+    internal const int BusTypeUsb = 7;
+
     // Constants
     internal const uint GENERIC_READ = 0x80000000;
     internal const uint GENERIC_WRITE = 0x40000000;
