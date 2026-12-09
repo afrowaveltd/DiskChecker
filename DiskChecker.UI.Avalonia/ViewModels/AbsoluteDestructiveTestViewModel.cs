@@ -1009,6 +1009,9 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize1Result);
             UpdateSanitizationCounters(counters);
+            ct.ThrowIfCancellationRequested();
+            if (!_sanitize1Result.Success)
+                throw new IOException(_sanitize1Result.ErrorMessage ?? "Sanitization did not complete.");
 
             // Capture SMART after first sanitization
             _smartAfterSanitize1 = await CaptureSmartAsync(ct);
@@ -1115,6 +1118,9 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize2Result);
             UpdateSanitizationCounters(counters);
+            ct.ThrowIfCancellationRequested();
+            if (!_sanitize2Result.Success)
+                throw new IOException(_sanitize2Result.ErrorMessage ?? "Sanitization did not complete.");
 
             // Finalize adaptive sampler for pass 2
             _samplerPass2?.FinalizePhase();
@@ -2418,7 +2424,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         {
             var stall = progress.StallDuration ?? TimeSpan.Zero;
             var effective = progress.EffectiveSpeedMBps ?? 0;
-            return L.Get("DestructiveTest.Detail.Stall", phase, stall, effective);
+            return L.Get("DestructiveTest.Detail.Stall", phase, stall, effective)
+                + (string.IsNullOrWhiteSpace(progress.StatusDetail) || progress.StatusDetail.StartsWith("Waiting for device response", StringComparison.Ordinal) ? "" : " — " + progress.StatusDetail);
         }
 
         var raw = progress.RawOperationSpeedMBps ?? progress.CurrentSpeedMBps;

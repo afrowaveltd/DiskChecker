@@ -146,6 +146,29 @@ public class IoStallMonitorTests
         });
     }
 
+    [Fact]
+    public async Task DrainingTimeoutDoesNotReturnWhileNativeRequestStillOwnsResources()
+    {
+        var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var testToken = TestContext.Current.CancellationToken;
+        var task = IoStallMonitor.ExecuteAsync<int>(async ct =>
+        {
+            using var registration = ct.Register(() => cancellationObserved.TrySetResult(true));
+            return await release.Task; // Simulates a driver ignoring cancellation.
+        }, (elapsed, stall) => CreateProgress(0, elapsed, stall),
+            progress: null, logger: null, phase: "ReadTransition", offsetBytes: 0,
+            cancellationToken: testToken, reportInterval: TimeSpan.FromMilliseconds(10),
+            operationTimeout: TimeSpan.FromMilliseconds(50), drainOnCancellation: true);
+        try
+        {
+            await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(5), testToken);
+            Assert.False(task.IsCompleted);
+        }
+        finally { release.TrySetResult(64); }
+        await Assert.ThrowsAsync<TimeoutException>(() => task);
+    }
+
     private static SanitizationProgress CreateProgress(long bytesProcessed, TimeSpan elapsed, TimeSpan stall)
     {
         return new SanitizationProgress
