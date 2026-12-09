@@ -55,8 +55,8 @@
                                                 <TextBlock Text="{Binding DiskModel}" FontWeight="SemiBold" FontSize="12"/>
                                                 <TextBlock Text="{Binding TestType}" FontSize="10" Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
                                                 <TextBlock Text="{Binding StartedAt, StringFormat='{}{0:g}'}" FontSize="10" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                                                <TextBlock Text="{Binding Grade, StringFormat='Známka {0}'}" FontSize="10" Foreground="{DynamicResource ThemePrimaryBrush}"/>
-                                                <TextBlock Text="{Binding TelemetrySampleCount, StringFormat='Telemetry: {0} bodů'}" FontSize="10" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                                                <TextBlock  FontSize="10" Foreground="{DynamicResource ThemePrimaryBrush}"><Run Text="{ReflectionBinding $parent[UserControl].DataContext.L[Analysis.GradePrefix]}"/><Run Text=" "/><Run Text="{Binding Grade}"/></TextBlock>
+                                                <TextBlock  FontSize="10" Foreground="{DynamicResource ThemeTextMutedBrush}"><Run Text="{ReflectionBinding $parent[UserControl].DataContext.L[Analysis.TelemetryPrefix]}"/><Run Text=" "/><Run Text="{Binding TelemetrySampleCount}"/></TextBlock>
                                             </StackPanel>
                                         </Border>
                                     </Button>
