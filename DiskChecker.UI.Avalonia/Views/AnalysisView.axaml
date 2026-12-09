@@ -76,12 +76,12 @@
                             <TextBlock Text="{Binding FullEventsLine}" FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
                             <TextBlock Text="{Binding ZoomText}" FontSize="11" Foreground="{DynamicResource ThemePrimaryBrush}"/>
                             <TextBlock Text="{Binding SmartAnalysisLine}" FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
-                            <TextBlock Text="Výřez %" VerticalAlignment="Center" FontSize="10"/>
-                            <TextBox Width="66" Text="{Binding ManualZoomStart, Mode=TwoWay}" Watermark="Od" FontSize="11"/>
-                            <TextBlock Text="až" VerticalAlignment="Center" FontSize="10"/>
-                            <TextBox Width="66" Text="{Binding ManualZoomEnd, Mode=TwoWay}" Watermark="Do" FontSize="11"/>
-                            <Button Content="Přiblížit" Command="{Binding ApplyManualZoomCommand}" Padding="6,2" FontSize="10"/>
-                            <Button Content="Reset zoom" Command="{Binding ResetZoomCommand}" Padding="6,2" FontSize="10"/>
+                            <TextBlock Text="{Binding L[Analysis.ZoomRange]}" VerticalAlignment="Center" FontSize="10"/>
+                            <TextBox Width="66" Text="{Binding ManualZoomStart, Mode=TwoWay}" Watermark="{Binding L[Analysis.ZoomFrom]}" FontSize="11"/>
+                            <TextBlock Text="{Binding L[Analysis.ZoomUntil]}" VerticalAlignment="Center" FontSize="10"/>
+                            <TextBox Width="66" Text="{Binding ManualZoomEnd, Mode=TwoWay}" Watermark="{Binding L[Analysis.ZoomTo]}" FontSize="11"/>
+                            <Button Content="{Binding L[Analysis.ZoomApply]}" Command="{Binding ApplyManualZoomCommand}" Padding="6,2" FontSize="10"/>
+                            <Button Content="{Binding L[Analysis.ZoomReset]}" Command="{Binding ResetZoomCommand}" Padding="6,2" FontSize="10"/>
                         </StackPanel>
                         <Grid ColumnDefinitions="*,*" Margin="0,8,0,0">
                             <TextBlock Text="{Binding SelectedAnomalyDetail}" TextWrapping="Wrap" FontSize="10" FontFamily="Consolas" Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
@@ -99,14 +99,14 @@
                             <TextBlock Text="{Binding L[AnalysisView.Subtitle]}" FontSize="13" Foreground="{DynamicResource ThemeTextSecondaryBrush}" TextWrapping="Wrap" HorizontalAlignment="Center"/>
                             <Separator Margin="0,8"/>
                             <TextBlock Text="{Binding L[Analysis.Status.SelectMeasurement]}" FontSize="13" Foreground="{DynamicResource ThemeTextMutedBrush}" TextWrapping="Wrap"/>
-                            <TextBlock Text="K dispozici jsou:" FontSize="13" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                            <TextBlock Text="• Grafy propustnosti (throughput) podle průběhu a času" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                            <TextBlock Text="• Seek latency grafy" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                            <TextBlock Text="• Teplotní trendy" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                            <TextBlock Text="• Detekce anomálií a stallů s možností zoomu" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                            <TextBlock Text="• SMART trendy napříč testy (teplota, reallocated, wear leveling)" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                            <TextBlock Text="• Vendor-specific hodnocení opotřebení SSD" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
-                            <TextBlock Text="{Binding AnalysisSummaries.Count, StringFormat='Počet dostupných měření: {0}'}" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}" Margin="0,8,0,0"/>
+                            <TextBlock Text="{Binding L[Analysis.Available]}" FontSize="13" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                            <TextBlock Text="{Binding L[Analysis.FeatureThroughput]}" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                            <TextBlock Text="{Binding L[Analysis.FeatureSeek]}" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                            <TextBlock Text="{Binding L[Analysis.FeatureTemperature]}" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                            <TextBlock Text="{Binding L[Analysis.FeatureAnomalies]}" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                            <TextBlock Text="{Binding L[Analysis.FeatureSmart]}" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                            <TextBlock Text="{Binding L[Analysis.FeatureWear]}" FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
+                            <TextBlock FontSize="12" Foreground="{DynamicResource ThemeTextMutedBrush}" Margin="0,8,0,0"><Run Text="{Binding L[Analysis.MeasurementCount]}"/><Run Text=" "/><Run Text="{Binding AnalysisSummaries.Count}"/></TextBlock>
                         </StackPanel>
                     </Border>
 

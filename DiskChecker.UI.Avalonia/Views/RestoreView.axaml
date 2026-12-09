@@ -56,7 +56,7 @@
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Grid.Column="0" Text="{Binding L[RestoreView.FoundBackups]}" FontSize="14" FontWeight="Bold"/>
-                        <Button Grid.Column="1" Content="📂 Ručně vybrat" Command="{Binding SelectBackupFileCommand}" Classes="Secondary" Padding="8,4"/>
+                        <Button Grid.Column="1" Content="{Binding L[RestoreView.ManualSelect]}" Command="{Binding SelectBackupFileCommand}" Classes="Secondary" Padding="8,4"/>
                     </Grid>
                     <ScrollViewer Height="200">
                         <ItemsControl ItemsSource="{Binding DiscoveredBackups}">
@@ -97,7 +97,7 @@
                 <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Grid.Column="0" Text="{Binding L[RestoreView.TargetDisk]}" FontSize="14" FontWeight="Bold"/>
-                        <Button Grid.Column="1" Content="🧪 Cílový IMG" Command="{Binding SelectRestoreTargetFileCommand}" Classes="Secondary" Padding="8,4"/>
+                        <Button Grid.Column="1" Content="{Binding L[RestoreView.TargetImage]}" Command="{Binding SelectRestoreTargetFileCommand}" Classes="Secondary" Padding="8,4"/>
                     </Grid>
                     <ScrollViewer Height="200">
                         <ItemsControl ItemsSource="{Binding TargetDisks}">
@@ -133,7 +133,7 @@
                 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
                     <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding L[RestoreView.BackupDetail]}"
                                FontSize="14" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <Button Grid.Row="0" Grid.Column="1" Content="🔄 Znovu hledat"
+                    <Button Grid.Row="0" Grid.Column="1" Content="{Binding L[RestoreView.Rescan]}"
                             Command="{Binding ScanForBackupsCommand}" Classes="Secondary" VerticalAlignment="Top"/>
 
                     <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
@@ -253,9 +253,9 @@
                     IsVisible="{Binding Phase, Converter={StaticResource EnumNeqConverter}, ConverterParameter=Running}"/>
             <Button Content="{Binding L[RestoreView.Interrupt]}" Command="{Binding CancelRestoreCommand}" Classes="Danger"
                     IsVisible="{Binding Phase, Converter={StaticResource EnumInConverter}, ConverterParameter='Running,Verifying'}"/>
-            <Button Content="📂 RUČNĚ VYBRAT ZÁLOHU" Command="{Binding SelectBackupFileCommand}" Classes="Secondary"
+            <Button Content="{Binding L[RestoreView.ManualSelectBackup]}" Command="{Binding SelectBackupFileCommand}" Classes="Secondary"
                     IsVisible="{Binding Phase, Converter={StaticResource EnumEqConverter}, ConverterParameter=Ready}"/>
-            <Button Content="💾 SPUSTIT OBNOVU" Command="{Binding StartRestoreCommand}" Classes="Primary"
+            <Button Content="{Binding L[RestoreView.StartRestore]}" Command="{Binding StartRestoreCommand}" Classes="Primary"
                     IsVisible="{Binding Phase, Converter={StaticResource EnumEqConverter}, ConverterParameter=Ready}"/>
         </StackPanel>
 
