@@ -706,6 +706,16 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool IsNavigationLocked() =>
         CurrentContent is INavigationActivity { IsNavigationBlocked: true };
 
+    /// <summary>Protect active disk operations from accidental window close.</summary>
+    internal bool TryClose()
+    {
+        if (!IsNavigationLocked())
+            return true;
+
+        StatusMessage = _localeService.Get("Common.CloseBlocked");
+        return false;
+    }
+
     private bool GuardNavigation()
     {
         if (CanNavigateFromCurrentView)
