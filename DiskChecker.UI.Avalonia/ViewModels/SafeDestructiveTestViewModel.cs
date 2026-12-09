@@ -1045,13 +1045,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       double testWeight = GetTestWeight() / 100d;
       double phaseWeight = testWeight / totalPhases;
 
-      // ── Sanitize Pass 1 Write ──
-      await RunSanitizePhaseAsync(0, "write", SanitizePass1WritePoints, phaseWeight, testStart, ct);
-      if(ct.IsCancellationRequested) return;
-
-      // ── Sanitize Pass 1 Read ──
-      await RunSanitizePhaseAsync(1, "read", SanitizePass1ReadPoints, phaseWeight, testStart + phaseWeight, ct);
-      if(ct.IsCancellationRequested) return;
+      // Keep write and verification together on the platform sanitizer's original handle.
+      await RunSanitizePassAsync(0, SanitizePass1WritePoints, SanitizePass1ReadPoints, phaseWeight, testStart, ct);
+      ct.ThrowIfCancellationRequested();
 
       // ── Seek Full Stroke ──
       await RunSeekPhaseAsync(2, SeekTestType.FullStroke, SeekFullStrokePoints, phaseWeight, testStart + phaseWeight * 2, ct);
@@ -1068,13 +1064,8 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       HasSeekCharts = true;
       RebuildSeekChart();
 
-      // ── Sanitize Pass 2 Write ──
-      await RunSanitizePhaseAsync(5, "write", SanitizePass2WritePoints, phaseWeight, testStart + phaseWeight * 5, ct);
-      if(ct.IsCancellationRequested) return;
-
-      // ── Sanitize Pass 2 Read ──
-      await RunSanitizePhaseAsync(6, "read", SanitizePass2ReadPoints, phaseWeight, testStart + phaseWeight * 6, ct);
-      if(ct.IsCancellationRequested) return;
+      await RunSanitizePassAsync(5, SanitizePass2WritePoints, SanitizePass2ReadPoints, phaseWeight, testStart + phaseWeight * 5, ct);
+      ct.ThrowIfCancellationRequested();
 
       // Capture post-test SMART (only if drive supports SMART)
       if(SelectedDrive.SupportsSmart)
@@ -1097,113 +1088,129 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       StatusMessage = L.Get("SafeDestructive.Status.TestDoneRestoring");
    }
 
-   private async Task RunSanitizePhaseAsync(int phaseIndex, string mode,
-       ObservableCollection<ObservablePoint> points, double phaseWeight, double baseProgress,
-       CancellationToken ct)
+   private async Task RunSanitizePassAsync(int writeIndex,
+       ObservableCollection<ObservablePoint> writePoints, ObservableCollection<ObservablePoint> readPoints,
+       double phaseWeight, double baseProgress, CancellationToken ct)
    {
-      var recoveryPhase = "Sanitize_" + phaseIndex + "_" + mode;
-      TryRecoveryUpdate(j => j.Checkpoint(recoveryPhase, 0, DiskTotalBytes, 0));
-      var phase = TestPhases[phaseIndex];
-      phase.Status = TestPhaseStatus.Running;
-      TestPhaseProgress = 0;
-      TestPhaseDetail = mode == "write" ? L.Get("SafeDestructive.Phase.Write") : L.Get("SafeDestructive.Phase.Read");
-
-      SanitizeTotalBytes = DiskTotalBytes;
-      SanitizeTotalBytesText = DiskTotalSizeText;
-
-      long bytesProcessed = 0;
-      _phaseStartTime = DateTime.UtcNow;
-      _phaseBytesProcessed = 0;
-
-      const int blockSize = 256 * 1024; // 256KB blocks
-      var buffer = new byte[blockSize];
-      long totalBlocks = SafeDestructiveBlockIo.GetBlockCount(DiskTotalBytes, blockSize);
-
       await VerifyConfirmedTargetAsync(DiskPath, ct);
-      using var deviceStream = new FileStream(DiskPath, FileMode.Open, FileAccess.ReadWrite,
-          FileShare.ReadWrite, blockSize, FileOptions.SequentialScan);
+      var path = DiskPath;
+      var capacity = _confirmedTarget!.Capacity;
+      var writePhase = TestPhases[writeIndex];
+      var readPhase = TestPhases[writeIndex + 1];
+      writePhase.Status = TestPhaseStatus.Running;
+      TestPhaseProgress = 0;
+      TestPhaseDetail = L.Get("SafeDestructive.Phase.Write");
+      SanitizeTotalBytes = capacity;
+      SanitizeTotalBytesText = FormatBytesLong(capacity);
+      SanitizeBytesWritten = SanitizeBytesRead = 0;
+      SanitizeBytesWrittenText = SanitizeBytesReadText = FormatBytesLong(0);
+      writePoints.Clear();
+      readPoints.Clear();
+      RebuildSanitizeChart();
+
+      var counters = new SanitizationPassCounters(capacity);
+      var writeSamples = new ProgressSpeedSampleBuffer(200);
+      var readSamples = new ProgressSpeedSampleBuffer(200);
+      var phaseStarted = DateTime.UtcNow;
+      var reading = false;
+      var active = true;
+      TryRecoveryUpdate(j => j.Checkpoint("Sanitize_" + writeIndex + "_write", 0, capacity, 0));
+
+      // The service runs on a worker; keep progress application serialized with
+      // the UI, including its durable journal and the final pass result.
+      var reporter = new SafePassProgress(p =>
+      {
+         Dispatcher.UIThread.InvokeAsync(() =>
+         {
+            if (_disposed || !active) return;
+            if (!p.IsWritePhase && !p.IsReadVerifyPhase)
+            {
+               if (!string.IsNullOrWhiteSpace(p.StatusDetail)) TestPhaseDetail = p.StatusDetail;
+               return;
+            }
+            if (reading && !p.IsReadVerifyPhase) return;
+            if (p.IsReadVerifyPhase && !reading)
+            {
+               reading = true;
+               phaseStarted = DateTime.UtcNow;
+               writePhase.Status = counters.Written == capacity
+                  ? TestPhaseStatus.Completed : TestPhaseStatus.Failed;
+               readPhase.Status = TestPhaseStatus.Running;
+            }
+
+            counters.Observe(p);
+            var phase = reading ? readPhase : writePhase;
+            var bytes = reading ? counters.Read : counters.Written;
+            var percent = bytes * 100d / capacity;
+            var phaseIndex = writeIndex + (reading ? 1 : 0);
+            phase.ProgressPercent = percent;
+            TestPhaseProgress = percent;
+            TestPhaseDetail = p.StatusDetail ?? (reading ? L.Get("SafeDestructive.Phase.Read") : L.Get("SafeDestructive.Phase.Write"));
+            TestCurrentSpeedText = p.IsStalled ? "0 MiB/s" : $"{p.CurrentSpeedMBps:F1} MiB/s";
+            TestElapsedText = (DateTime.UtcNow - phaseStarted).ToString(@"hh\:mm\:ss");
+            TestEtaText = p.EstimatedTimeRemaining?.ToString(@"hh\:mm\:ss") ?? "—";
+            SanitizeBytesWritten = counters.Written;
+            SanitizeBytesRead = counters.Read;
+            SanitizeBytesWrittenText = FormatBytesLong(counters.Written);
+            SanitizeBytesReadText = FormatBytesLong(counters.Read);
+            OverallProgress = (baseProgress + phaseWeight * ((reading ? 1 : 0) + percent / 100)) * 100;
+            OverallProgressText = $"Celkem {OverallProgress:F0}%";
+            TryRecoveryUpdate(j => j.Checkpoint("Sanitize_" + phaseIndex + (reading ? "_read" : "_write"),
+                bytes, capacity, percent, p.Errors));
+
+            if (p.CurrentSpeedMBps > 0 || p.IsStalled)
+            {
+               var samples = reading ? readSamples : writeSamples;
+               var points = reading ? readPoints : writePoints;
+               samples.Add(new SpeedSample
+               {
+                  Timestamp = DateTime.UtcNow, ProgressPercent = percent, BytesProcessed = bytes,
+                  SpeedMBps = p.CurrentSpeedMBps, IsStalled = p.IsStalled,
+                  Phase = reading ? "Read" : "Write"
+               });
+               var hadPoints = points.Count > 0;
+               while (points.Count > samples.ActiveStartIndex) points.RemoveAt(points.Count - 1);
+               for (var i = samples.ActiveStartIndex; i < samples.Count; i++)
+               {
+                  var sample = samples.Samples[i];
+                  points.Add(new ObservablePoint(sample.ProgressPercent, sample.SpeedMBps));
+               }
+               if (!hadPoints) RebuildSanitizeChart();
+            }
+         }).GetAwaiter().GetResult();
+      });
 
       try
       {
-         for(long block = 0; block < totalBlocks; block++)
-         {
-            ct.ThrowIfCancellationRequested();
-
-            int bytesThisBlock = (int)Math.Min(blockSize, DiskTotalBytes - bytesProcessed);
-            try
-            {
-               await SafeDestructiveBlockIo.TransferAsync(
-                   deviceStream, buffer, bytesThisBlock, mode == "write", bytesProcessed, ct);
-            }
-            catch(IOException ex) when(IsDeviceDisappearedError(ex))
-            {
-               throw new InvalidOperationException(
-                   $"❌ Zařízení zmizelo během sanitizace (fáze {phaseIndex + 1}, {mode}, blok {block}). " +
-                   "Zkontrolujte připojení disku a opakujte operaci.", ex);
-            }
-
-            bytesProcessed += bytesThisBlock;
-            _phaseBytesProcessed += bytesThisBlock;
-            // No per-sector fsync. A bounded ~16 MiB heartbeat plus the
-            // journal's 5%-or-10-second cadence keeps even 10TB tests small.
-            if(block % 64 == 0 || block == totalBlocks - 1)
-            {
-               var recoveryPct = DiskTotalBytes > 0
-                  ? bytesProcessed * 100d / DiskTotalBytes : 0d;
-               TryRecoveryUpdate(j => j.Checkpoint(
-                  recoveryPhase, bytesProcessed, DiskTotalBytes, recoveryPct));
-            }
-
-            if(mode == "write")
-               SanitizeBytesWritten = bytesProcessed;
-            else
-               SanitizeBytesRead = bytesProcessed;
-
-            SanitizeBytesWrittenText = FormatBytesLong(SanitizeBytesWritten);
-            SanitizeBytesReadText = FormatBytesLong(SanitizeBytesRead);
-
-            double phaseProgress = DiskTotalBytes > 0 ? (double)bytesProcessed / DiskTotalBytes * 100 : 0;
-            TestPhaseProgress = phaseProgress;
-            phase.ProgressPercent = phaseProgress;
-
-            // Add chart point every ~1%
-            if(block % Math.Max(1, totalBlocks / 100) == 0 || block == totalBlocks - 1)
-            {
-               var speedMbps = CalculateCurrentSpeed();
-               points.Add(new ObservablePoint(phaseProgress, speedMbps));
-            }
-
-            UpdatePhaseSpeedAndEta(ref _phaseStartTime, ref _phaseBytesProcessed,
-                out var speed, out var elapsed, out var eta);
-            TestCurrentSpeedText = speed;
-            TestElapsedText = elapsed;
-            TestEtaText = eta;
-
-            OverallProgress = baseProgress * 100 + (phaseProgress / 100 * phaseWeight) * 100;
-            OverallProgressText = $"Celkem {OverallProgress:F0}%";
-
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, ct);
-         }
+         var result = await Task.Run(() => SafeSanitizationPass.RunAsync(
+             _sanitizationService, path, capacity, reporter, ct), ct);
+         counters.ObserveResult(result);
+         SanitizeBytesWritten = counters.Written;
+         SanitizeBytesRead = counters.Read;
+         SanitizeBytesWrittenText = FormatBytesLong(counters.Written);
+         SanitizeBytesReadText = FormatBytesLong(counters.Read);
+         writePhase.Status = readPhase.Status = TestPhaseStatus.Completed;
+         writePhase.ProgressPercent = readPhase.ProgressPercent = TestPhaseProgress = 100;
+         OverallProgress = (baseProgress + 2 * phaseWeight) * 100;
+         OverallProgressText = $"Celkem {OverallProgress:F0}%";
+         TryRecoveryUpdate(j => j.Checkpoint("Sanitize_" + (writeIndex + 1) + "_read", capacity, capacity, 100));
+         RebuildSanitizeChart();
+         Log(string.Format(L.Get("SafeDestructive.Log.SanitizeCompleted"), writeIndex + 1, "write / verify", FormatBytesLong(capacity)));
       }
-      catch(InvalidOperationException)
+      catch
       {
+         // The shared service has returned (including drainage of pending I/O).
+         // Only then may the outer workflow attempt verified emergency restoration.
+         if (reading) readPhase.Status = TestPhaseStatus.Failed;
+         else writePhase.Status = TestPhaseStatus.Failed;
          throw;
       }
-      catch(IOException ex) when(IsDeviceDisappearedError(ex))
-      {
-         throw new InvalidOperationException(
-             L.Get("SafeDestructive.Error.DeviceDisappearedDuringSanitize"), ex);
-      }
+      finally { active = false; }
+   }
 
-      if (bytesProcessed != DiskTotalBytes)
-         throw new IOException("Sanitization did not cover the complete disk.");
-      if (mode == "write")
-         deviceStream.Flush(flushToDisk: true);
-
-      phase.Status = TestPhaseStatus.Completed;
-      phase.ProgressPercent = 100;
-      RebuildSanitizeChart();
-      Log(string.Format(L.Get("SafeDestructive.Log.SanitizeCompleted"), phaseIndex + 1, mode, FormatBytesLong(bytesProcessed)));
+   private sealed class SafePassProgress(Action<SanitizationProgress> report) : IProgress<SanitizationProgress>
+   {
+      public void Report(SanitizationProgress value) => report(value);
    }
 
    private async Task RunSeekPhaseAsync(int phaseIndex, SeekTestType seekType,

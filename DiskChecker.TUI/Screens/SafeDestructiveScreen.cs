@@ -1,3 +1,4 @@
+using DiskChecker.Core.Services;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -625,13 +626,18 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         double phaseBase = bases[PhaseTest];
         double phaseSpan = weights[PhaseTest];
         const double sanitizeShare = 0.6;
-        double lastPoint = -1;
+        double lastWritePoint = -1, lastReadPoint = -1;
 
         var sanitization = context.GetRequiredService<IDiskSanitizationService>();
         var reporter = new InlineProgress<SanitizationProgress>(update =>
         {
-            double fraction = Math.Clamp(update.ProgressPercent / 100d, 0, 1) * sanitizeShare;
-            state.Percent = Math.Min(99, phaseBase + fraction * phaseSpan);
+            if (!update.IsWritePhase && !update.IsReadVerifyPhase)
+            {
+                if (!string.IsNullOrWhiteSpace(update.StatusDetail)) state.Detail = update.StatusDetail;
+                return;
+            }
+            double fraction = ((update.IsReadVerifyPhase ? 1 : 0) + Math.Clamp(update.ProgressPercent / 100d, 0, 1)) * sanitizeShare / 2;
+            state.Percent = Math.Max(state.Percent, Math.Min(99, phaseBase + fraction * phaseSpan));
             state.Phase = string.IsNullOrWhiteSpace(update.Phase)
                 ? context.L("Tui.SafeDestructive.Phase.Test")
                 : update.Phase;
@@ -647,10 +653,11 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 state.EtaText = TuiFormats.Eta(remaining);
             }
 
-            state.Detail = context.L("Tui.SafeDestructive.Detail.Sanitize",
+            state.Detail = update.StatusDetail ?? context.L("Tui.SafeDestructive.Detail.Sanitize",
                 update.ProgressPercent.ToString("F0", CultureInfo.InvariantCulture));
 
-            if (update.CurrentSpeedMBps > 0 && update.ProgressPercent - lastPoint >= 0.5)
+            ref double lastPoint = ref (update.IsReadVerifyPhase ? ref lastReadPoint : ref lastWritePoint);
+            if (update.IsStalled || (update.CurrentSpeedMBps > 0 && update.ProgressPercent - lastPoint >= 0.5))
             {
                 lastPoint = update.ProgressPercent;
                 TuiSeries series = update.IsReadVerifyPhase ? readSeries : writeSeries;
@@ -658,21 +665,18 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             }
         });
 
-        _sanitize = await Task.Run(
-                () => sanitization.SanitizeDiskAsync(
-                    disk.Path,
-                    disk.TotalSize,
-                    createPartition: false,
-                    format: false,
-                    volumeLabel: string.Empty,
-                    progress: reporter,
-                    cancellationToken),
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        if (_sanitize is not null && !_sanitize.Success)
+        try
         {
-            state.AddLog(context.L("Tui.SafeDestructive.Log.SanitizeFailed", _sanitize.ErrorMessage ?? string.Empty));
+            _sanitize = await Task.Run(
+                    () => SafeSanitizationPass.RunAsync(sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            state.SetPhaseState(PhaseTest, TuiPhaseState.Failed, ex.Message);
+            state.AddLog(context.L("Tui.SafeDestructive.Log.SanitizeFailed", ex.Message));
+            throw; // ExecuteAsync retains the verified image and invokes emergency restoration.
         }
 
         var seekService = context.GetRequiredService<SeekTestService>();
