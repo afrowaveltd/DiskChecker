@@ -3232,5 +3232,21 @@
   "RestoreView.Rescan": "🔄 Znovu hledat",
   "RestoreView.ManualSelectBackup": "📂 RUČNĚ VYBRAT ZÁLOHU",
   "RestoreView.StartRestore": "💾 SPUSTIT OBNOVU",
-  "Settings.TestDatabaseConnection": "Test spojení"
+  "Settings.TestDatabaseConnection": "Test spojení",
+  "CertificateBrowserView.ExportPdfButton": "💾 Export PDF",
+  "CertificateView.TestTemperature": "Teplota během testu (°C)",
+  "CertificateView.SeekLatency": "Seek latence",
+  "CertificateView.SeekFullStroke": "Full Stroke",
+  "CertificateView.SeekRandom": "Náhodný",
+  "CertificateView.SeekSkip": "Přeskakování",
+  "CertificateView.HistoricalSeek": "Historická latence – typ neznámý",
+  "CertificateView.ArchivedSeek": "Archivní seek (režim neznámý)",
+  "SmartCheck.SmartCertificate": "SMART certifikát",
+  "SmartCheck.RefreshRaw": "🔄 Obnovit",
+  "SmartCheck.RefreshList": "🔁 Obnovit",
+  "SmartCheck.LogType": "Typ",
+  "SmartCheck.LogStatus": "Stav",
+  "SmartCheck.LogHours": "Hod.",
+  "SmartCheck.LogProgress": "Průběh",
+  "SafeDestructive.StartWorkflow": "🛡️ SPUSTIT"
 }

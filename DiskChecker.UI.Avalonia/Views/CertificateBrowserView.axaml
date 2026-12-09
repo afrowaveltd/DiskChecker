@@ -32,7 +32,7 @@
                             Command="{Binding RefreshCommand}"
                             Background="{DynamicResource ThemeInfoBrush}" Foreground="White"
                             FontWeight="Bold" Padding="12,6" Cursor="Hand"/>
-                    <Button Content="💾 Export PDF"
+                    <Button Content="{Binding L[CertificateBrowserView.ExportPdfButton]}"
                             Command="{Binding ExportPdfCommand}"
                             IsEnabled="{Binding HasSelectedCertificate}"
                             Background="{DynamicResource ThemeSuccessBrush}" Foreground="White"
@@ -397,7 +397,7 @@
                         <Border Background="{Binding PanelBackground}" Padding="12" CornerRadius="8"
                                 IsVisible="{Binding HasTemperatureProfile}">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Teplota během testu (°C)" FontWeight="Bold" FontSize="12"/>
+                                <TextBlock Text="{Binding L[CertificateView.TestTemperature]}" FontWeight="Bold" FontSize="12"/>
                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
                                     <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*,Auto" Height="220" MinWidth="46">
                                         <TextBlock Grid.Row="0" Text="{Binding TemperatureMaxLabel}" FontSize="9" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
@@ -427,7 +427,7 @@
                         <Border Background="{Binding PanelBackground}" Padding="12" CornerRadius="8"
                                 IsVisible="{Binding IsSeekChart}">
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Seek latence" FontWeight="Bold" FontSize="12"/>
+                                <TextBlock Text="{Binding L[CertificateView.SeekLatency]}" FontWeight="Bold" FontSize="12"/>
                                 <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
                                     <Grid Grid.Row="0" Grid.Column="0" RowDefinitions="Auto,*,Auto" Height="220" MinWidth="46">
                                         <TextBlock Grid.Row="0" Text="{Binding SeekChartMaxLabel}" FontSize="9" Foreground="{DynamicResource ThemeTextMutedBrush}"/>
@@ -464,19 +464,19 @@
                                 <StackPanel Orientation="Horizontal" Spacing="14">
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekFullStroke}">
                                         <Border Width="10" Height="10" Background="#FF2563EB" CornerRadius="2"/>
-                                        <TextBlock Text="Full Stroke" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.SeekFullStroke]}" FontSize="10"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekRandom}">
                                         <Border Width="10" Height="10" Background="#FFEA580C" CornerRadius="2"/>
-                                        <TextBlock Text="Random" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.SeekRandom]}" FontSize="10"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekSkip}">
                                         <Border Width="10" Height="10" Background="#FF9333EA" CornerRadius="2"/>
-                                        <TextBlock Text="Skip" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.SeekSkip]}" FontSize="10"/>
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasSeekLegacy}">
                                         <Border Width="10" Height="10" Background="#FF64748B" CornerRadius="2"/>
-                                        <TextBlock Text="Historická latence – typ neznámý" FontSize="10"/>
+                                        <TextBlock Text="{Binding L[CertificateView.HistoricalSeek]}" FontSize="10"/>
                                     </StackPanel>
                                 </StackPanel>
                             </StackPanel>

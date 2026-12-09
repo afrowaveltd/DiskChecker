@@ -442,7 +442,7 @@
                            Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                            VerticalAlignment="Center" FontSize="11"/>
 
-                <Button Grid.Column="1" Content="🛡️ SPUSTIT"
+                <Button Grid.Column="1" Content="{Binding L[SafeDestructive.StartWorkflow]}"
                         Command="{Binding StartWorkflowCommand}"
                         IsVisible="{Binding Phase, Converter={StaticResource EnumEqConverter}, ConverterParameter='Ready'}"
                         Background="{DynamicResource ThemePrimaryBrush}"

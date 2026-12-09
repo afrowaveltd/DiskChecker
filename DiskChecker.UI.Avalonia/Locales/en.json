@@ -3232,5 +3232,21 @@
   "RestoreView.Rescan": "🔄 Scan again",
   "RestoreView.ManualSelectBackup": "📂 SELECT BACKUP MANUALLY",
   "RestoreView.StartRestore": "💾 START RESTORE",
-  "Settings.TestDatabaseConnection": "Test connection"
+  "Settings.TestDatabaseConnection": "Test connection",
+  "CertificateBrowserView.ExportPdfButton": "💾 Export PDF",
+  "CertificateView.TestTemperature": "Temperature during test (°C)",
+  "CertificateView.SeekLatency": "Seek latency",
+  "CertificateView.SeekFullStroke": "Full Stroke",
+  "CertificateView.SeekRandom": "Random",
+  "CertificateView.SeekSkip": "Skip",
+  "CertificateView.HistoricalSeek": "Historical latency – unknown type",
+  "CertificateView.ArchivedSeek": "Archived seek (unknown mode)",
+  "SmartCheck.SmartCertificate": "SMART certificate",
+  "SmartCheck.RefreshRaw": "🔄 Refresh",
+  "SmartCheck.RefreshList": "🔁 Refresh",
+  "SmartCheck.LogType": "Type",
+  "SmartCheck.LogStatus": "Status",
+  "SmartCheck.LogHours": "Hours",
+  "SmartCheck.LogProgress": "Progress",
+  "SafeDestructive.StartWorkflow": "🛡️ START"
 }
