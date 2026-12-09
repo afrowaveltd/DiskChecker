@@ -43,14 +43,14 @@ public partial class MainWindowViewModel : ViewModelBase
     private bool _isDarkTheme;
 
     public MainWindowViewModel(INavigationService navigationService, ISettingsService settingsService, LocaleService localeService)
+        : base(localeService)
     {
         _navigationService = navigationService;
         _settingsService = settingsService;
         _localeService = localeService ?? throw new ArgumentNullException(nameof(localeService));
         _navigationService.Navigated += OnNavigated;
         
-        // Subscribe to locale changes to refresh language list display
-        _localeService.LocaleChanged += OnLocaleChanged;
+
         
         // Load theme preference
         _ = LoadThemePreferenceAsync();
@@ -70,6 +70,7 @@ public partial class MainWindowViewModel : ViewModelBase
     
     protected override void OnLocaleChanged()
     {
+        base.OnLocaleChanged();
         // Refresh language names in the current locale
         RefreshAvailableLanguages();
         OnPropertyChanged(nameof(CurrentLanguageFlag));
