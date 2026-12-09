@@ -31,7 +31,7 @@ public partial class AnalysisViewModel : ViewModelBase
     private bool _isLoadingAnalysis;
     private bool _isLoadingWorkspace;
     private bool _isLoadingSelection;
-    private string _statusMessage = "Analytické pracoviště připraveno";
+    private string _statusMessage = string.Empty;
     private string _throughputProgressWritePoints = string.Empty;
     private string _throughputProgressReadPoints = string.Empty;
     private string _throughputTimeWritePoints = string.Empty;
@@ -82,7 +82,17 @@ public partial class AnalysisViewModel : ViewModelBase
         ResetZoomCommand = new RelayCommand(ResetZoom);
         ApplyManualZoomCommand = new RelayCommand(() => SetZoom(ManualZoomStart, ManualZoomEnd, padding: false));
 
+        StatusMessage = L.Get("Analysis.Status.Ready");
         _ = InitializeWorkspaceAsync();
+    }
+
+    protected override void OnLocaleChanged()
+    {
+        base.OnLocaleChanged();
+        foreach (var name in new[] { nameof(EffectiveWorkspaceModeText), nameof(SelectedAnomalyDetail),
+            nameof(SelectedStallDetail), nameof(ZoomText), nameof(SummaryLine), nameof(CompactPrimaryChartTitle),
+            nameof(FullTelemetryLine), nameof(FullEventsLine), nameof(SmartAnalysisLine) })
+            OnPropertyChanged(name);
     }
 
     public ObservableCollection<TestAnalysisSummary> AnalysisSummaries { get => _analysisSummaries; set => SetProperty(ref _analysisSummaries, value); }
@@ -174,7 +184,7 @@ public partial class AnalysisViewModel : ViewModelBase
 
     public bool IsCompactLayout => EffectiveWorkspaceMode == AnalysisWorkspaceMode.Compact;
     public bool IsFullLayout => EffectiveWorkspaceMode == AnalysisWorkspaceMode.Full;
-    public string EffectiveWorkspaceModeText => $"Režim: {EffectiveWorkspaceMode}";
+    public string EffectiveWorkspaceModeText => L.Get("Analysis.Status.Mode", EffectiveWorkspaceMode);
 
     public bool IsLoadingAnalysis
     {
@@ -223,28 +233,28 @@ public partial class AnalysisViewModel : ViewModelBase
         }
     }
 
-    public string SelectedAnomalyDetail => SelectedAnomaly?.DetailText ?? "Vyber anomálii pro detail.";
-    public string SelectedStallDetail => SelectedStall?.DetailText ?? "Vyber stall pro detail.";
+    public string SelectedAnomalyDetail => SelectedAnomaly?.DetailText ?? L.Get("Analysis.Status.SelectAnomaly");
+    public string SelectedStallDetail => SelectedStall?.DetailText ?? L.Get("Analysis.Status.SelectStall");
     public bool IsZoomActive => _zoomStartPercent.HasValue && _zoomEndPercent.HasValue;
-    public string ZoomText => IsZoomActive ? $"Zoom: {_zoomStartPercent:F2}-{_zoomEndPercent:F2}%" : "Zoom: celý rozsah";
+    public string ZoomText => IsZoomActive ? $"Zoom: {_zoomStartPercent:F2}-{_zoomEndPercent:F2}%" : L.Get("Analysis.Status.ZoomFull");
 
     public string SummaryLine => SelectedSummary == null
-        ? "Vyber měření pro detailní analýzu."
-        : $"{SelectedSummary.DiskModel} | {SelectedSummary.TestType} | {SelectedSummary.StartedAt:g} | známka {SelectedSummary.Grade}, skóre {SelectedSummary.Score:F0}";
+        ? L.Get("Analysis.Status.SelectMeasurement")
+        : L.Get("Analysis.Status.SummaryLine", SelectedSummary.DiskModel, SelectedSummary.TestType, SelectedSummary.StartedAt, SelectedSummary.Grade, SelectedSummary.Score);
 
     public string CompactPrimaryChartTitle => AnalysisData?.HasSeekSamples == true
-        ? "Hlavní graf: seek latency podle indexu"
-        : "Hlavní graf: throughput podle průběhu disku";
+        ? L.Get("Analysis.Status.MainChartSeek")
+        : L.Get("Analysis.Status.MainChartThroughput");
 
     public string FullTelemetryLine => AnalysisData == null
-        ? "Telemetrie není načtena."
-        : $"Telemetry: {AnalysisData.TelemetrySamples.Count} bodů, teploty: {AnalysisData.TemperatureSamples.Count}, seek: {AnalysisData.SeekSamples.Count}";
+        ? L.Get("Analysis.Status.TelemetryNotLoaded")
+        : L.Get("Analysis.Status.TelemetryLine", AnalysisData.TelemetrySamples.Count, AnalysisData.TemperatureSamples.Count, AnalysisData.SeekSamples.Count);
 
     public string FullEventsLine => AnalysisData == null
-        ? "Události nejsou načteny."
-        : $"Anomálie: {AnalysisData.AnomalyEvents.Count}, stally: {AnalysisData.StallEvents.Count}";
+        ? L.Get("Analysis.Status.EventsNotLoaded")
+        : L.Get("Analysis.Status.EventsLine", AnalysisData.AnomalyEvents.Count, AnalysisData.StallEvents.Count);
 
-    public string SmartAnalysisLine => AnalysisData?.SmartReport?.Summary ?? "SMART: data nejsou načtena.";
+    public string SmartAnalysisLine => AnalysisData?.SmartReport?.Summary ?? L.Get("Analysis.Status.SmartNotLoaded");
 
     // ========== SMART Trend Properties ==========
 
@@ -530,7 +540,7 @@ public partial class AnalysisViewModel : ViewModelBase
         if (item == null) return;
         SelectedAnomaly = item;
         SetZoom(item.Anomaly.StartProgressPercent, item.Anomaly.EndProgressPercent);
-        StatusMessage = $"Vybrána anomálie: {item.DisplayText}";
+        StatusMessage = L.Get("Analysis.Status.AnomalySelected", item.DisplayText);
     }
 
     private void SelectStall(AnalysisStallListItem? item)
@@ -538,7 +548,7 @@ public partial class AnalysisViewModel : ViewModelBase
         if (item == null) return;
         SelectedStall = item;
         SetZoom(item.Stall.StartProgressPercent, item.Stall.EndProgressPercent);
-        StatusMessage = $"Vybrán stall: {item.DisplayText}";
+        StatusMessage = L.Get("Analysis.Status.StallSelected", item.DisplayText);
     }
 
     private void SetZoom(double startPercent, double endPercent, bool padding = true)
@@ -628,7 +638,7 @@ public partial class AnalysisViewModel : ViewModelBase
         {
             _isLoadingWorkspace = true;
             UpdateAnalysisBusyState();
-            StatusMessage = "Načítám analytická data...";
+            StatusMessage = L.Get("Analysis.Status.LoadingData");
             var cards = await _diskCardRepository.GetAllAsync();
             var all = new ObservableCollection<TestAnalysisSummary>();
             foreach (var card in cards.OrderBy(c => c.ModelName))
@@ -641,7 +651,7 @@ public partial class AnalysisViewModel : ViewModelBase
             AnalysisSummaries = all;
             // Refreshed summaries are new objects; retain a selection only if
             // the underlying TestSession is still present.
-            StatusMessage = $"Načteno {AnalysisSummaries.Count} měření pro analýzu.";
+            StatusMessage = L.Get("Analysis.Status.LoadedCount", AnalysisSummaries.Count);
             SelectedSummary = AnalysisSummaries.FirstOrDefault(s =>
                 s.TestSessionId == previouslySelectedSessionId) ??
                 AnalysisSummaries.FirstOrDefault();
@@ -686,7 +696,7 @@ public partial class AnalysisViewModel : ViewModelBase
                 return;
 
             AnalysisData = result;
-            StatusMessage = result == null ? "Měření nebylo nalezeno." :
+            StatusMessage = result == null ? L.Get("Analysis.Status.MeasurementNotFound") :
                 $"Načten detail testu {summary.TestSessionId}.";
 
             await LoadSmartTrendsAsync(summary.DiskCardId, request);

@@ -148,7 +148,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
     private async Task InitializeAsync()
     {
         Phase = RestorePhase.Scanning;
-        StatusMessage = "Hledám existující zálohy...";
+        StatusMessage = L.Get("Restore.Scanning");
         await ScanForBackupsAsync();
         await ScanTargetDisksAsync();
 
@@ -598,7 +598,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
 
             // Verification phase
             Phase = RestorePhase.Verifying;
-            StatusMessage = "Ověřuji obnovená data...";
+            StatusMessage = L.Get("Restore.Verifying");
             await VerifyRestoreAsync(targetDisk.DrivePath, _restoreCancellation.Token);
 
             Phase = RestorePhase.Completed;
@@ -610,7 +610,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         catch (OperationCanceledException)
         {
             Phase = RestorePhase.Cancelled;
-            StatusMessage = "Obnova přerušena uživatelem.";
+            StatusMessage = L.Get("Restore.Cancelled");
         }
         catch (Exception ex)
         {
@@ -1223,7 +1223,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
     private void CancelRestore()
     {
         _restoreCancellation?.Cancel();
-        StatusMessage = "Přerušuji obnovu...";
+        StatusMessage = L.Get("Restore.Cancelling");
     }
 
     private void GoBack()
