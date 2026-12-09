@@ -3248,5 +3248,9 @@
   "SmartCheck.LogStatus": "Stav",
   "SmartCheck.LogHours": "Hod.",
   "SmartCheck.LogProgress": "Průběh",
-  "SafeDestructive.StartWorkflow": "🛡️ SPUSTIT"
+  "SafeDestructive.StartWorkflow": "🛡️ SPUSTIT",
+  "Analysis.Status.SelectStall": "Vyber stall pro detail.",
+  "Analysis.Status.SummaryLine": "{0} | {1} | {2:g} | známka {3}, skóre {4:F0}",
+  "SmartCheck.Status.LoadingDiskList": "Načítám seznam disků...",
+  "SmartCheck.Status.SmartNoEvaluableData": "SMART data nedostupná – disk neposkytuje hodnotitelná data"
 }

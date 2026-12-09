@@ -346,10 +346,10 @@ public string SelectedTestType
         && HasMeaningfulSmartCertificateData(CurrentSmartData);
     
     // Safe property accessors with fallbacks
-    public string DiskName => SelectedDisk?.DisplayName ?? "Nevybrán žádný disk";
+    public string DiskName => SelectedDisk?.DisplayName ?? L.Get("SmartCheck.Status.NoDiskSelected");
     public string DiskPath => SelectedDisk?.DisplayPath ?? "";
     
-    public string DeviceModel => CurrentSmartData?.DeviceModel ?? "Načítám...";
+    public string DeviceModel => CurrentSmartData?.DeviceModel ?? L.Get("SmartCheck.Status.Loading");
     public string SerialNumber => CurrentSmartData?.SerialNumber ?? "-";
     public string FirmwareVersion => CurrentSmartData?.FirmwareVersion ?? "-";
     public string DeviceType => CurrentSmartData?.DeviceType ?? "Neznámý";
@@ -490,7 +490,7 @@ public string SelectedTestType
         try
         {
             IsLoading = true;
-            StatusMessage = "Načítám seznam disků...";
+            StatusMessage = L.Get("SmartCheck.Status.LoadingDiskList");
             
             var drives = (await _diskDetectionService.GetDrivesAsync()).ToList();
 
@@ -621,7 +621,7 @@ public string SelectedTestType
                         }
 
                         processed++;
-                        StatusMessage = $"Načteno {processed}/{total} disků";
+                        StatusMessage = L.Get("SmartCheck.Status.LoadedDisks", processed, total);
                     });
                 }
                 finally
@@ -649,7 +649,7 @@ public string SelectedTestType
                 ?? Disks.FirstOrDefault(d => !d.IsSystemDisk)
                 ?? Disks.FirstOrDefault();
 
-            StatusMessage = $"Nalezeno {Disks.Count} disků";
+            StatusMessage = L.Get("SmartCheck.Status.DisksFound", Disks.Count);
         }
         catch (Exception ex)
         {
@@ -688,12 +688,12 @@ public string SelectedTestType
         try
         {
             IsChecking = true;
-            StatusMessage = $"Načítám SMART data: {SelectedDisk.DisplayName}";
+            StatusMessage = L.Get("SmartCheck.Status.LoadingSmart", SelectedDisk.DisplayName);
             
             // Skip SMART query if the drive doesn't support SMART
             if (!SelectedDisk.Drive.SupportsSmart)
             {
-                StatusMessage = "SMART data nedostupná – disk nepodporuje SMART (např. USB adaptér)";
+                StatusMessage = L.Get("SmartCheck.Status.SmartUnavailable");
                 CurrentSmartData = null;
                 CurrentQuality = null;
                 await Dispatcher.UIThread.InvokeAsync(() =>
@@ -712,13 +712,13 @@ public string SelectedTestType
             {
                 if (_smartaProvider.LastOperationWasPermissionDenied)
                 {
-                    StatusMessage = "⚠️ SMART data nedostupná – spusťte aplikaci s právy root (sudo)";
+                    StatusMessage = L.Get("SmartCheck.Status.SmartRootRequired");
                     // Permission issue is informative - don't block with error dialog
                     // User can still see disk info and use other features
                 }
                 else
                 {
-                    StatusMessage = "SMART data nedostupná – disk nemusí podporovat SMART (např. USB adaptér)";
+                    StatusMessage = L.Get("SmartCheck.Status.SmartUnavailableGeneric");
                     // SMART unavailability is informative, not an error
                     // The disk may still be perfectly functional
                 }
@@ -755,7 +755,7 @@ public string SelectedTestType
             {
                 // No gradable SMART data (device reports SMART as unavailable) —
                 // keep the grade empty instead of showing a misleading "A".
-                StatusMessage = "SMART data nedostupná – disk neposkytuje hodnotitelná data";
+                StatusMessage = L.Get("SmartCheck.Status.SmartNoEvaluableData");
                 CurrentSmartData = null;
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
@@ -838,7 +838,7 @@ public string SelectedTestType
                 }
                 catch (OperationCanceledException)
                 {
-                    StatusMessage = "Načtení SMART atributů vypršelo";
+                    StatusMessage = L.Get("SmartCheck.Status.AttributeTimeout");
                     return;
                 }
                 catch (Exception ex)
@@ -865,12 +865,12 @@ public string SelectedTestType
                         {
                             CurrentSmartData.SelfTestInProgress = true;
                         }
-                        StatusMessage = "⚠️ Self-test právě běží...";
+                        StatusMessage = L.Get("SmartCheck.Status.SelfTestRunning");
                     }
                 }
                 catch (OperationCanceledException)
                 {
-                    StatusMessage = "Načtení SMART self-test logu vypršelo";
+                    StatusMessage = L.Get("SmartCheck.Status.SelfTestLogTimeout");
                     return;
                 }
                 catch
@@ -880,14 +880,14 @@ public string SelectedTestType
             }
             
             UpdateComputedProperties();
-            StatusMessage = $"SMART načten: {CurrentSmartData?.HealthStatus ?? "-"}";
+            StatusMessage = L.Get("SmartCheck.Status.SmartLoaded", CurrentSmartData?.HealthStatus ?? "-");
             
             // Load raw smartctl output
             _ = RefreshRawOutput();
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = "Načtení SMART dat trvalo příliš dlouho";
+            StatusMessage = L.Get("SmartCheck.Status.SmartLoadTooLong");
         }
         catch (Exception ex)
         {
@@ -1181,7 +1181,7 @@ public string SelectedTestType
                 }
                 else
                 {
-                    StatusMessage = "❌ Nepodařilo se spustit self-test";
+                    StatusMessage = L.Get("SmartCheck.Status.SelfTestStartFailed");
                     await _dialogService.ShowErrorAsync(L.Get("Common.Error"), "Nepodařilo se spustit self-test. Ujistěte se, že disk podporuje SMART.");
                 }
             }
@@ -1631,7 +1631,7 @@ private void UpdateComputedProperties()
             SelfTestProgress = 0;
             SelfTestProgressText = "Self-test probíhá...";
             SelfTestTypeText = string.IsNullOrEmpty(_currentTestType) ? "Self-test" : _currentTestType;
-            StatusMessage = "⏳ Self-test probíhá, sleduji průběh...";
+            StatusMessage = L.Get("SmartCheck.Status.SelfTestMonitoring");
             ClearSelfTestResult();
             
             while (!token.IsCancellationRequested)
@@ -1991,7 +1991,7 @@ private void UpdateComputedProperties()
     {
         // User acknowledges the risk and wants to proceed with testing
         // The warning banner stays visible but the user can now use destructive tests
-        StatusMessage = "⚠️ Uživatel pokračuje přes varování SMART — testování na vlastní riziko.";
+        StatusMessage = L.Get("SmartCheck.Status.UserOverrideWarning");
     }
 
     public void Dispose()

@@ -294,7 +294,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         try
         {
             Phase = BackupPhase.Scanning;
-            StatusMessage = "Načítám SMART data a připravuji zálohování...";
+            StatusMessage = L.Get("Backup.LoadingSmart");
 
             try
             {
@@ -318,7 +318,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             else
             {
                 IsFailureCritical = false;
-                FailureWarning = "Disk je dle SMART zdravý. Záloha je preventivní.";
+                FailureWarning = L.Get("Backup.SmartHealthy");
             }
 
             await DetectFilesystemAccessAsync();
@@ -383,7 +383,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 {
                     IsRawModeForced = true;
                     SelectedMode = BackupMode.RawImage;
-                    StatusMessage = "Disk není přístupný na úrovni souborů — pouze raw obraz.";
+                    StatusMessage = L.Get("Backup.FSNotReadable");
                 }
             }
         }
@@ -391,7 +391,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         {
             IsRawModeForced = true;
             SelectedMode = BackupMode.RawImage;
-            StatusMessage = "Nelze detekovat souborový systém — raw obraz bude použit.";
+            StatusMessage = L.Get("Backup.FSDetectFailed");
         }
 
         await Task.CompletedTask;
@@ -508,7 +508,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         {
             IsRawModeForced = true;
             SelectedMode = BackupMode.RawImage;
-            StatusMessage = "Nelze detekovat souborový systém — raw obraz bude použit.";
+            StatusMessage = L.Get("Backup.FSDetectFailed");
         }
     }
 
@@ -1003,11 +1003,11 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
     private async Task ScanSourceAsync()
     {
         Phase = BackupPhase.Scanning;
-        StatusMessage = "Skenuji zdrojový disk...";
+        StatusMessage = L.Get("Backup.Scanning");
         await ScanSourceFoldersAsync();
         CalculateSpaceRequirements();
         Phase = BackupPhase.Ready;
-        StatusMessage = "Skenování dokončeno.";
+        StatusMessage = L.Get("Backup.ScanComplete");
     }
 
     private async Task StartBackupAsync()
@@ -1034,7 +1034,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         _sourceUnreadableBytes = 0;
         _completedVhdxPath = _completedRawPath = null;
         Phase = BackupPhase.Running;
-        StatusMessage = "Zálohování běží...";
+        StatusMessage = L.Get("Backup.Running");
 
         try
         {
@@ -1068,7 +1068,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         catch (OperationCanceledException)
         {
             Phase = BackupPhase.Cancelled;
-            StatusMessage = "Záloha přerušena uživatelem.";
+            StatusMessage = L.Get("Backup.Cancelled");
         }
         catch (Exception ex)
         {
@@ -1671,7 +1671,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
     private void CancelBackup()
     {
         _backupCancellation?.Cancel();
-        StatusMessage = "Přerušuji zálohu...";
+        StatusMessage = L.Get("Backup.Cancelling");
     }
 
     private void GoBack()

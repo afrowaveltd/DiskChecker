@@ -3248,5 +3248,9 @@
   "SmartCheck.LogStatus": "Status",
   "SmartCheck.LogHours": "Hours",
   "SmartCheck.LogProgress": "Progress",
-  "SafeDestructive.StartWorkflow": "🛡️ START"
+  "SafeDestructive.StartWorkflow": "🛡️ START",
+  "Analysis.Status.SelectStall": "Select a stall for details.",
+  "Analysis.Status.SummaryLine": "{0} | {1} | {2:g} | grade {3}, score {4:F0}",
+  "SmartCheck.Status.LoadingDiskList": "Loading disk list...",
+  "SmartCheck.Status.SmartNoEvaluableData": "SMART data unavailable – the drive does not provide usable data"
 }
