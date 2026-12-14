@@ -367,6 +367,12 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
                 return;
             }
 
+            if (update.RecoveryState != SanitizationRecoveryState.None)
+            {
+                state.Phase = update.StatusDetail ?? SanitizationRecoveryMessages.Describe(update.RecoveryState);
+                state.EtaText = "—";
+                return;
+            }
             state.Percent = Math.Min(99, phaseBase + (update.ProgressPercent / 100d * phaseSpan));
             state.Phase = update.Phase;
             state.SpeedText = TuiFormats.Speed(update.CurrentSpeedMBps);
@@ -413,6 +419,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
                 cancellationToken).ConfigureAwait(false);
 
             Volatile.Write(ref finished, true);
+            cancellationToken.ThrowIfCancellationRequested();
             if (phaseIndex == 1)
             {
                 _sanitize1 = result;

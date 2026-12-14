@@ -212,6 +212,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     [ObservableProperty] private string _smartChangeDetails = string.Empty;
 
     // ── Disk recovery ──
+    private SanitizationRecoveryState _activeRecoveryState;
     [ObservableProperty] private bool _isDiskRecoveryActive;
     [ObservableProperty] private string _diskRecoveryStatus = string.Empty;
     [ObservableProperty] private int _diskRecoverySecondsRemaining;
@@ -578,6 +579,11 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         _testCancellation = new CancellationTokenSource();
         _testStartTime = DateTime.UtcNow;
         IsTesting = true;
+        _activeRecoveryState = SanitizationRecoveryState.None;
+        IsDiskRecoveryActive = false;
+        DiskRecoveryStatus = string.Empty;
+        DiskDisappearanceCount = 0;
+        DiskDisappearanceLog = string.Empty;
         IsCompleted = false;
         WasAborted = false;
         HasResults = false;
@@ -662,6 +668,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 }
             }
 
+            IsDiskRecoveryActive = false;
+            _activeRecoveryState = SanitizationRecoveryState.None;
             IsTesting = false;
             _temperatureMonitor.StopMonitoring();
             _testCancellation?.Dispose();
@@ -672,8 +680,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     [RelayCommand]
     private void CancelTest()
     {
-        _testCancellation?.Cancel();
         SetLocalizedStatus("DestructiveTest.Status.Interrupting");
+        _testCancellation?.Cancel();
     }
 
     [RelayCommand]
@@ -960,6 +968,16 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 volumeLabel: "",
                 new CallbackProgress<SanitizationProgress>(p =>
                 {
+                    if (p.RecoveryState != SanitizationRecoveryState.None)
+                    {
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_disposed || !IsTesting || !ReferenceEquals(_sanitizeCounters, counters)) return;
+                            ApplyRecoveryProgress(1, p.RecoveryState, ct);
+                        });
+                        return; // Control states are not measured samples or checkpoints.
+                    }
+                    if (ct.IsCancellationRequested) return;
                     TryRecoveryUpdate(j => j.Checkpoint(
                         p.IsReadVerifyPhase ? "Sanitize1_ReadVerify" : "Sanitize1_Write",
                         p.BytesProcessed, p.TotalBytes, p.ProgressPercent, p.Errors));
@@ -975,7 +993,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
+                        if (_disposed || !IsTesting || ct.IsCancellationRequested || !ReferenceEquals(_sanitizeCounters, counters)) return;
+                        ResumeRecoveryDisplay(p);
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[1].ProgressPercent = p.ProgressPercent;
                         SetLivePhaseDetail(1, () => FormatSanitizationProgressDetail(p));
@@ -1070,6 +1089,16 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 volumeLabel: "",
                 new CallbackProgress<SanitizationProgress>(p =>
                 {
+                    if (p.RecoveryState != SanitizationRecoveryState.None)
+                    {
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (_disposed || !IsTesting || !ReferenceEquals(_sanitizeCounters, counters)) return;
+                            ApplyRecoveryProgress(5, p.RecoveryState, ct);
+                        });
+                        return; // Control states are not measured samples or checkpoints.
+                    }
+                    if (ct.IsCancellationRequested) return;
                     TryRecoveryUpdate(j => j.Checkpoint(
                         p.IsReadVerifyPhase ? "Sanitize2_ReadVerify" : "Sanitize2_Write",
                         p.BytesProcessed, p.TotalBytes, p.ProgressPercent, p.Errors));
@@ -1085,7 +1114,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_disposed || !ReferenceEquals(_sanitizeCounters, counters)) return;
+                        if (_disposed || !IsTesting || ct.IsCancellationRequested || !ReferenceEquals(_sanitizeCounters, counters)) return;
+                        ResumeRecoveryDisplay(p);
                         CurrentPhaseProgress = p.ProgressPercent;
                         Phases[5].ProgressPercent = p.ProgressPercent;
                         SetLivePhaseDetail(5, () => FormatSanitizationProgressDetail(p));
@@ -1283,6 +1313,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             CurrentPhaseName = L.Get(PhaseKeys[_displayPhaseIndex]);
         if (_statusKey is { } keyStatus)
             SetLocalizedStatus(keyStatus, _statusArgs);
+        if (_activeRecoveryState != SanitizationRecoveryState.None)
+            DiskRecoveryStatus = L.Get("DestructiveTest.Recovery." + _activeRecoveryState);
         SanitizeChartTitle = L.Get(IsSanitizePass2 ? "DestructiveTest.SanitizeChart2" : "DestructiveTest.SanitizeChart1");
         if (_sanitizeCounters is { } counters)
             UpdateSanitizationCounters(counters);
@@ -2285,100 +2317,45 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     //  Disk recovery
     // ──────────────────────────────────────────────
 
-    /// <summary>
-    /// Waits for a disappeared disk to reappear, with countdown and re-initialization attempts.
-    /// Called when I/O operations fail with device-not-found errors.
-    /// </summary>
-    private async Task<bool> RecoverDiskAsync(CancellationToken ct)
+    // The sanitizer owns all recovery I/O and identity checks. This view
+    // displays the shared state without probing/reopening a disk itself.
+    private void ApplyRecoveryProgress(int phase, SanitizationRecoveryState state, CancellationToken ct)
     {
-        DiskDisappearanceCount++;
-        var disappearanceTime = DateTime.UtcNow;
-        var logEntry = $"[{disappearanceTime:HH:mm:ss}] Disk zmizel (výskyt #{DiskDisappearanceCount})";
+        if (ct.IsCancellationRequested && state is not (SanitizationRecoveryState.Cancelling or SanitizationRecoveryState.CancelDisconnectUsb))
+            return;
 
-        DiskDisappearanceLog = string.IsNullOrEmpty(DiskDisappearanceLog)
-            ? logEntry
-            : DiskDisappearanceLog + "\n" + logEntry;
+        if (_activeRecoveryState == SanitizationRecoveryState.None)
+            _temperatureMonitor.StopMonitoring();
 
-        IsDiskRecoveryActive = true;
-        DiskRecoveryStatus = "🔍 Disk přestal odpovídat – čekám na obnovení...";
-
-        const int recoveryTimeoutSeconds = 600; // 10 minutes
-        const int checkIntervalSeconds = 5;
-
-        for (int remaining = recoveryTimeoutSeconds; remaining > 0; remaining -= checkIntervalSeconds)
+        if (state == SanitizationRecoveryState.ReconnectUsb && _activeRecoveryState != state)
         {
-            ct.ThrowIfCancellationRequested();
-
-            DiskRecoverySecondsRemaining = remaining;
-            DiskRecoveryCountdown = $"⏳ Čekám {remaining / 60:D2}:{remaining % 60:D2}";
-
-            // Check if disk reappeared
-            try
-            {
-                var drives = System.IO.DriveInfo.GetDrives();
-                var found = drives.Any(d =>
-                    d.Name.StartsWith(SelectedDrive!.Path, StringComparison.OrdinalIgnoreCase) ||
-                    d.Name.Equals(SelectedDrive!.Path, StringComparison.OrdinalIgnoreCase));
-
-                if (!found)
-                {
-                    // Try raw device check
-                    try
-                    {
-                        using var fs = System.IO.File.OpenRead(SelectedDrive!.Path);
-                        found = true;
-                    }
-                    catch (System.IO.FileNotFoundException) { found = false; }
-                    catch (System.IO.IOException) { found = false; }
-                }
-
-                if (found)
-                {
-                    DiskRecoveryStatus = "✅ Disk nalezen – pokouším se o re-inicializaci...";
-                    DiskRecoveryCountdown = "Re-inicializace...";
-
-                    // Wait a moment for the OS to stabilize
-                    await Task.Delay(2000, ct);
-
-                    // Try to re-initialize
-                    try
-                    {
-                        // Re-read SMART (only if drive supports SMART)
-                        if (SelectedDrive!.SupportsSmart)
-                        {
-                            var smarta = await _smartaProvider.GetSmartaDataAsync(SelectedDrive.Path, ct);
-                            if (smarta != null)
-                            {
-                                _smartBaseline = smarta;
-                                SmartBaselineSummary = FormatSmartSummary(smarta, "Po recovery");
-                            }
-                        }
-
-                        DiskRecoveryStatus = "✅ Disk obnoven – pokračuji v testu";
-                        DiskDisappearanceLog += $"\n[{DateTime.UtcNow:HH:mm:ss}] Disk obnoven po {DiskDisappearanceCount}. výskytu (čekalo se {(recoveryTimeoutSeconds - remaining)}s)";
-                        IsDiskRecoveryActive = false;
-                        return true;
-                    }
-                    catch
-                    {
-                        DiskRecoveryStatus = "⚠️ Disk nalezen, ale re-inicializace selhala – zkouším dál...";
-                    }
-                }
-            }
-            catch
-            {
-                // Detection itself failed – disk or controller is gone
-            }
-
-            await Task.Delay(checkIntervalSeconds * 1000, ct);
+            DiskDisappearanceCount++;
+            DiskDisappearanceLog += $"[{DateTime.UtcNow:HH:mm:ss}] {L.Get("DestructiveTest.Recovery.ReconnectUsb")}\n";
         }
+        if (state == SanitizationRecoveryState.ResumingRead && _activeRecoveryState != state)
+            DiskDisappearanceLog += $"[{DateTime.UtcNow:HH:mm:ss}] {L.Get("DestructiveTest.Recovery.ResumingRead")}\n";
 
-        // Timeout – disk never came back
-        DiskRecoveryStatus = "❌ Disk se nevrátil do 10 minut – test končí";
-        DiskRecoveryCountdown = "Timeout";
-        DiskDisappearanceLog += $"\n[{DateTime.UtcNow:HH:mm:ss}] Recovery timeout – disk se nevrátil";
+        _activeRecoveryState = state;
+        IsDiskRecoveryActive = true;
+        var key = "DestructiveTest.Recovery." + state;
+        DiskRecoveryStatus = L.Get(key);
+        SetLocalizedStatus(key);
+        SetLivePhaseDetail(phase, () => L.Get(key));
+        UpdateOverallProgress();
+        EstimatedRemaining = "—";
+    }
+
+    private void ResumeRecoveryDisplay(SanitizationProgress progress)
+    {
+        if (_activeRecoveryState == SanitizationRecoveryState.None || !progress.IsReadVerifyPhase || progress.IsStalled)
+            return;
+        _activeRecoveryState = SanitizationRecoveryState.None;
         IsDiskRecoveryActive = false;
-        return false;
+        DiskRecoveryStatus = string.Empty;
+        SetLocalizedStatus("DestructiveTest.Detail.Read");
+        if (SelectedDrive is { } drive)
+            _temperatureMonitor.Start(drive.Path, drive.SupportsSmart,
+                _smartBaseline?.DeviceType, ResolveSmartTemperatureThreshold(_smartBaseline));
     }
 
     // ──────────────────────────────────────────────

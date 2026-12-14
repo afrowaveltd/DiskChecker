@@ -103,7 +103,7 @@
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" FontSize="12"
                                    Foreground="{DynamicResource ThemeTextPrimaryBrush}"
-                                   TextTrimming="CharacterEllipsis"/>
+                                   TextWrapping="Wrap"/>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
                             <TextBlock FontSize="11" Foreground="{DynamicResource ThemeTextSecondaryBrush}">
                                 <Run Text="⏱ "/>
@@ -382,12 +382,6 @@
                                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
-                        <Border Grid.Column="2" Background="{DynamicResource ThemeSecondaryBackgroundBrush}"
-                                CornerRadius="6" Padding="10,6">
-                            <TextBlock Text="{Binding DiskRecoveryCountdown}" FontSize="16" FontWeight="Bold"
-                                       Foreground="{DynamicResource ThemePrimaryBrush}"
-                                       HorizontalAlignment="Center"/>
-                        </Border>
                     </Grid>
                     <!-- Disappearance log -->
                     <Border Background="{DynamicResource ThemeSecondaryBackgroundBrush}"

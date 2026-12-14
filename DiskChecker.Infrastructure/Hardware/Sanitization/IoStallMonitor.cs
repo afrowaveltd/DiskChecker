@@ -149,7 +149,7 @@ internal static class IoStallMonitor
 
                 // Both requests must finish before either handle or buffer can
                 // be released. Never issue another data read during this drain.
-                ReportDrain();
+                if (!both.IsCompleted || resetStarted) ReportDrain();
                 while (!both.IsCompleted)
                 {
                     if (await Task.WhenAny(both, Task.Delay(interval)).ConfigureAwait(false) == both)
