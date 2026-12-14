@@ -1,3 +1,9 @@
+# Rescue roadmap coordination — 2026-12-14
+
+CopyMe planning commit 7993c4c8d452f047e8c944ffd71d8c0c2643e23d records owner-approved Linux-first offline rescue, broad driver support/import, Windows PE fallback and portable capture. CopyMe first; independent VHDX safety work remains ready. No code, tests, media or release produced in this documentation change. DiskChecker baseline 6db04125229494df9e97027dcffd4acec40a7abd. Next DC-B01 if working here; otherwise upstream CM-01. See DevelopmentHandoff.md.
+
+---
+
 # Active status — 2026-12-14 — backup and CopyMe release amendment
 
 Baseline: master `6429e2c7c0a8d017e55d263c6b4158342e19cbe5`. PR #53 merged at this SHA; exact PR head fff963c30495f3a171f2a0c4341ebce77f7d0192 passed four workflows (49249233439, 49249233467, 49249233442, 49249233455). Maintainer is testing the affected USB disk; no physical acceptance yet. Older #53 draft/pending notes below are historical.

@@ -1,3 +1,9 @@
+# Upstream rescue coordination — 2026-12-14
+
+Owner prefers finishing CopyMe before integration. Read upstream [rescue design](https://github.com/afrowaveltd/CopyMe/blob/main/docs/RESCUE_ENVIRONMENT.md) and CM-09–19. Do not start downstream implementation against an unverified API; independent DC-B01–03 remain actionable. Preserve optional future external research interfaces without adding RC/MCP dependencies. No physical operations or release authorized.
+
+---
+
 # Development handoff — 2026-12-14
 
 Read AGENTS.md, IMPLEMENTATION_PLAN.md (new cross-project amendment first), IMPLEMENTATION_STATUS.md and relevant scoped status. The owner wants RC-style agents continuing approved tasks without repeated prompts.

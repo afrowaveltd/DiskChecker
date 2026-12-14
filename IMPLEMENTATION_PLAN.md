@@ -1,3 +1,9 @@
+# CopyMe rescue dependency clarification — 2026-12-14
+
+Owner direction: finish CopyMe first, including its supported offline system-disk rescue workflows, then integrate its verified pinned library into DiskChecker. Independent DC-B01–03 VHDX and restoration safety corrections may proceed now. Upstream [plan](https://github.com/afrowaveltd/CopyMe/blob/main/IMPLEMENTATION_PLAN.md) and [rescue design](https://github.com/afrowaveltd/CopyMe/blob/main/docs/RESCUE_ENVIRONMENT.md) add CM-09–19: Linux-first bootable USB, UEFI/BIOS, broad hardware drivers/import, portable image/journal, Windows PE acquisition fallback and end-to-end acceptance. CM-17 firmware access is exploratory, not a mandatory capability. Do not duplicate the rescue environment or driver engine inside DiskChecker. DC-CM01 contract coordination can proceed; DC-CM02 integration waits for relevant verified upstream gates including CM-19. No runtime AI/MCP or RCommander dependency is introduced; future external driver research may use optional versioned inventory/catalog contracts only. Existing A0–A4 and DC-B/DC-CM gates remain in force.
+
+---
+
 # Active cross-project release amendment — 2026-12-14 (owner direction)
 
 The owner expands Avalonia 1.0 acceptance to include safe backup/restore and intelligent disk migration/rescue using [CopyMe](https://github.com/afrowaveltd/CopyMe). This narrow scope amendment supersedes the older feature freeze only for this work; existing A0–A4 gates and Avalonia → TUI → web 2.0 release order remain. No release authorization. CopyMe remains independently usable and does not depend on DiskChecker; DiskChecker consumes a pinned, verified upstream capability, with no circular dependency. See [CopyMe plan](https://github.com/afrowaveltd/CopyMe/blob/main/IMPLEMENTATION_PLAN.md) and [handoff](https://github.com/afrowaveltd/CopyMe/blob/main/DevelopmentHandoff.md).
