@@ -169,6 +169,66 @@ public class IoStallMonitorTests
         await Assert.ThrowsAsync<TimeoutException>(() => task);
     }
 
+    [Fact]
+    public async Task TimeoutStartsRecoveryBeforeBlockedReadCompletesAndDrainsBoth()
+    {
+        var read = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reset = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resetEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ct = TestContext.Current.CancellationToken;
+        var operation = IoStallMonitor.ExecuteAsync(_ => read.Task,
+            (elapsed, stall) => CreateProgress(0, elapsed, stall),
+            progress: null, logger: null, phase: "ReadTransition", offsetBytes: 0,
+            cancellationToken: ct, reportInterval: TimeSpan.FromMilliseconds(10),
+            operationTimeout: TimeSpan.FromMilliseconds(40), drainOnCancellation: true,
+            timeoutRecovery: async _ =>
+            {
+                resetEntered.TrySetResult(true);
+                await reset.Task;
+            },
+            usbReadTransition: true);
+        try
+        {
+            await resetEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            Assert.False(operation.IsCompleted);
+            read.TrySetResult(64);
+            Assert.False(operation.IsCompleted);
+        }
+        finally
+        {
+            read.TrySetResult(64);
+            reset.TrySetResult(true);
+        }
+        await Assert.ThrowsAsync<TimeoutException>(() => operation);
+    }
+
+    [Fact]
+    public async Task ExplicitCancellationNeverStartsAutomaticReset()
+    {
+        using var cts = new CancellationTokenSource();
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var read = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resets = 0;
+        var task = IoStallMonitor.ExecuteAsync(_ =>
+        {
+            entered.TrySetResult(true);
+            return read.Task;
+        }, (elapsed, stall) => CreateProgress(0, elapsed, stall), null, null,
+            "ReadTransition", 0, cts.Token,
+            reportInterval: TimeSpan.FromMilliseconds(10), drainOnCancellation: true,
+            timeoutRecovery: _ => { Interlocked.Increment(ref resets); return Task.CompletedTask; },
+            usbReadTransition: true);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            cts.Cancel();
+            Assert.False(task.IsCompleted);
+        }
+        finally { read.TrySetResult(64); }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
+        Assert.Equal(0, resets);
+    }
+
     private static SanitizationProgress CreateProgress(long bytesProcessed, TimeSpan elapsed, TimeSpan stall)
     {
         return new SanitizationProgress

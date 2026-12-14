@@ -1115,6 +1115,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       var phaseStarted = DateTime.UtcNow;
       var reading = false;
       var active = true;
+      var recoveryVisible = false;
       TryRecoveryUpdate(j => j.Checkpoint("Sanitize_" + writeIndex + "_write", 0, capacity, 0));
 
       // The service runs on a worker; keep progress application serialized with
@@ -1124,6 +1125,23 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          Dispatcher.UIThread.InvokeAsync(() =>
          {
             if (_disposed || !active) return;
+            if (p.RecoveryState != SanitizationRecoveryState.None)
+            {
+               if (!recoveryVisible) _temperatureMonitor.StopMonitoring();
+               recoveryVisible = true;
+               TestPhaseDetail = StatusMessage = L.Get("DestructiveTest.Recovery." + p.RecoveryState);
+               TestEtaText = "—";
+               return; // Recovery status is not a measurement.
+            }
+            if (ct.IsCancellationRequested) return;
+            if (recoveryVisible && p.IsReadVerifyPhase && !p.IsStalled)
+            {
+               recoveryVisible = false;
+               StatusMessage = L.Get("SafeDestructive.Status.RunningTest");
+               if (SelectedDrive is { } drive)
+                  _temperatureMonitor.Start(drive.Path, drive.SupportsSmart,
+                     _smartBefore?.DeviceType, ResolveSmartTemperatureThreshold(_smartBefore));
+            }
             if (!p.IsWritePhase && !p.IsReadVerifyPhase)
             {
                if (!string.IsNullOrWhiteSpace(p.StatusDetail)) TestPhaseDetail = p.StatusDetail;
@@ -2574,6 +2592,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
    private void Cancel()
    {
+      StatusMessage = L.Get("DestructiveTest.Status.Interrupting");
       _cts?.Cancel();
       Log("⏹ Zrušení požadováno...");
    }

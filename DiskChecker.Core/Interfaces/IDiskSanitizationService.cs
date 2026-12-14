@@ -243,6 +243,9 @@ public class SanitizationProgress
     /// </summary>
     public string? StatusDetail { get; set; }
 
+    /// <summary>Recovery/control state, not a measured throughput sample.</summary>
+    public SanitizationRecoveryState RecoveryState { get; set; }
+
     public bool IsWritePhase =>
         PhaseKind == SanitizationProgressPhase.Write ||
         Phase.StartsWith("Write zeros", StringComparison.Ordinal);
@@ -250,6 +253,35 @@ public class SanitizationProgress
     public bool IsReadVerifyPhase =>
         PhaseKind == SanitizationProgressPhase.ReadVerify ||
         Phase.StartsWith("Read and verify", StringComparison.Ordinal);
+}
+
+/// <summary>Observable recovery state while a sanitization session remains active.</summary>
+public enum SanitizationRecoveryState
+{
+    None,
+    Draining,
+    ResettingUsb,
+    DisconnectUsb,
+    ReconnectUsb,
+    ResumingRead,
+    Cancelling,
+    CancelDisconnectUsb
+}
+
+/// <summary>Fallback text for non-localized progress consumers.</summary>
+public static class SanitizationRecoveryMessages
+{
+    public static string Describe(SanitizationRecoveryState state) => state switch
+    {
+        SanitizationRecoveryState.Draining => "I/O timed out; waiting for the driver to release the request.",
+        SanitizationRecoveryState.ResettingUsb => "Attempting recovery of the tested USB device. No new read has started.",
+        SanitizationRecoveryState.DisconnectUsb => "Disconnect only the tested USB disk. Leave it disconnected until asked to reconnect.",
+        SanitizationRecoveryState.ReconnectUsb => "Reconnect the same USB disk to its original port. Waiting for the original device path.",
+        SanitizationRecoveryState.ResumingRead => "Original USB disk verified. Resuming read verification from byte zero.",
+        SanitizationRecoveryState.Cancelling => "Stop requested. Waiting for the driver to release pending I/O.",
+        SanitizationRecoveryState.CancelDisconnectUsb => "Stop requested. If still blocked, disconnect only the tested USB disk. Do not reconnect until the test stops.",
+        _ => string.Empty
+    };
 }
 
 public enum SanitizationProgressPhase

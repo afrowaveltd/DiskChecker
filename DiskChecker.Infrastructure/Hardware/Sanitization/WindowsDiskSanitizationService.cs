@@ -23,6 +23,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
 {
     private readonly ILogger<WindowsDiskSanitizationService>? _logger;
     private readonly ISettingsService? _settingsService;
+    private readonly ISmartaProvider? _smartaProvider;
     private const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x70140;
     private const int BUFFER_SIZE = 64 * 1024 * 1024; // 64 MB buffer
     private const int DefaultUsbRecoveryMaxRetries = 2;
@@ -31,10 +32,12 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
 
     public WindowsDiskSanitizationService(
         ILogger<WindowsDiskSanitizationService>? logger = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        ISmartaProvider? smartaProvider = null)
     {
         _logger = logger;
         _settingsService = settingsService;
+        _smartaProvider = smartaProvider;
     }
 
     /// <summary>
@@ -101,6 +104,17 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                 _logger.LogInformation("Starting disk sanitization for {DevicePath}", devicePath);
             }
 
+            // Fresh media identity must be captured before the exclusive raw handle.
+            // Failure disables reopening, not ordinary same-handle testing.
+            DiskChecker.Core.Models.SmartaData? originalSmart = null;
+            if (_smartaProvider != null)
+            {
+                try { originalSmart = await _smartaProvider.GetFreshSmartaDataAsync(devicePath, cancellationToken); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { _logger?.LogWarning(ex, "USB reconnect identity unavailable."); }
+            }
+            bool reopened = false;
+
             // Phase 1: Dismount all volumes on the disk
             progress?.Report(new SanitizationProgress
             {
@@ -131,6 +145,17 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
             {
                 if (rawHandle.IsInvalid)
                     throw CreateIoException(Marshal.GetLastWin32Error(), "CreateFile");
+                var usbDescriptor = (await IoStallMonitor.ExecuteAsync(
+                    token => WindowsSynchronousIo.RunAsync(() => WindowsUsbReadRecovery.QueryDescriptor(rawHandle), token),
+                    (elapsed, stall) => CreateStalledProgress(SanitizationProgressPhase.Other, "USB recovery identity",
+                        0, diskSize, 0, elapsed, elapsed, stall),
+                    progress, _logger, "USB recovery identity", 0, cancellationToken,
+                    operationTimeout: TimeSpan.FromSeconds(15), drainOnCancellation: true)).Value;
+                var reopenIdentity = usbDescriptor != null && originalSmart is { IsFromCache: false, IsDiagnosticInvalid: false }
+                    ? UsbReadIdentity.Bind(usbDescriptor.Serial, usbDescriptor.Capacity,
+                        originalSmart.SerialNumber, originalSmart.TotalSize, diskSize)
+                    : null;
+
                 // Phase 2: Write zeros
                 progress?.Report(new SanitizationProgress
                 {
@@ -166,7 +191,9 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     TotalBytes = diskSize
                 });
 
-                var readResult = await ReadAndVerifyAsync(rawHandle, diskSize, progress, cancellationToken);
+                var readResult = await ReadAndVerifyAsync(rawHandle, devicePath, diskSize, usbDescriptor != null,
+                    reopenIdentity, progress, cancellationToken);
+                reopened = readResult.Reopened;
                 result.ErrorDetails.AddRange(readResult.ErrorDetails);
 
 
@@ -181,6 +208,14 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     return result;
                 }
 
+            }
+
+            // A reconnected handle is read-only. Path-based partitioning is a
+            // separate destructive operation and requires fresh caller confirmation.
+            if (reopened && createPartition)
+            {
+                result.ErrorMessage = "Read verification completed after USB reconnect. Confirm partition creation separately.";
+                return result;
             }
 
             // Phase 4: Create GPT partition
@@ -635,7 +670,10 @@ offline disk";
 
     private async Task<SanitizationPhaseResult> ReadAndVerifyAsync(
         SafeFileHandle handle,
+        string devicePath,
         long diskSize,
+        bool isUsb,
+        UsbReadIdentity? reopenIdentity,
         IProgress<SanitizationProgress>? progress,
         CancellationToken cancellationToken)
     {
@@ -644,6 +682,10 @@ offline disk";
         var buffer = new byte[BUFFER_SIZE];
         long bytesRead = 0;
         double smoothedSpeed = 0;
+        SafeFileHandle? replacement = null;
+        var currentHandle = handle;
+        var resetAttempts = 0;
+        bool resetAccepted = false;
 
         try
         {
@@ -657,33 +699,63 @@ offline disk";
                 var bytesToRead = (int)Math.Min(BUFFER_SIZE, diskSize - bytesRead);
                 var chunk = await ReadTransitionRecovery.ExecuteAsync(
                     bytesRead,
-                    token => IoStallMonitor.ExecuteAsync(
-                    ioToken => ExecuteIoWithUsbRecoveryAsync(
-                        () => ReadFileAsync(handle, buffer, bytesToRead, bytesRead, ioToken),
-                        phase: "Read",
-                        bytesRead,
-                        progress,
-                        result,
-                        ioToken),
-                    (operationElapsed, stallDuration) => CreateStalledProgress(
-                        SanitizationProgressPhase.ReadVerify,
-                        "Read and verify",
-                        bytesRead,
-                        diskSize,
-                        result.Errors,
-                        stopwatch.Elapsed,
-                        operationElapsed,
-                        stallDuration),
-                    progress,
-                    _logger,
-                    "Read",
-                    bytesRead,
-                    token,
-                    operationTimeout: bytesRead == 0 ? TimeSpan.FromSeconds(60) : null,
-                    drainOnCancellation: true),
-                    token => TryRecoverReadTransitionAsync(handle, diskSize, result, stopwatch, progress, token),
-                    recoveryRetries,
-                    cancellationToken);
+                    token =>
+                    {
+                        resetAccepted = false;
+                        var allowReset = bytesRead == 0 && isUsb && replacement == null && resetAttempts < recoveryRetries;
+                        return IoStallMonitor.ExecuteAsync(
+                            ioToken => bytesRead == 0 && isUsb
+                                ? ReadFileAsync(currentHandle, buffer, bytesToRead, bytesRead, ioToken)
+                                : ExecuteIoWithUsbRecoveryAsync(
+                                    () => ReadFileAsync(currentHandle, buffer, bytesToRead, bytesRead, ioToken),
+                                    "Read", bytesRead, progress, result, ioToken),
+                            (elapsed, stall) => CreateStalledProgress(SanitizationProgressPhase.ReadVerify,
+                                "Read and verify", bytesRead, diskSize, result.Errors, stopwatch.Elapsed, elapsed, stall),
+                            progress, _logger, "Read", bytesRead, token,
+                            operationTimeout: bytesRead == 0 ? TimeSpan.FromSeconds(60) : null,
+                            drainOnCancellation: true,
+                            timeoutRecovery: allowReset ? async resetToken =>
+                            {
+                                resetAttempts++;
+                                resetAccepted = await WindowsSynchronousIo.RunAsync(
+                                    () => WindowsUsbReadRecovery.ResetOriginal(currentHandle), resetToken);
+                            } : null,
+                            usbReadTransition: bytesRead == 0 && isUsb);
+                    },
+                    async token =>
+                    {
+                        if (!resetAccepted) return false;
+                        result.ErrorDetails.Add(new SanitizationErrorDetail
+                        {
+                            Phase = "ReadTransition", ErrorCode = "USB_TRANSITION_RECOVERY",
+                            Message = "Device-scoped USB reset accepted; retrying the original handle.", OffsetBytes = 0
+                        });
+                        await Task.Delay(TimeSpan.FromSeconds(2), token);
+                        return true;
+                    },
+                    recoveryRetries, cancellationToken,
+                    additionalFailure: ex => isUsb && ex is IOException io
+                        && (IsUsbCommunicationIssue(io) || IsDeviceDisappearedError(io)),
+                    reconnect: isUsb ? async token =>
+                    {
+                        // Both the read and reset have drained. Never close or
+                        // replace the original handle while either is in flight.
+                        if (reopenIdentity == null)
+                            throw new IOException("USB reconnect refused: the original handle did not expose a reliable media serial matching fresh SMART and capacity. Restart the test after reconnecting.");
+                        handle.Dispose();
+                        replacement = await WaitForUsbReconnectAsync(devicePath, reopenIdentity,
+                            diskSize, stopwatch, progress, token);
+                        currentHandle = replacement;
+                        result.Reopened = true;
+                        result.ErrorDetails.Add(new SanitizationErrorDetail
+                        {
+                            Phase = "ReadTransition", ErrorCode = "USB_RECONNECTED",
+                            Message = "Original media identity verified on a new read-only handle; read verification resumed at byte zero.",
+                            OffsetBytes = 0
+                        });
+                        ReportRecovery(SanitizationRecoveryState.ResumingRead, diskSize, stopwatch, progress);
+                        return true;
+                    } : null);
                 var bytesReadThisChunk = chunk.Value;
 
                 // Guard against infinite loop: if the device returns 0 bytes,
@@ -821,6 +893,7 @@ offline disk";
             result.Duration = stopwatch.Elapsed;
             _logger?.LogError(ex, "Error reading/verifying disk");
          }
+        finally { replacement?.Dispose(); }
 
         return result;
     }
@@ -1301,83 +1374,64 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         }, cancellationToken);
     }
 
-    private async Task<bool> TryRecoverReadTransitionAsync(
-        SafeFileHandle handle, long diskSize, SanitizationPhaseResult result,
-        Stopwatch stopwatch, IProgress<SanitizationProgress>? progress, CancellationToken ct)
+    private static void ReportRecovery(SanitizationRecoveryState state, long diskSize,
+        Stopwatch stopwatch, IProgress<SanitizationProgress>? progress)
     {
-        ct.ThrowIfCancellationRequested();
-        // This is a device-scoped storage request, never a bus or hub reset.
-        // Query the actual open handle; USB must be positively identified.
-        progress?.Report(new SanitizationProgress
-        {
-            PhaseKind = SanitizationProgressPhase.ReadVerify,
-            Phase = "Read and verify", BytesProcessed = 0, TotalBytes = diskSize,
-            IsStalled = true, IsWaitingForDevice = true,
-            StatusDetail = "First read timed out; attempting recovery on the original device."
-        });
-        var reset = await IoStallMonitor.ExecuteAsync(
-            token => WindowsSynchronousIo.RunAsync(() => TryResetUsbStorage(handle, token), token),
-            (elapsed, stall) =>
-            {
-                var sample = CreateStalledProgress(SanitizationProgressPhase.ReadVerify, "Read and verify",
-                    0, diskSize, result.Errors, stopwatch.Elapsed, elapsed, stall);
-                sample.StatusDetail = "USB transition recovery: querying/resetting the original device.";
-                return sample;
-            },
-            progress, _logger, "USB read transition recovery", 0, ct,
-            operationTimeout: TimeSpan.FromSeconds(30), drainOnCancellation: true);
-
-        if (reset.Value == UsbResetOutcome.NotUsbOrUnknown)
-        {
-            _logger?.LogWarning("Read transition recovery refused: the original device could not be verified as USB storage.");
-            return false;
-        }
-
-        var detail = reset.Value == UsbResetOutcome.Accepted
-            ? "Device-scoped USB storage reset accepted; retrying the first read on the original handle."
-            : "USB storage reset unsupported or refused; retrying the first read on the original handle.";
-        result.ErrorDetails.Add(new SanitizationErrorDetail
-        {
-            Phase = "ReadTransition", ErrorCode = "USB_TRANSITION_RECOVERY",
-            Message = detail, OffsetBytes = 0
-        });
-        _logger?.LogWarning("{Detail}", detail);
-        progress?.Report(new SanitizationProgress
-        {
-            PhaseKind = SanitizationProgressPhase.ReadVerify,
-            Phase = "Read and verify", BytesProcessed = 0, TotalBytes = diskSize,
-            IsStalled = true, IsWaitingForDevice = true, StatusDetail = detail
-        });
-        await Task.Delay(TimeSpan.FromSeconds(2), ct);
-        return true;
+        var sample = CreateStalledProgress(SanitizationProgressPhase.ReadVerify, "Read and verify",
+            0, diskSize, 0, stopwatch.Elapsed, TimeSpan.Zero, TimeSpan.Zero);
+        sample.RecoveryState = state;
+        sample.StatusDetail = SanitizationRecoveryMessages.Describe(state);
+        progress?.Report(sample);
     }
 
-    private enum UsbResetOutcome { NotUsbOrUnknown, Accepted, Refused }
-
-    private static UsbResetOutcome TryResetUsbStorage(SafeFileHandle handle, CancellationToken ct)
+    private async Task<SafeFileHandle> WaitForUsbReconnectAsync(string path, UsbReadIdentity identity,
+        long diskSize, Stopwatch stopwatch, IProgress<SanitizationProgress>? progress, CancellationToken ct)
     {
-        // STORAGE_PROPERTY_QUERY: StorageDeviceProperty (0), PropertyStandardQuery (0).
-        // STORAGE_DEVICE_DESCRIPTOR.BusType is a 32-bit enum at byte offset 28.
-        var query = Marshal.AllocHGlobal(12);
-        var descriptor = Marshal.AllocHGlobal(1024);
-        try
-        {
-            for (var i = 0; i < 12; i++) Marshal.WriteByte(query, i, 0);
-            if (!Win32DiskInterop.DeviceIoControl(handle, Win32DiskInterop.IOCTL_STORAGE_QUERY_PROPERTY,
-                    query, 12, descriptor, 1024, out var returned, IntPtr.Zero)
-                || returned < 32 || Marshal.ReadInt32(descriptor, 28) != Win32DiskInterop.BusTypeUsb)
-                return UsbResetOutcome.NotUsbOrUnknown;
+        await WindowsUsbReadRecovery.WaitForCycleAsync(
+            () => WindowsUsbReadRecovery.IsOriginalPathPresent(path),
+            state => ReportRecovery(state, diskSize, stopwatch, progress),
+            TimeSpan.FromMilliseconds(500), ct);
 
-            ct.ThrowIfCancellationRequested();
-            return Win32DiskInterop.DeviceIoControl(handle, Win32DiskInterop.IOCTL_STORAGE_RESET_DEVICE,
-                IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero)
-                ? UsbResetOutcome.Accepted : UsbResetOutcome.Refused;
-        }
-        finally
+        // A freshly recycled disk number is not sufficient. Open read-only;
+        // check the media serial and length on the exact new handle.
+        for (var attempt = 0; attempt < InitialRawOpenMaxRetries; attempt++)
         {
-            Marshal.FreeHGlobal(descriptor);
-            Marshal.FreeHGlobal(query);
+            ct.ThrowIfCancellationRequested();
+            if (_settingsService != null && (await _settingsService.GetLockedDisksAsync())
+                .Any(locked => string.Equals(locked, path, StringComparison.OrdinalIgnoreCase)))
+                throw new IOException("USB reconnect refused: the original path is locked.");
+
+            SafeFileHandle? candidate = null;
+            try
+            {
+                var descriptor = (await IoStallMonitor.ExecuteAsync(
+                    token => WindowsSynchronousIo.RunAsync(() =>
+                    {
+                        candidate = Win32DiskInterop.CreateFile(path, Win32DiskInterop.GENERIC_READ,
+                            0, IntPtr.Zero, Win32DiskInterop.OPEN_EXISTING,
+                            Win32DiskInterop.FILE_ATTRIBUTE_NORMAL, IntPtr.Zero);
+                        return candidate.IsInvalid ? null : WindowsUsbReadRecovery.QueryDescriptor(candidate);
+                    }, token),
+                    (elapsed, stall) => CreateStalledProgress(SanitizationProgressPhase.ReadVerify,
+                        "USB reconnect identity", 0, diskSize, 0, stopwatch.Elapsed, elapsed, stall),
+                    progress, _logger, "USB reconnect identity", 0, ct,
+                    operationTimeout: TimeSpan.FromSeconds(15), drainOnCancellation: true,
+                    usbReadTransition: true)).Value;
+                if (candidate is { IsInvalid: false })
+                {
+                    if (descriptor == null || !identity.Matches(descriptor.Serial, descriptor.Capacity))
+                        throw new IOException("USB reconnect refused: the connected media serial or capacity does not match the original disk.");
+                    ct.ThrowIfCancellationRequested();
+                    var verified = candidate;
+                    candidate = null;
+                    return verified;
+                }
+            }
+            finally { candidate?.Dispose(); }
+            await Task.Delay(InitialRawOpenDelayMs * (attempt + 1), ct);
         }
+
+        throw new IOException("USB reconnect failed: the original disk is not available for exclusive read verification.");
     }
 
     private async Task<int> ExecuteIoWithUsbRecoveryAsync(
@@ -1635,6 +1689,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         public TimeSpan PauseDuration { get; set; }
         public int PauseCount { get; set; }
         public int Errors { get; set; }
+        public bool Reopened { get; set; }
         public bool PartitionFormatted { get; set; } // Whether partition was created AND formatted
         public List<SanitizationErrorDetail> ErrorDetails { get; } = new();
     }

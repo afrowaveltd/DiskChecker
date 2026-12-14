@@ -1454,6 +1454,16 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
 
       var progress = new CallbackProgress<SanitizationProgress>(p =>
       {
+         if (p.RecoveryState != SanitizationRecoveryState.None)
+         {
+            Dispatcher.UIThread.Post(() =>
+            {
+               if (_disposed || !IsTesting) return;
+               StatusMessage = L.Get("DestructiveTest.Recovery." + p.RecoveryState);
+               TimeRemaining = "—";
+            });
+            return;
+         }
          if(cancellationToken.IsCancellationRequested)
          {
             return;

@@ -636,6 +636,12 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         var sanitization = context.GetRequiredService<IDiskSanitizationService>();
         var reporter = new InlineProgress<SanitizationProgress>(update =>
         {
+            if (update.RecoveryState != SanitizationRecoveryState.None)
+            {
+                state.Phase = context.L("DestructiveTest.Recovery." + update.RecoveryState);
+                state.EtaText = "—";
+                return;
+            }
             if (!update.IsWritePhase && !update.IsReadVerifyPhase)
             {
                 if (!string.IsNullOrWhiteSpace(update.StatusDetail)) state.Detail = update.StatusDetail;
