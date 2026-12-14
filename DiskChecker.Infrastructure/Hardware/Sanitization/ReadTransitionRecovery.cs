@@ -11,17 +11,33 @@ namespace DiskChecker.Infrastructure.Hardware.Sanitization;
 internal static class ReadTransitionRecovery
 {
     internal static async Task<T> ExecuteAsync<T>(long offset, Func<CancellationToken, Task<T>> read,
-        Func<CancellationToken, Task<bool>> recover, int maxRetries, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> recover, int maxRetries, CancellationToken ct,
+        Func<Exception, bool>? additionalFailure = null,
+        Func<CancellationToken, Task<bool>>? reconnect = null)
     {
-        for (var attempt = 0; ; attempt++)
+        var attempts = 0;
+        var reconnected = false;
+        for (;;)
         {
             ct.ThrowIfCancellationRequested();
             try { return await read(ct).ConfigureAwait(false); }
-            catch (TimeoutException) when (offset == 0 && attempt < maxRetries)
+            catch (Exception ex) when (offset == 0 && ex is not OperationCanceledException
+                && (ex is TimeoutException || additionalFailure?.Invoke(ex) == true))
             {
                 ct.ThrowIfCancellationRequested();
-                if (!await recover(ct).ConfigureAwait(false))
-                    throw;
+                if (!reconnected && attempts < maxRetries)
+                {
+                    attempts++;
+                    if (await recover(ct).ConfigureAwait(false))
+                        continue;
+                }
+
+                if (!reconnected && reconnect != null && await reconnect(ct).ConfigureAwait(false))
+                {
+                    reconnected = true;
+                    continue;
+                }
+                throw;
             }
         }
     }

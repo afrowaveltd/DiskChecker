@@ -30,7 +30,9 @@ internal static class IoStallMonitor
         TimeSpan? reportInterval = null,
         TimeSpan? warningThreshold = null,
         TimeSpan? operationTimeout = null,
-        bool drainOnCancellation = false)
+        bool drainOnCancellation = false,
+        Func<CancellationToken, Task>? timeoutRecovery = null,
+        bool usbReadTransition = false)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(stalledProgressFactory);
@@ -100,32 +102,62 @@ internal static class IoStallMonitor
             stopwatch.Stop();
             return new MonitoredIoResult<T>(value, stopwatch.Elapsed, stalledReported, totalReportedStall);
         }
-        catch
+        catch (Exception failure)
         {
-            operationCancellation.Cancel();
+            // Cancellation is a request, not completion. An out-of-band control
+            // request may be necessary to release a wedged USB read.
+            try { operationCancellation.Cancel(); }
+            catch (Exception ex) { logger?.LogWarning(ex, "Unable to request I/O cancellation."); }
             if (drainOnCancellation)
             {
-                // A native driver can ignore cancellation. Do not release its buffer/handle
-                // or let a new request start while the old request is still in flight.
-                while (!task.IsCompleted)
+                using var recoveryCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                var resetStarted = failure is TimeoutException && timeoutRecovery != null
+                    && !cancellationToken.IsCancellationRequested;
+                Task recovery = Task.CompletedTask;
+                if (resetStarted)
                 {
-                    if (await Task.WhenAny(task, Task.Delay(interval)).ConfigureAwait(false) == task)
-                        break;
-                    var elapsed = stopwatch.Elapsed;
-                    var stall = elapsed > threshold ? elapsed - threshold : TimeSpan.Zero;
-                    var sample = stalledProgressFactory(elapsed, stall);
-                    sample.IsStalled = sample.IsWaitingForDevice = true;
-                    sample.CurrentOperationElapsed = elapsed;
-                    sample.StallDuration = stall;
-                    sample.CurrentSpeedMBps = 0;
-                    sample.RawOperationSpeedMBps = 0;
-                    sample.StatusDetail = "Cancellation requested; waiting for the driver to release the I/O. If it does not respond, disconnect only the tested USB disk.";
-                    // A UI observer failure must not abandon the outstanding native request.
-                    try { progress?.Report(sample); }
-                    catch (Exception ex) { logger?.LogWarning(ex, "Unable to report cancellation progress."); }
+                    recoveryCancellation.CancelAfter(TimeSpan.FromSeconds(10));
+                    // Never wait for the data request before submitting recovery.
+                    // A driver may serialize or refuse this device control request.
+                    recovery = Task.Run(() => timeoutRecovery!(recoveryCancellation.Token), CancellationToken.None);
                 }
-                try { await task.ConfigureAwait(false); }
-                catch { /* preserve the original failure/cancellation */ }
+
+                var both = Task.WhenAll((Task)task, recovery);
+                var draining = Stopwatch.StartNew();
+                void ReportDrain()
+                {
+                    try
+                    {
+                        var elapsed = stopwatch.Elapsed;
+                        var stall = elapsed > threshold ? elapsed - threshold : TimeSpan.Zero;
+                        var sample = stalledProgressFactory(elapsed, stall);
+                        sample.IsStalled = sample.IsWaitingForDevice = true;
+                        sample.CurrentOperationElapsed = elapsed;
+                        sample.StallDuration = stall;
+                        sample.CurrentSpeedMBps = 0;
+                        sample.RawOperationSpeedMBps = 0;
+                        sample.RecoveryState = cancellationToken.IsCancellationRequested
+                            ? (usbReadTransition ? SanitizationRecoveryState.CancelDisconnectUsb : SanitizationRecoveryState.Cancelling)
+                            : resetStarted && draining.Elapsed < TimeSpan.FromSeconds(10)
+                                ? SanitizationRecoveryState.ResettingUsb
+                                : usbReadTransition ? SanitizationRecoveryState.DisconnectUsb : SanitizationRecoveryState.Draining;
+                        sample.StatusDetail = SanitizationRecoveryMessages.Describe(sample.RecoveryState);
+                        progress?.Report(sample);
+                    }
+                    catch (Exception ex) { logger?.LogWarning(ex, "Unable to report cancellation/recovery progress."); }
+                }
+
+                // Both requests must finish before either handle or buffer can
+                // be released. Never issue another data read during this drain.
+                ReportDrain();
+                while (!both.IsCompleted)
+                {
+                    if (await Task.WhenAny(both, Task.Delay(interval)).ConfigureAwait(false) == both)
+                        break;
+                    ReportDrain();
+                }
+                try { await both.ConfigureAwait(false); }
+                catch { /* preserve original failure/cancellation */ }
             }
             else
             {
@@ -134,6 +166,7 @@ internal static class IoStallMonitor
                     CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
             }
+            cancellationToken.ThrowIfCancellationRequested();
             throw;
         }
     }

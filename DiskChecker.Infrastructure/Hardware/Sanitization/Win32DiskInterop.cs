@@ -98,6 +98,11 @@ internal static class Win32DiskInterop
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool CancelSynchronousIo(IntPtr thread);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    internal static extern uint QueryDosDevice(string lpDeviceName, [Out] char[] lpTargetPath, uint ucchMax);
+
+    internal const uint IOCTL_DISK_GET_LENGTH_INFO = 0x0007405C;
+
     internal const uint THREAD_TERMINATE = 0x0001;
     internal const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
     internal const uint IOCTL_STORAGE_RESET_DEVICE = 0x002D5004;
