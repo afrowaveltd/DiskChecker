@@ -1,3 +1,15 @@
+# Active status — 2026-12-14 — backup and CopyMe release amendment
+
+Baseline: master `6429e2c7c0a8d017e55d263c6b4158342e19cbe5`. PR #53 merged at this SHA; exact PR head fff963c30495f3a171f2a0c4341ebce77f7d0192 passed four workflows (49249233439, 49249233467, 49249233442, 49249233455). Maintainer is testing the affected USB disk; no physical acceptance yet. Older #53 draft/pending notes below are historical.
+
+Static audit found safe VHDX test does not independently mount before destructive writes; ordinary VHDX manifest lacks SHA-256; generator hardcodes 512/4096 sectors; emergency/ordinary restore does not rehash backup before writing; truncated restore can report IsVerifyOk=true; old writer remains in SafeDestructiveTestViewModel. QEMU tests exist but native Windows mount acceptance is missing. Actual cause of maintainer's earlier mount failure is unconfirmed without image/error. See DC-B01–03 in plan; no code fixes or new tests executed in this planning change.
+
+Owner approved adding intelligent migration/rescue before Avalonia 1.0 acceptance. Upstream [CopyMe](https://github.com/afrowaveltd/CopyMe) planning commit 80d7795bddcfa564a2cf4fbaf678be096fc6dd0f; independent upstream, no reverse dependency. Its README reports 119 tests (not rerun), Windows hardware/boot unverified, adaptive rescue/resume and Linux backend pending. See DC-CM01–03 and upstream CM queue. No package or implementation integrated yet.
+
+Next: DC-B01 test-first Windows VHDX reproduction and independent verification; parallel CopyMe agent starts CM-01. Read [DevelopmentHandoff.md](DevelopmentHandoff.md). All existing release gates remain open unless individually evidenced. No release or physical operation authorized.
+
+---
+
 # Active handoff — 2026-12-14 — Windows USB transition recovery (PR #53)
 
 Maintainer reproduced a first verification read waiting indefinitely after zero-fill and Cancel recording the click without completing. Root cause in master `9fc5d1e`: timeout cancellation drained the native read before calling device reset, so a driver ignoring cancellation prevented recovery from running. The draft PR uses a separate device-scoped reset control request while draining, then a cancellable unplug/replug state and identity-checked read-only reopen at the original path. It keeps both native operations alive until they finish, never replays writes, never resets a USB bus/hub, never treats a path alone as identity, and refuses automatic partitioning after a reopened handle. Current scope is first read on Windows USB; manual reconnect needs the original native media serial to match fresh SMART and capacity, and the same PhysicalDrive path. USB bridges exposing only a bridge serial or a newly assigned disk number must fail closed/require a fresh test. The shared sanitizer is used by absolute/safe and surface workflows; recovery/control samples are not throughput data. Avalonia pauses temperature polling while recovering; actual kernel cancellation cannot be guaranteed. Recovery downtime remains in effective elapsed/throughput. No real hardware validation or release authorized.

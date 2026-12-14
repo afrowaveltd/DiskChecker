@@ -1,0 +1,9 @@
+# Development handoff — 2026-12-14
+
+Read AGENTS.md, IMPLEMENTATION_PLAN.md (new cross-project amendment first), IMPLEMENTATION_STATUS.md and relevant scoped status. The owner wants RC-style agents continuing approved tasks without repeated prompts.
+
+Baseline master 6429e2c7c0a8d017e55d263c6b4158342e19cbe5: PR #53 merged, exact PR-head four workflows green; owner testing USB recovery, physical acceptance pending. First DiskChecker agent: DC-B01 reproduce native Windows VHDX attach defect with synthetic image, record error and RED, fix smallest confirmed defect; then DC-B02/03. If no Windows runner, use independent QEMU/synthetic tests and record native gate pending. Never write to real devices autonomously. Existing A0–A4 obligations remain; independent non-overlapping work may continue.
+
+Parallel CopyMe agent: https://github.com/afrowaveltd/CopyMe/blob/main/DevelopmentHandoff.md ; start CM-01 baseline/audit, then CM-02. Coordinate DC-CM01/CM-05 shared API and fixture contract before implementing common engine. CopyMe never depends on DiskChecker. No integration until upstream capability is verified and pinned; no claims of bootability or lossless partial rescue.
+
+At each slice, commit/push and record exact SHA, PR, commands/results, skips, CI, blockers and next dependency-ready step; preserve previous history. No final release without owner approval. Planning only: no tests rerun, no code or hardware changed.

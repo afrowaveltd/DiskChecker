@@ -28,3 +28,9 @@ Applies to the entire repository. Read this file, [IMPLEMENTATION_PLAN.md](IMPLE
 - Current priority: first final Avalonia 1.0, test-first release hardening and approved chart accessibility. Then TUI 1.0, then web 2.0. Do not publish without maintainer approval.
 
 A sufficient handoff prompt is: **Follow AGENTS.md, IMPLEMENTATION_PLAN.md and IMPLEMENTATION_STATUS.md. Continue from the first unfinished task and update the status with evidence.**
+
+## Cross-project continuation (owner direction 2026-12-14)
+
+- Read [DevelopmentHandoff.md](DevelopmentHandoff.md) as well as root plan/status; a generic instruction to continue authorizes the next dependency-ready approved slice, not new scope, privileged hardware tests or release. Commit and push completed verified slices; update handoff with exact evidence, blockers and next action. GitHub is the durable source of truth. Communicate respectfully with colleagues and agents; acknowledge actual contributions and well-supported blockers, challenge with evidence, never fabricate praise or success.
+- [CopyMe](https://github.com/afrowaveltd/CopyMe) is the independent upstream migration/rescue engine; DiskChecker is downstream only. Read its plan/status/handoff before touching the integration contract. Pin accepted versions; no circular dependency or duplicate engines. Coordinate ownership and shared fixtures. Give integrated third-party tools visible attribution with verified author/project link and preserve licenses.
+- The current release amendment in IMPLEMENTATION_PLAN.md adds DC-B and DC-CM gates before Avalonia 1.0. It does not erase existing A0–A4 obligations. Never mark partial rescue as a lossless backup or use it to authorize destructive tests.
