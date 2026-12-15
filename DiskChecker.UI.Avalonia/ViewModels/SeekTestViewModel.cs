@@ -927,48 +927,16 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
     /// <25ms C, <30ms D, >=30ms E, failure F. Other test types use the
     /// consistency/reliability score.
     /// </summary>
-    private static string CalculateSeekGrade(SeekTestResult result)
-    {
-        if (result.TestType == SeekTestType.FullStroke)
-            return CalculateFullStrokeGrade(result);
-
-        var score = CalculateSeekScore(result);
-        return score switch
-        {
-            >= 90 => "A",
-            >= 80 => "B",
-            >= 70 => "C",
-            >= 55 => "D",
-            >= 40 => "E",
-            _ => "F"
-        };
-    }
+    private static string CalculateSeekGrade(SeekTestResult result) =>
+        DiskChecker.Core.Scoring.SeekScoring.CalculateGrade(result);
 
     /// <summary>
     /// Grades a FullStroke seek test purely by average latency:
     /// <15ms = A, <20ms = B, <25ms = C, <30ms = D, >=30ms = E.
     /// A failed test (aborted, incomplete, or with errors) is graded F.
     /// </summary>
-    private static string CalculateFullStrokeGrade(SeekTestResult result)
-    {
-        // Failure: aborted, not completed, or any seek errors.
-        if (!result.IsCompleted || result.WasAborted || result.ErrorCount > 0)
-            return "F";
-
-        var successful = result.Samples.Where(s => !s.HasError && s.LatencyMs > 0).ToList();
-        if (successful.Count == 0)
-            return "F";
-
-        var avg = result.AverageLatencyMs > 0
-            ? result.AverageLatencyMs
-            : successful.Average(s => s.LatencyMs);
-
-        if (avg < 15) return "A";
-        if (avg < 20) return "B";
-        if (avg < 25) return "C";
-        if (avg < 30) return "D";
-        return "E";
-    }
+    private static string CalculateFullStrokeGrade(SeekTestResult result) =>
+        DiskChecker.Core.Scoring.SeekScoring.CalculateFullStrokeGrade(result);
 
     /// <summary>
     /// Calculates a FullStroke seek test score (0-100) that is consistent with
@@ -976,26 +944,8 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
     /// C=40-60, D=20-40, E=1-20) with linear interpolation within each band based
     /// on average latency. A failed test (aborted, incomplete, or with errors) is 0.
     /// </summary>
-    private static int CalculateFullStrokeScore(SeekTestResult result)
-    {
-        // Failure: aborted, not completed, or any seek errors -> F = 0.
-        if (!result.IsCompleted || result.WasAborted || result.ErrorCount > 0)
-            return 0;
-
-        var successful = result.Samples.Where(s => !s.HasError && s.LatencyMs > 0).ToList();
-        if (successful.Count == 0)
-            return 0;
-
-        var avg = result.AverageLatencyMs > 0
-            ? result.AverageLatencyMs
-            : successful.Average(s => s.LatencyMs);
-
-        if (avg < 15) return (int)Math.Round(100 - (avg / 15.0) * 20.0);        // A: 80-100
-        if (avg < 20) return (int)Math.Round(80 - ((avg - 15) / 5.0) * 20.0);  // B: 60-80
-        if (avg < 25) return (int)Math.Round(60 - ((avg - 20) / 5.0) * 20.0);  // C: 40-60
-        if (avg < 30) return (int)Math.Round(40 - ((avg - 25) / 5.0) * 20.0);  // D: 20-40
-        return Math.Max(1, (int)Math.Round(20 - (avg - 30) * 0.5));            // E: 1-20
-    }
+    private static int CalculateFullStrokeScore(SeekTestResult result) =>
+        DiskChecker.Core.Scoring.SeekScoring.CalculateFullStrokeScore(result);
 
     /// <summary>
     /// Calculates seek test score (0-100) based on consistency metrics:
@@ -1003,76 +953,8 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
     /// outlier rate, and error rate. Absolute latency only penalizes
     /// extreme cases (>100ms avg).
     /// </summary>
-    private static int CalculateSeekScore(SeekTestResult result)
-    {
-        // FullStroke is graded by absolute latency; keep the numeric score
-        // consistent with that grade (A=80-100 ... E=1-20, F=0).
-        if (result.TestType == SeekTestType.FullStroke)
-            return CalculateFullStrokeScore(result);
-
-        var successful = result.Samples.Where(s => !s.HasError && s.LatencyMs > 0).ToList();
-        if (successful.Count == 0)
-            return result.ErrorCount > 0 ? 0 : 50; // no data = neutral
-
-        var latencies = successful.Select(s => s.LatencyMs).ToList();
-        var avg = latencies.Average();
-        var stdDev = result.LatencyStdDevMs;
-        if (stdDev <= 0 && latencies.Count > 1)
-            stdDev = Math.Sqrt(latencies.Sum(l => (l - avg) * (l - avg)) / latencies.Count);
-
-        double score = 100;
-
-        // 1. Error rate penalty (most important for reliability)
-        var errorRate = (double)result.ErrorCount / Math.Max(1, result.SeekCount);
-        if (errorRate > 0.10) score -= 40;       // >10% errors = critical
-        else if (errorRate > 0.05) score -= 25;   // >5% errors = serious
-        else if (errorRate > 0.02) score -= 15;   // >2% errors = concerning
-        else if (errorRate > 0) score -= 5;        // any errors = minor
-
-        // 2. Coefficient of Variation (CV = stdDev/avg) - measures consistency
-        if (avg > 0 && stdDev > 0)
-        {
-            var cv = stdDev / avg;
-            if (cv > 0.50) score -= 30;       // very inconsistent
-            else if (cv > 0.30) score -= 20;  // inconsistent
-            else if (cv > 0.20) score -= 10;  // somewhat inconsistent
-            else if (cv > 0.10) score -= 3;   // slightly inconsistent
-            // cv <= 0.10 = excellent consistency, no penalty
-        }
-
-        // 3. Tail ratio (P99/Median) - measures outlier severity
-        var median = result.MedianLatencyMs > 0 ? result.MedianLatencyMs
-            : (latencies.Count > 0 ? SortedPercentile(latencies.OrderBy(l => l).ToList(), 0.50) : avg);
-        var p99 = result.P99LatencyMs > 0 ? result.P99LatencyMs
-            : (latencies.Count > 0 ? SortedPercentile(latencies.OrderBy(l => l).ToList(), 0.99) : avg);
-        if (median > 0 && p99 > 0)
-        {
-            var tailRatio = p99 / median;
-            if (tailRatio > 5.0) score -= 25;     // extreme outliers
-            else if (tailRatio > 3.0) score -= 15; // significant outliers
-            else if (tailRatio > 2.0) score -= 8;  // moderate outliers
-            else if (tailRatio > 1.5) score -= 3;  // minor outliers
-            // tailRatio <= 1.5 = tight distribution, no penalty
-        }
-
-        // 4. Outlier rate (samples > avg + 2*stdDev)
-        if (stdDev > 0)
-        {
-            var outlierThreshold = avg + 2 * stdDev;
-            var outlierCount = latencies.Count(l => l > outlierThreshold);
-            var outlierRate = (double)outlierCount / latencies.Count;
-            if (outlierRate > 0.10) score -= 20;
-            else if (outlierRate > 0.05) score -= 10;
-            else if (outlierRate > 0.02) score -= 5;
-        }
-
-        // 5. Absolute latency sanity check (only penalize extreme cases)
-        // A 5400 RPM disk with 35ms avg is NORMAL, not a problem.
-        if (avg > 100) score -= 15;    // very slow, possibly failing
-        else if (avg > 60) score -= 5; // slow but could be old 4200 RPM
-
-        return Math.Max(0, (int)Math.Clamp(score, 0, 100));
-    }
+    private static int CalculateSeekScore(SeekTestResult result) =>
+        DiskChecker.Core.Scoring.SeekScoring.CalculateScore(result);
 
     /// <summary>
     /// Computes a percentile from a sorted list using linear interpolation.

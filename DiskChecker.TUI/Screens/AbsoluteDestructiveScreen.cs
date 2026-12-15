@@ -700,67 +700,9 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         return selected;
     }
 
-    private double ComputeScore(SmartaData? smart)
-    {
-        double score = 100;
-        score -= ((_sanitize1?.ErrorsDetected ?? 0) + (_sanitize2?.ErrorsDetected ?? 0)) * 5;
-
-        double write1 = _sanitize1?.WriteSpeedMBps ?? 0;
-        double write2 = _sanitize2?.WriteSpeedMBps ?? 0;
-        if (write1 > 0 && write2 > 0)
-        {
-            double degradation = (1 - (write2 / write1)) * 100;
-            if (degradation > 5)
-            {
-                score -= (degradation - 5) * 2;
-            }
-        }
-
-        var latencies = _seeks.Values.SelectMany(result => result.Samples)
-            .Where(sample => !sample.HasError)
-            .Select(sample => sample.LatencyMs)
-            .ToList();
-        if (latencies.Count > 0)
-        {
-            double average = latencies.Average();
-            double variance = latencies.Average(value => Math.Pow(value - average, 2));
-            double stdDev = Math.Sqrt(variance);
-            if (average > 0 && stdDev > 0)
-            {
-                double cv = stdDev / average;
-                if (cv > 0.50) score -= 25;
-                else if (cv > 0.30) score -= 15;
-                else if (cv > 0.20) score -= 8;
-                else if (cv > 0.10) score -= 2;
-            }
-
-            if (average > 100) score -= 10;
-            else if (average > 60) score -= 3;
-        }
-
-        if (smart is not null)
-        {
-            score -= Math.Min(40, (smart.ReallocatedSectorCount ?? 0) * 3.0);
-            score -= Math.Min(55, (smart.PendingSectorCount ?? 0) * 18.0);
-            score -= Math.Min(55, (smart.UncorrectableErrorCount ?? 0) * 15.0);
-            score -= Math.Min(55, (smart.MediaErrors ?? 0) * 15.0);
-
-            if ((smart.PendingSectorCount ?? 0) > 0 || (smart.UncorrectableErrorCount ?? 0) > 0 || smart.IsFailing)
-            {
-                score = Math.Min(score, 34);
-            }
-            else if ((smart.ReallocatedSectorCount ?? 0) > 50)
-            {
-                score = Math.Min(score, 49);
-            }
-            else if ((smart.ReallocatedSectorCount ?? 0) > 0)
-            {
-                score = Math.Min(score, 79);
-            }
-        }
-
-        return Math.Clamp(score, 0, 100);
-    }
+    private double ComputeScore(SmartaData? smart) =>
+        DiskChecker.Core.Scoring.AbsoluteDestructiveScoring.CalculateScore(
+            _sanitize1, _sanitize2, _seeks.Values, smart);
 
     private string BuildResults(DateTime startedAt, SmartaData? smart)
     {

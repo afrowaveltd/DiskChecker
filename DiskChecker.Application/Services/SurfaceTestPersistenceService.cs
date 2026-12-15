@@ -77,9 +77,13 @@ public class SurfaceTestPersistenceService
 
       driveRecord.TotalTests += 1;
 
-      // Calculate test rating based on results
-      var grade = CalculateSurfaceTestGrade(result);
-      var score = CalculateSurfaceTestScore(result);
+      // Calculate test rating based on results using the same authoritative scoring
+      // as the disk-card path (BuildCombinedSurfaceScoreBreakdown).
+      var breakdown = _cardTestService.EvaluateSurfaceScore(result);
+      var grade = Enum.TryParse<QualityGrade>(breakdown.Grade, ignoreCase: true, out var parsedGrade)
+         ? parsedGrade
+         : QualityGrade.F;
+      var score = breakdown.Score;
 
       var testRecord = new TestRecord
       {

@@ -42,7 +42,7 @@ public class DiskCardTestService
    private const double SignificantSpeedDropRatio = 0.55d;
    private const double CriticalSpeedDropRatio = 0.75d;
 
-   private sealed class SurfaceScoreBreakdown
+   internal sealed class SurfaceScoreBreakdown
    {
       public double Score { get; init; }
       public string Grade { get; init; } = "F";
@@ -1201,6 +1201,13 @@ public class DiskCardTestService
    {
       return BuildSurfaceScoreBreakdown(result).Score;
    }
+
+   /// <summary>
+   /// Shared surface score/grade evaluation used by both card persistence and the legacy
+   /// SurfaceTestRecord path so identical results never receive different grades.
+   /// </summary>
+   internal SurfaceScoreBreakdown EvaluateSurfaceScore(SurfaceTestResult result, SmartaData? smartaData = null) =>
+      BuildCombinedSurfaceScoreBreakdown(result, smartaData);
 
    private SurfaceScoreBreakdown BuildCombinedSurfaceScoreBreakdown(SurfaceTestResult result, SmartaData? smartaData)
    {

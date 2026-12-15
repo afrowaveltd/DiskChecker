@@ -431,46 +431,7 @@ public static class SeekGrade
 {
     public static (string Grade, double Score) Calculate(SeekTestResult result)
     {
-        ArgumentNullException.ThrowIfNull(result);
-        var samples = result.Samples.Where(sample => !sample.HasError).Select(sample => sample.LatencyMs).ToList();
-        if (!result.IsCompleted || result.WasAborted || samples.Count == 0)
-        {
-            return ("F", 0);
-        }
-
-        double average = samples.Average();
-        if (result.TestType == SeekTestType.FullStroke)
-        {
-            return average switch
-            {
-                < 15 => ("A", 90 + (15 - average) * 0.6),
-                < 20 => ("B", 75 + (20 - average)),
-                < 25 => ("C", 60 + (25 - average) * 2),
-                < 30 => ("D", 45 + (30 - average) * 2),
-                _ => ("E", Math.Max(1, 25 - (average - 30) * 0.5)),
-            };
-        }
-
-        double score = 100;
-        double errorRate = result.Samples.Count == 0 ? 0 : result.ErrorCount / (double)result.Samples.Count;
-        if (errorRate > 0.10) score -= 40;
-        else if (errorRate > 0.05) score -= 25;
-        else if (errorRate > 0.02) score -= 15;
-        else if (errorRate > 0) score -= 5;
-
-        if (average > 100) score -= 15;
-        else if (average > 60) score -= 5;
-
-        score = Math.Clamp(score, 0, 100);
-        string grade = score switch
-        {
-            >= 90 => "A",
-            >= 80 => "B",
-            >= 70 => "C",
-            >= 55 => "D",
-            >= 40 => "E",
-            _ => "F",
-        };
-        return (grade, score);
+        var evaluation = DiskChecker.Core.Scoring.SeekScoring.Evaluate(result);
+        return (evaluation.Grade, evaluation.Score);
     }
 }

@@ -1027,46 +1027,11 @@ public sealed class SafeDestructiveScreen : ITuiScreen
     private int CalculateSafeScore()
     {
         double averageWrite = _sanitize?.WriteSpeedMBps ?? _backupSpeedMBps;
-        double score = averageWrite switch
-        {
-            >= 250 => 95,
-            >= 200 => 85,
-            >= 150 => 70,
-            >= 100 => 55,
-            >= 60 => 40,
-            >= 30 => 25,
-            _ => 10,
-        };
-
-        var smart = _smartAfter ?? _smartBefore;
-        if (smart is not null)
-        {
-            int reallocated = smart.ReallocatedSectorCount ?? 0;
-            int pending = smart.PendingSectorCount ?? 0;
-            int uncorrectable = smart.UncorrectableErrorCount ?? 0;
-            int media = smart.MediaErrors ?? 0;
-
-            score -= Math.Min(40, reallocated * 3.0);
-            score -= Math.Min(55, pending * 18.0);
-            score -= Math.Min(55, uncorrectable * 15.0);
-            score -= Math.Min(55, media * 15.0);
-
-            if (pending > 0 || uncorrectable > 0 || media > 0 || smart.IsFailing)
-            {
-                score = Math.Min(score, 34);
-            }
-            else if (reallocated > 50)
-            {
-                score = Math.Min(score, 49);
-            }
-            else if (reallocated > 0)
-            {
-                score = Math.Min(score, 79);
-            }
-        }
-
-        return (int)Math.Clamp(score, 0, 100);
+        return DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateScore(
+            averageWrite, _smartAfter ?? _smartBefore);
     }
+
+    private string CalculateSafeGrade() => DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateGrade(CalculateSafeScore());
 
     private string BuildResults(TuiContext context, DateTime startedAt)
     {

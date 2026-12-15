@@ -1991,49 +1991,14 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private string CalculateSafeGrade()
    {
       var score = CalculateSafeScore();
-      return score switch
-      {
-         >= 90 => "A",
-         >= 80 => "B",
-         >= 70 => "C",
-         >= 55 => "D",
-         >= 40 => "E",
-         _ => "F"
-      };
+      return DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateGrade(score);
    }
 
    private int CalculateSafeScore()
    {
       double avgWrite = 0;
       if(SanitizePass1WritePoints.Count > 0) avgWrite = SanitizePass1WritePoints.Average(p => p.Y ?? 0);
-      double score = avgWrite switch
-      {
-         >= 250 => 95,
-         >= 200 => 85,
-         >= 150 => 70,
-         >= 100 => 55,
-         >= 60 => 40,
-         >= 30 => 25,
-         _ => 10
-      };
-
-      var smart = _smartAfter ?? _smartBefore;
-      if(smart != null)
-      {
-         var realloc = smart.ReallocatedSectorCount ?? 0;
-         var pending = smart.PendingSectorCount ?? 0;
-         var uncorr = smart.UncorrectableErrorCount ?? 0;
-         var media = smart.MediaErrors ?? 0;
-         score -= Math.Min(40, realloc * 3.0);
-         score -= Math.Min(55, pending * 18.0);
-         score -= Math.Min(55, uncorr * 15.0);
-         score -= Math.Min(55, media * 15.0);
-         if(pending > 0 || uncorr > 0 || media > 0 || smart.IsFailing) score = Math.Min(score, 34);
-         else if(realloc > 50) score = Math.Min(score, 49);
-         else if(realloc > 0) score = Math.Min(score, 79);
-      }
-
-      return (int)Math.Clamp(score, 0, 100);
+      return DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateScore(avgWrite, _smartAfter ?? _smartBefore);
    }
 
    private string DetermineSafeHealthStatus()

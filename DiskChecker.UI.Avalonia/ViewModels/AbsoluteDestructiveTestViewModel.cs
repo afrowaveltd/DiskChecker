@@ -2157,103 +2157,16 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
     private double CalculateScore()
     {
-        double score = 100;
-
-        // Errors
-        var totalErrors = (_sanitize1Result?.ErrorsDetected ?? 0) + (_sanitize2Result?.ErrorsDetected ?? 0);
-        score -= totalErrors * 5;
-
-        // Write speed degradation
-        if (_sanitize1Result != null && _sanitize2Result != null &&
-            _sanitize1Result.WriteSpeedMBps > 0 && _sanitize2Result.WriteSpeedMBps > 0)
-        {
-            var writeDegradation = (1 - _sanitize2Result.WriteSpeedMBps / _sanitize1Result.WriteSpeedMBps) * 100;
-            if (writeDegradation > 5) score -= (writeDegradation - 5) * 2;
-        }
-
-        // Seek consistency (reliability-focused, not absolute speed)
-        var allSeekSamples = new List<SeekLatencySample>();
-        if (_seekFullStrokeResult?.Samples != null) allSeekSamples.AddRange(_seekFullStrokeResult.Samples.Where(s => !s.HasError && s.LatencyMs > 0));
-        if (_seekRandomResult?.Samples != null) allSeekSamples.AddRange(_seekRandomResult.Samples.Where(s => !s.HasError && s.LatencyMs > 0));
-        if (_seekSkipResult?.Samples != null) allSeekSamples.AddRange(_seekSkipResult.Samples.Where(s => !s.HasError && s.LatencyMs > 0));
-
-        if (allSeekSamples.Count > 0)
-        {
-            var latencies = allSeekSamples.Select(s => s.LatencyMs).ToList();
-            var avgLatency = latencies.Average();
-            var stdDev = Math.Sqrt(latencies.Average(l => Math.Pow(l - avgLatency, 2)));
-
-            // 1. Error rate across all seek tests
-            var totalSeekErrors = (_seekFullStrokeResult?.ErrorCount ?? 0) + (_seekRandomResult?.ErrorCount ?? 0) + (_seekSkipResult?.ErrorCount ?? 0);
-            var totalSeekCount = (_seekFullStrokeResult?.SeekCount ?? 0) + (_seekRandomResult?.SeekCount ?? 0) + (_seekSkipResult?.SeekCount ?? 0);
-            if (totalSeekCount > 0)
-            {
-                var errorRate = (double)totalSeekErrors / totalSeekCount;
-                if (errorRate > 0.10) score -= 30;
-                else if (errorRate > 0.05) score -= 20;
-                else if (errorRate > 0.02) score -= 10;
-                else if (errorRate > 0) score -= 3;
-            }
-
-            // 2. CV (coefficient of variation) - consistency metric
-            if (avgLatency > 0 && stdDev > 0)
-            {
-                var cv = stdDev / avgLatency;
-                if (cv > 0.50) score -= 25;
-                else if (cv > 0.30) score -= 15;
-                else if (cv > 0.20) score -= 8;
-                else if (cv > 0.10) score -= 2;
-            }
-
-            // 3. Outlier rate (samples > avg + 2*stdDev)
-            if (stdDev > 0)
-            {
-                var outlierThreshold = avgLatency + 2 * stdDev;
-                var outlierCount = latencies.Count(l => l > outlierThreshold);
-                var outlierRate = (double)outlierCount / latencies.Count;
-                if (outlierRate > 0.10) score -= 15;
-                else if (outlierRate > 0.05) score -= 8;
-                else if (outlierRate > 0.02) score -= 3;
-            }
-
-            // 4. Absolute latency sanity check (only extreme cases)
-            if (avgLatency > 100) score -= 10;
-            else if (avgLatency > 60) score -= 3;
-        }
-
-        // SMART issues - existing critical counters must affect the certificate, not only deltas.
-        var smart = _smartFinal ?? _smartBaseline;
-        if (smart != null)
-        {
-            var realloc = smart.ReallocatedSectorCount ?? 0;
-            var pending = smart.PendingSectorCount ?? 0;
-            var uncorr = smart.UncorrectableErrorCount ?? 0;
-            var media = smart.MediaErrors ?? 0;
-
-            score -= Math.Min(40, realloc * 3.0);
-            score -= Math.Min(55, pending * 18.0);
-            score -= Math.Min(55, uncorr * 15.0);
-            score -= Math.Min(55, media * 15.0);
-
-            if (pending > 0 || uncorr > 0 || media > 0 || smart.IsFailing)
-                score = Math.Min(score, 34);
-            else if (realloc > 50)
-                score = Math.Min(score, 49);
-            else if (realloc > 0)
-                score = Math.Min(score, 79);
-        }
-
-        // Anomaly-based penalty (adaptive sampling)
+        // Anomaly-based penalty (adaptive sampling); the rest of the formula lives in Core
+        // so Avalonia, TUI and certificates grade identical inputs identically.
+        var anomalyPenalty = 0.0;
         var allAnomalies = (_samplerPass1?.GetAnomalies() ?? new List<SpeedAnomaly>())
             .Concat(_samplerPass2?.GetAnomalies() ?? new List<SpeedAnomaly>())
             .ToList();
         if (allAnomalies.Count > 0)
         {
             var anomalyService = new AnomalyAnalysisService();
-            var anomalyPenalty = anomalyService.ComputeAnomalyPenalty(allAnomalies);
-            score -= anomalyPenalty;
-
-            // Add anomaly report to notes
+            anomalyPenalty = anomalyService.ComputeAnomalyPenalty(allAnomalies);
             var anomalyReport = anomalyService.GenerateAnomalyReport(allAnomalies);
             if (!string.IsNullOrWhiteSpace(anomalyReport))
             {
@@ -2261,7 +2174,11 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
         }
 
-        return Math.Clamp(score, 0, 100);
+        var seeks = new[] { _seekFullStrokeResult, _seekRandomResult, _seekSkipResult }
+            .Where(result => result != null)
+            .Select(result => result!);
+        return DiskChecker.Core.Scoring.AbsoluteDestructiveScoring.CalculateScore(
+            _sanitize1Result, _sanitize2Result, seeks, _smartFinal ?? _smartBaseline, anomalyPenalty);
     }
 
     private string DetermineHealthStatus()

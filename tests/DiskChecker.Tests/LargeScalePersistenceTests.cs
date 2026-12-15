@@ -370,7 +370,12 @@ public class LargeScalePersistenceTests
 
         Assert.NotNull(testRecord);
         Assert.Equal(15, testRecord.Errors);
-        Assert.Equal("E", testRecord.Grade); // 15 errors → E (>10 errors = E grade)
+        // Shared scoring: 15 read errors * 10 = 150 penalty => score 0 => F, identical to
+        // the disk-card session (the old legacy-only E band was divergent).
+        var session = await dbContext.TestSessions.AsNoTracking().SingleAsync(
+            TestContext.Current.CancellationToken);
+        Assert.Equal("F", testRecord.Grade);
+        Assert.Equal(session.Grade, testRecord.Grade);
     }
 
     // ── Test 6: Cancellation support ─────────────────────────────────
