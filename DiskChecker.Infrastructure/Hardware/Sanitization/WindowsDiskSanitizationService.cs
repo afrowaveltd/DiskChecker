@@ -1,10 +1,12 @@
 ﻿using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DiskChecker.Core.Interfaces;
@@ -24,20 +26,35 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
     private readonly ILogger<WindowsDiskSanitizationService>? _logger;
     private readonly ISettingsService? _settingsService;
     private readonly ISmartaProvider? _smartaProvider;
+    private readonly SanitizationCommandRunnerAsync _runInspectionCommand;
     private const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x70140;
     private const int BUFFER_SIZE = 64 * 1024 * 1024; // 64 MB buffer
     private const int DefaultUsbRecoveryMaxRetries = 2;
     private const int InitialRawOpenMaxRetries = 6;
     private const int InitialRawOpenDelayMs = 400;
 
+    private static readonly Regex PhysicalDrivePathRegex = new(
+        @"^\\\\\.\\PHYSICALDRIVE(\d+)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     public WindowsDiskSanitizationService(
         ILogger<WindowsDiskSanitizationService>? logger = null,
         ISettingsService? settingsService = null,
         ISmartaProvider? smartaProvider = null)
+        : this(logger, settingsService, smartaProvider, RunInspectionCommandAsync)
+    {
+    }
+
+    internal WindowsDiskSanitizationService(
+        ILogger<WindowsDiskSanitizationService>? logger,
+        ISettingsService? settingsService,
+        ISmartaProvider? smartaProvider,
+        SanitizationCommandRunnerAsync runInspectionCommand)
     {
         _logger = logger;
         _settingsService = settingsService;
         _smartaProvider = smartaProvider;
+        _runInspectionCommand = runInspectionCommand ?? throw new ArgumentNullException(nameof(runInspectionCommand));
     }
 
     /// <summary>
@@ -122,7 +139,13 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                 ProgressPercent = 0
             });
 
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value.ToString(CultureInfo.InvariantCulture);
             var dismountResult = await DismountAllVolumesAsync(driveNumber, cancellationToken);
             result.ErrorDetails.AddRange(dismountResult.ErrorDetails);
             if (!dismountResult.Success)
@@ -940,7 +963,13 @@ offline disk";
 
         try
         {
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value.ToString(CultureInfo.InvariantCulture);
 
             // Respect format=false: writing a partition table must not silently
             // format the volume. The Windows format and label remain NTFS/SCCM.
@@ -1026,7 +1055,13 @@ create partition primary" +
 
         try
         {
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value;
 
             // First, ensure the partition has a drive letter assigned
             // diskpart create partition primary doesn't always assign a letter automatically
@@ -1116,6 +1151,12 @@ assign";
                 return result;
             }
 
+            if (!await VerifyVolumeBelongsToDiskAsync(volumeLetter, driveNumber, cancellationToken))
+            {
+                result.ErrorMessage = $"Svazek {volumeLetter}: nepatří disku {driveNumber}; formátování odmítnuto.";
+                return result;
+            }
+
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
             {
                 _logger.LogInformation("Found volume letter: {VolumeLetter}", volumeLetter);
@@ -1169,12 +1210,25 @@ assign";
         return result;
     }
 
-    private async Task<string?> FindNewVolumeAsync(string driveNumber, CancellationToken cancellationToken)
+    internal static int? ParsePhysicalDriveNumber(string? devicePath)
     {
-        try
+        if (string.IsNullOrWhiteSpace(devicePath))
         {
-            // Method 1: Use PowerShell to find volumes on the specific disk
-            var script = $@"
+            return null;
+        }
+
+        var match = PhysicalDrivePathRegex.Match(devicePath);
+        return match.Success &&
+               int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            ? number
+            : null;
+    }
+
+    internal static string BuildVolumeLookupScript(int driveNumber)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(driveNumber);
+
+        return $@"
 $disk = Get-Disk -Number {driveNumber} -ErrorAction SilentlyContinue
 if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
     $partitions = Get-Partition -DiskNumber {driveNumber} -ErrorAction SilentlyContinue
@@ -1183,103 +1237,200 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
             Write-Output $part.DriveLetter
         }}
     }}
-}}
-";
+}}";
+    }
 
-            var psi = new ProcessStartInfo
+    internal static string BuildVolumeMembershipScript(char volumeLetter)
+    {
+        if (!IsAsciiDriveLetter(volumeLetter))
+        {
+            throw new ArgumentOutOfRangeException(nameof(volumeLetter), volumeLetter, "Volume drive letter must be A-Z.");
+        }
+
+        var letter = char.ToUpperInvariant(volumeLetter);
+        return $"$p = Get-Partition -DriveLetter '{letter}' -ErrorAction SilentlyContinue; if ($p) {{ $p.DiskNumber }}";
+    }
+
+    internal static string? ParseSingleVolumeLetter(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var letters = new HashSet<char>();
+        foreach (var rawLine in output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length != 1)
             {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -Command \"{script.Trim().Replace("\r", "").Replace("\n", " ")}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var process = Process.Start(psi);
-            if (process == null) return null;
-
-            // Read output and wait for exit in parallel to avoid deadlock
-            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-
-            var output = await outputTask;
-            var error = await errorTask;
-
-            if (_logger != null && _logger.IsEnabled(LogLevel.Debug))
-            {
-                _logger.LogDebug("FindNewVolume PowerShell output: {Output}, error: {Error}", output, error);
+                return null;
             }
 
-            var letters = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            var letter = letters.FirstOrDefault()?.Trim();
-
-            if (!string.IsNullOrEmpty(letter))
+            var letter = char.ToUpperInvariant(line[0]);
+            if (!IsAsciiDriveLetter(letter))
             {
-                return letter;
+                return null;
             }
 
-            // Method 2: Use diskpart to list volumes and find unformatted ones
-            var diskpartScript = $@"list volume";
-            var tempScriptPath = Path.Combine(Path.GetTempPath(), $"diskpart_list_{Guid.NewGuid():N}.txt");
+            letters.Add(letter);
+        }
 
-            try
+        return letters.Count == 1 ? letters.First().ToString() : null;
+    }
+
+    internal static int? ParseSingleDiskNumber(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var numbers = new HashSet<int>();
+        foreach (var rawLine in output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
             {
-                await File.WriteAllTextAsync(tempScriptPath, diskpartScript, cancellationToken);
+                continue;
+            }
 
-                var psiDp = new ProcessStartInfo
-                {
-                    FileName = "diskpart.exe",
-                    Arguments = $"/s \"{tempScriptPath}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+            if (!int.TryParse(line, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            {
+                return null;
+            }
 
-                using var processDp = Process.Start(psiDp);
-                if (processDp == null) return null;
+            numbers.Add(number);
+        }
 
-                var dpOutput = await processDp.StandardOutput.ReadToEndAsync(cancellationToken);
-                await processDp.WaitForExitAsync(cancellationToken);
+        return numbers.Count == 1 ? numbers.First() : null;
+    }
 
+    private static bool IsAsciiDriveLetter(char value)
+    {
+        var upper = char.ToUpperInvariant(value);
+        return upper is >= 'A' and <= 'Z';
+    }
+
+    internal async Task<string?> FindNewVolumeAsync(int driveNumber, CancellationToken cancellationToken)
+    {
+        if (driveNumber < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var script = BuildVolumeLookupScript(driveNumber);
+            var result = await _runInspectionCommand(
+                "powershell.exe",
+                new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script },
+                cancellationToken);
+
+            if (result.ExitCode != 0)
+            {
                 if (_logger != null && _logger.IsEnabled(LogLevel.Debug))
                 {
-                    _logger.LogDebug("diskpart list volume output:\n{Output}", dpOutput);
+                    _logger.LogDebug(
+                        "FindNewVolume PowerShell failed (exit {ExitCode}): {Error}",
+                        result.ExitCode, result.StandardError);
                 }
 
-                // Parse output to find RAW volumes (no filesystem)
-                // Format: Volume ###  Lttr  Label  Fs Type    Size     Status
-                // Example: Volume 1     E           RAW    Primary  500 GB  Healthy
-                var lines = dpOutput.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (var line in lines)
-                {
-                    if (line.Contains("RAW") || line.Contains("Ostatní") || line.Contains("Unknown"))
-                    {
-                        var parts = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length >= 3)
-                        {
-                            var potentialLetter = parts[2].Trim();
-                            if (potentialLetter.Length == 1 && char.IsLetter(potentialLetter[0]))
-                            {
-                                return potentialLetter;
-                            }
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                try { File.Delete(tempScriptPath); } catch { }
+                return null;
             }
 
-            return null;
+            // Only a single, unambiguous drive letter returned by the disk-scoped
+            // Win32 partition query is accepted. Never scan diskpart "list volume"
+            // output for RAW volumes: that could belong to another disk.
+            return ParseSingleVolumeLetter(result.StandardOutput);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Error finding new volume");
             return null;
+        }
+    }
+
+    internal async Task<bool> VerifyVolumeBelongsToDiskAsync(
+        string? volumeLetter, int driveNumber, CancellationToken cancellationToken)
+    {
+        if (driveNumber < 0 || string.IsNullOrWhiteSpace(volumeLetter))
+        {
+            return false;
+        }
+
+        var trimmed = volumeLetter.Trim();
+        if (trimmed.Length != 1 || !IsAsciiDriveLetter(trimmed[0]))
+        {
+            return false;
+        }
+
+        try
+        {
+            var script = BuildVolumeMembershipScript(trimmed[0]);
+            var result = await _runInspectionCommand(
+                "powershell.exe",
+                new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script },
+                cancellationToken);
+
+            if (result.ExitCode != 0)
+            {
+                return false;
+            }
+
+            return ParseSingleDiskNumber(result.StandardOutput) == driveNumber;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Error verifying volume ownership before formatting.");
+            return false;
+        }
+    }
+
+    private static async Task<CommandExecutionResult> RunInspectionCommandAsync(
+        string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (var argument in arguments)
+            {
+                psi.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(psi);
+            if (process == null)
+            {
+                return new CommandExecutionResult(-1, string.Empty, $"Nelze spustit {fileName}.");
+            }
+
+            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            return new CommandExecutionResult(process.ExitCode, await outputTask, await errorTask);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new CommandExecutionResult(-1, string.Empty, ex.Message);
         }
     }
 
@@ -1593,7 +1744,13 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
                 return result;
             }
 
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value.ToString(CultureInfo.InvariantCulture);
 
             // Phase 2: Dismount all volumes on the disk
             progress?.Report(new SanitizationProgress

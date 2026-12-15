@@ -10,8 +10,7 @@ namespace DiskChecker.Tests;
 
 public sealed class WindowsVolumeFormatGuardTests
 {
-    private static WindowsDiskSanitizationService CreateService(
-        Func<string, IReadOnlyList<string>, CancellationToken, Task<CommandExecutionResult>> runner) =>
+    private static WindowsDiskSanitizationService CreateService(SanitizationCommandRunnerAsync runner) =>
         new(null, null, null, runner);
 
     [Theory]
