@@ -2012,6 +2012,8 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
 
          if(DriveIdentityResolver.IsReliableSerialNumber(snapshot.SerialNumber))
          {
+            if(string.IsNullOrWhiteSpace(SelectedDrive.OsSerialNumber))
+               SelectedDrive.OsSerialNumber = SelectedDrive.SerialNumber;
             SelectedDrive.SerialNumber = snapshot.SerialNumber;
             SelectedDrive.SerialNumberFromSmart = true;
          }

@@ -196,7 +196,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     return result;
                 }
 
-                var identityError = EvaluateInitialIdentity(usbDescriptor, originalSmart, diskSize);
+                var identityError = EvaluateInitialIdentity(usbDescriptor, originalSmart, diskSize, expectedTarget);
                 if (identityError != null)
                 {
                     result.ErrorMessage = identityError;
@@ -552,6 +552,20 @@ create partition primary" +
         WindowsUsbReadRecovery.Descriptor? descriptor,
         DiskChecker.Core.Models.SmartaData? freshSmart,
         long diskSize)
+        => EvaluateInitialIdentity(descriptor, freshSmart, diskSize, expectedTarget: null);
+
+    /// <summary>
+    /// Evaluates the open handle identity against fresh SMART data before any write.
+    /// For USB bridges the descriptor may expose the bridge/OS serial while SMART exposes
+    /// the media serial; in that case the handle is still bound to the confirmed target
+    /// through the captured OS serial (or the target's own OS serial) and capacity, while
+    /// serial equality with SMART remains mandatory for non-USB devices and USB reconnect.
+    /// </summary>
+    internal static string? EvaluateInitialIdentity(
+        WindowsUsbReadRecovery.Descriptor? descriptor,
+        DiskChecker.Core.Models.SmartaData? freshSmart,
+        long diskSize,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget)
     {
         if (descriptor == null)
         {
@@ -574,12 +588,44 @@ create partition primary" +
             return "Počáteční identitu disku nelze ověřit: velikost čerstvých SMART dat neodpovídá velikosti handle; zápis odmítnut.";
         }
 
-        var identity = UsbReadIdentity.Bind(
-            descriptor.Serial, descriptor.Capacity,
-            freshSmart.SerialNumber, freshSmart.TotalSize, descriptor.Capacity);
-        return identity == null
-            ? "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut."
-            : null;
+        var descriptorSerial = UsbReadIdentity.Normalize(descriptor.Serial);
+        var smartSerial = UsbReadIdentity.Normalize(freshSmart.SerialNumber);
+        if (!UsbReadIdentity.IsReliableSerial(descriptor.Serial) ||
+            !UsbReadIdentity.IsReliableSerial(freshSmart.SerialNumber))
+        {
+            return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+        }
+
+        if (descriptorSerial != smartSerial)
+        {
+            if (!descriptor.IsUsb || expectedTarget == null)
+            {
+                return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+            }
+
+            var expectedSerial =
+                DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+            if (expectedTarget.SerialFromSmart)
+            {
+                if (smartSerial != expectedSerial)
+                {
+                    return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+                }
+
+                var expectedOs =
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.OsSerial);
+                if (expectedOs.Length == 0 || descriptorSerial != expectedOs)
+                {
+                    return "Počáteční identitu disku nelze ověřit: sériové číslo handle neodpovídá OS identitě potvrzeného cíle; zápis odmítnut.";
+                }
+            }
+            else if (descriptorSerial != expectedSerial)
+            {
+                return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

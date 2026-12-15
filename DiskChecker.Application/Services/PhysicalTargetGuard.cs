@@ -4,11 +4,18 @@ using DiskChecker.Core.Models;
 namespace DiskChecker.Application.Services;
 
 /// <summary>A snapshot of the physical target selected before a destructive operation.</summary>
-public sealed record PhysicalTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical, bool SerialFromSmart = false)
+public sealed record PhysicalTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical, bool SerialFromSmart = false, string? OsSerial = null)
 {
-    public static PhysicalTargetIdentity Capture(CoreDriveInfo drive) =>
-        new(drive.Path, drive.TotalSize, DriveIdentityResolver.NormalizeSerial(drive.SerialNumber),
-            drive.IsSystemDisk, drive.IsPhysical, drive.SerialNumberFromSmart);
+    public static PhysicalTargetIdentity Capture(CoreDriveInfo drive)
+    {
+        var osSerialSource = !string.IsNullOrWhiteSpace(drive.OsSerialNumber)
+            ? drive.OsSerialNumber
+            : drive.SerialNumberFromSmart ? null : drive.SerialNumber;
+        var osSerial = DriveIdentityResolver.NormalizeSerial(osSerialSource);
+        return new(drive.Path, drive.TotalSize, DriveIdentityResolver.NormalizeSerial(drive.SerialNumber),
+            drive.IsSystemDisk, drive.IsPhysical, drive.SerialNumberFromSmart,
+            osSerial.Length > 0 ? osSerial : null);
+    }
 }
 
 /// <summary>

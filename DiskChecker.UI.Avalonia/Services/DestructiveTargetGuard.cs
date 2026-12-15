@@ -5,11 +5,18 @@ using DiskChecker.Core.Models;
 namespace DiskChecker.UI.Avalonia.Services;
 
 /// <summary>A snapshot of the physical target selected before a destructive operation.</summary>
-public sealed record DestructiveTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical, bool SerialFromSmart = false)
+public sealed record DestructiveTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical, bool SerialFromSmart = false, string? OsSerial = null)
 {
-    public static DestructiveTargetIdentity Capture(CoreDriveInfo drive) =>
-        new(drive.Path, drive.TotalSize, DriveIdentityResolver.NormalizeSerial(drive.SerialNumber),
-            drive.IsSystemDisk, drive.IsPhysical, drive.SerialNumberFromSmart);
+    public static DestructiveTargetIdentity Capture(CoreDriveInfo drive)
+    {
+        var osSerialSource = !string.IsNullOrWhiteSpace(drive.OsSerialNumber)
+            ? drive.OsSerialNumber
+            : drive.SerialNumberFromSmart ? null : drive.SerialNumber;
+        var osSerial = DriveIdentityResolver.NormalizeSerial(osSerialSource);
+        return new(drive.Path, drive.TotalSize, DriveIdentityResolver.NormalizeSerial(drive.SerialNumber),
+            drive.IsSystemDisk, drive.IsPhysical, drive.SerialNumberFromSmart,
+            osSerial.Length > 0 ? osSerial : null);
+    }
 }
 
 /// <summary>
@@ -22,5 +29,5 @@ public sealed class DestructiveTargetGuard(IDiskDetectionService detection, ISet
 
     public Task VerifyAsync(DestructiveTargetIdentity expected, string requestedPath, CancellationToken ct)
         => _shared.VerifyAsync(new PhysicalTargetIdentity(expected.Path, expected.Capacity, expected.Serial,
-            expected.WasSystemDisk, expected.WasPhysical, expected.SerialFromSmart), requestedPath, ct);
+            expected.WasSystemDisk, expected.WasPhysical, expected.SerialFromSmart, expected.OsSerial), requestedPath, ct);
 }

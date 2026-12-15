@@ -54,6 +54,14 @@ public class CoreDriveInfo
 
     /// <summary>True when the selected serial was supplied by SMART rather than OS enumeration.</summary>
     public bool SerialNumberFromSmart { get; set; }
+
+    /// <summary>
+    /// OS/bus serial captured during enumeration, preserved when <see cref="SerialNumber"/>
+    /// is enriched with the SMART media serial. Used to bind an open device handle to the
+    /// confirmed target even when a USB bridge reports a different serial than SMART.
+    /// </summary>
+    [MaxLength(100)]
+    public string? OsSerialNumber { get; set; }
     
     /// <summary>
     /// Manufacturer model name.

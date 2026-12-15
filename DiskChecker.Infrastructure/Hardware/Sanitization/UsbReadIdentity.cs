@@ -38,7 +38,13 @@ internal sealed record UsbReadIdentity(string Serial, long Capacity)
     internal bool Matches(string? nativeSerial, long capacity)
         => capacity == Capacity && Normalize(nativeSerial) == Serial;
 
-    private static string Normalize(string? value) => string.Concat((value ?? string.Empty)
+    internal static bool IsReliableSerial(string? value)
+    {
+        var serial = Normalize(value);
+        return IsReliable(serial);
+    }
+
+    internal static string Normalize(string? value) => string.Concat((value ?? string.Empty)
         .Where(ch => !char.IsWhiteSpace(ch) && ch != '-' && ch != '_')).ToUpperInvariant();
 
     private static bool IsReliable(string value) => value.Length >= 4

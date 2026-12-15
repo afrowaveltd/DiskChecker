@@ -9,7 +9,8 @@ public sealed record SanitizationTargetIdentity(
     string Path,
     long Capacity,
     string Serial,
-    bool SerialFromSmart = false)
+    bool SerialFromSmart = false,
+    string? OsSerial = null)
 {
     public static SanitizationTargetIdentity? FromDrive(CoreDriveInfo? drive)
     {
@@ -19,9 +20,18 @@ public sealed record SanitizationTargetIdentity(
         }
 
         var serial = NormalizeSerial(drive.SerialNumber);
-        return serial.Length == 0
-            ? null
-            : new SanitizationTargetIdentity(drive.Path, drive.TotalSize, serial, drive.SerialNumberFromSmart);
+        if (serial.Length == 0)
+        {
+            return null;
+        }
+
+        var osSerialSource = !string.IsNullOrWhiteSpace(drive.OsSerialNumber)
+            ? drive.OsSerialNumber
+            : drive.SerialNumberFromSmart ? null : drive.SerialNumber;
+        var osSerial = NormalizeSerial(osSerialSource);
+        return new SanitizationTargetIdentity(
+            drive.Path, drive.TotalSize, serial, drive.SerialNumberFromSmart,
+            osSerial.Length > 0 ? osSerial : null);
     }
 
     public static string NormalizeSerial(string? serialNumber)

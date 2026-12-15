@@ -136,6 +136,64 @@ public sealed class WindowsInitialIdentityTests
         Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void UsbBridgeSerialMismatchWithMatchingOsSerialAndSmartTargetAllowsWrite()
+    {
+        const long capacity = 2_000_398_934_016;
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", capacity, "MEDIA-1234",
+            SerialFromSmart: true, OsSerial: "BRIDGE-1234");
+        var smart = new SmartaData
+        {
+            SerialNumber = "MEDIA-1234",
+            TotalSize = capacity,
+            IsFromCache = false,
+            IsDiagnosticInvalid = false
+        };
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("BRIDGE-1234", capacity, isUsb: true), smart, capacity, expected));
+    }
+
+    [Fact]
+    public void UsbBridgeSerialMismatchWithMatchingOsTargetAllowsWrite()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "BRIDGE-1234", SerialFromSmart: false);
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("BRIDGE-1234", Capacity, isUsb: true), Smart("MEDIA-1234"), Capacity, expected));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("OTHER-9999")]
+    public void UsbBridgeSerialMismatchWithoutMatchingOsSerialRefusesWrite(string? osSerial)
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "MEDIA-1234",
+            SerialFromSmart: true, OsSerial: osSerial);
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("BRIDGE-1234", Capacity, isUsb: true), Smart("MEDIA-1234"), Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void NonUsbDescriptorSerialMismatchStillRefusesWriteEvenWithTarget()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "BRIDGE-1234", SerialFromSmart: false);
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("BRIDGE-1234", Capacity, isUsb: false), Smart("MEDIA-1234"), Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(true, false, "MEDIA-1234")]
     [InlineData(false, true, "MEDIA-1234")]

@@ -1524,7 +1524,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private DiskChecker.Core.Models.SanitizationTargetIdentity? ConfirmedSanitizationTarget() =>
         _confirmedTarget is { } target
             ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
-                target.Path, target.Capacity, target.Serial, target.SerialFromSmart)
+                target.Path, target.Capacity, target.Serial, target.SerialFromSmart, target.OsSerial)
             : null;
 
     private async Task<SmartaData?> CaptureSmartAsync(CancellationToken ct)

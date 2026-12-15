@@ -313,6 +313,8 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
 
         if (DriveIdentityResolver.IsReliableSerialNumber(smartData?.SerialNumber))
         {
+            if (string.IsNullOrWhiteSpace(drive.OsSerialNumber))
+                drive.OsSerialNumber = drive.SerialNumber;
             drive.SerialNumber = DriveIdentityResolver.NormalizeSerial(smartData!.SerialNumber);
             drive.SerialNumberFromSmart = true;
         }

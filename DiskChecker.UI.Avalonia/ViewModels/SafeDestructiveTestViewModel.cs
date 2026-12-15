@@ -1244,7 +1244,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private DiskChecker.Core.Models.SanitizationTargetIdentity? CurrentSanitizationTarget() =>
       _confirmedTarget is { } target
          ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
-            target.Path, target.Capacity, target.Serial, target.SerialFromSmart)
+            target.Path, target.Capacity, target.Serial, target.SerialFromSmart, target.OsSerial)
          : null;
 
    private sealed class SafePassProgress(Action<SanitizationProgress> report) : IProgress<SanitizationProgress>

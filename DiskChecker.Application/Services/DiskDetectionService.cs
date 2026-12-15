@@ -559,6 +559,7 @@ public class DiskDetectionService : IDiskDetectionService
                 IsPhysical = true,
                 IsReady = true,
                 SerialNumber = serialNumber,
+                OsSerialNumber = serialNumber,
                 MediaType = mediaType,
                 Interface = interfaceType ?? "Unknown",
                 BusType = busType,
