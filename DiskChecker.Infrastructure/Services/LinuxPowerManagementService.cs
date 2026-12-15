@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Services;
 using Microsoft.Extensions.Logging;
 
 namespace DiskChecker.Infrastructure.Services;
@@ -46,6 +47,7 @@ public class LinuxPowerManagementService : IPowerManagementService
 
         public string SessionId { get; } = Guid.NewGuid().ToString("N");
         public bool IsActive { get; private set; }
+        public string? WarningMessage { get; private set; }
 
         public LinuxPowerSession(ILogger? logger, CancellationToken cancellationToken)
         {
@@ -54,19 +56,37 @@ public class LinuxPowerManagementService : IPowerManagementService
 
             try
             {
-                // 1. Start systemd-inhibit to prevent sleep, idle, shutdown
-                StartSystemdInhibit(cancellationToken);
+                // 1. Mandatory inhibitor: if unavailable, keep the session usable but
+                //    surface a clear warning instead of failing the destructive workflow.
+                try
+                {
+                    StartSystemdInhibit(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    RestoreAsync().GetAwaiter().GetResult();
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    WarningMessage =
+                        "Nepodařilo se zablokovat uspání systému (systemd-inhibit): " +
+                        PowerSessionGuard.Describe(ex) +
+                        ". Průběh dlouhého testu může být uspáním přerušen; ověřte, že je dostupný " +
+                        "systemd-inhibit a uživatelská D-Bus session.";
+                    _logger?.LogWarning(ex, "[PowerMgmt] {Warning}", WarningMessage);
+                }
 
-                // 2. Save and set CPU governor to performance
+                // 2. Save and set CPU governor to performance (best effort)
                 SetPerformanceGovernor();
 
-                // 3. Save and set process priority (nice)
+                // 3. Save and set process priority (nice) (best effort)
                 SetProcessPriority();
 
-                // 4. Disable disk power management
+                // 4. Disable disk power management (best effort)
                 DisableDiskPowerManagement();
 
-                // 5. Prevent screen blanking
+                // 5. Prevent screen blanking (best effort)
                 PreventScreenBlanking();
 
                 IsActive = true;
@@ -78,7 +98,6 @@ public class LinuxPowerManagementService : IPowerManagementService
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "[PowerMgmt] Failed to initialize Linux power management session");
-                // Clean up partial initialization
                 RestoreAsync().GetAwaiter().GetResult();
                 throw;
             }
@@ -257,7 +276,7 @@ public class LinuxPowerManagementService : IPowerManagementService
 
         public async Task RestoreAsync()
         {
-            if (!IsActive)
+            if (!IsActive && _inhibitProcess == null)
             {
                 return;
             }

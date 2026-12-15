@@ -44,4 +44,10 @@ public interface IPowerManagementSession : IDisposable
     /// Restore original power settings before test
     /// </summary>
     Task RestoreAsync();
+
+    /// <summary>
+    /// Optional non-fatal warning when sleep prevention is limited (for example an
+    /// unavailable inhibitor). Callers must surface this warning to the user.
+    /// </summary>
+    string? WarningMessage => null;
 }

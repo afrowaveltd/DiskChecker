@@ -475,14 +475,14 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             catch (Exception ex)
             {
                 aborted = true;
-                failure = ex.Message;
+                failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
                 if (_destructivePhaseStarted && !_restoreCompleted)
                 {
                     await EmergencyRestoreAsync(context, state, weights, bases,
-                        context.L("SafeDestructive.Emergency.ErrorAfterDestructive", ex.Message)).ConfigureAwait(false);
+                        context.L("SafeDestructive.Emergency.ErrorAfterDestructive", failure)).ConfigureAwait(false);
                 }
 
-                state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", ex.Message));
+                state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", failure));
             }
         }, cancellationToken).ConfigureAwait(false);
 

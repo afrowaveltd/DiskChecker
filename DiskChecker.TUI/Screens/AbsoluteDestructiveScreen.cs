@@ -259,6 +259,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         using var navigationLock = context.LockNavigation("Probíhá absolutní destruktivní test – navigace je zablokovaná.");
 
         bool aborted = false;
+        string? failure = null;
         await context.Io.RunLiveAsync("Absolutní destruktivní test", progress, async state =>
         {
             try
@@ -305,10 +306,11 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
                 aborted = true;
                 state.AddLog("Test přerušen uživatelem.");
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
                 aborted = true;
-                state.AddLog("Chyba: " + ex.Message);
+                failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+                state.AddLog("Chyba: " + failure);
             }
         }, cancellationToken).ConfigureAwait(false);
 
@@ -338,7 +340,9 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
         else
         {
-            _status = "Test byl přerušen nebo selhal. Část fází nemusí být dokončena.";
+            _status = failure is null
+                ? "Test byl přerušen uživatelem. Část fází nemusí být dokončena."
+                : context.L("Tui.AbsoluteDestructive.Status.Failed", failure);
         }
     }
 

@@ -201,6 +201,7 @@ public sealed class AbsoluteDestructiveScreenTests
         var result = await screen.ShowAsync(harness.Context, TestContext.Current.CancellationToken);
 
         Assert.Equal(ScreenAction.Back, result.Action);
-        Assert.Contains("přerušen", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Test selhal", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("simulované selhání zařízení", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
     }
 }

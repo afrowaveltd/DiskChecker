@@ -672,7 +672,16 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
          // Protect the complete operation, including backup and emergency restore.
          // Suspending in any of these phases can leave the source or image incomplete.
-         _powerSession = await _powerManagementService.BeginTestSessionAsync(ct);
+         // Power management is non-fatal: an unavailable OS inhibitor must not abort the test,
+         // but the user must receive a clear, actionable warning before destructive work starts.
+         var powerStart = await DiskChecker.Core.Services.PowerSessionGuard.TryStartAsync(_powerManagementService, ct);
+         _powerSession = powerStart.Session;
+         if (!string.IsNullOrWhiteSpace(powerStart.WarningMessage))
+         {
+            var powerWarning = string.Format(L.Get("DestructiveTest.PowerManagementFailed"), powerStart.WarningMessage);
+            Log("⚠ " + powerWarning);
+            await _dialogService.ShowWarningAsync(L.Get("DestructiveTest.PowerManagementWarning"), powerWarning);
+         }
 
          // ── Phase 1: Backup + verification ──
          if(SelectedMode == SafeDestructiveMode.VhdxOnly)
@@ -805,8 +814,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             j.RecordFailure(ex.Message);
          });
          Phase = SafeDestructivePhase.Failed;
-         StatusMessage = L.Get("SafeDestructive.Status.Error", ex.Message);
-         Log($"❌ FATAL: {ex.Message}");
+         var errorDetail = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+         StatusMessage = L.Get("SafeDestructive.Status.Error", errorDetail);
+         Log($"❌ FATAL: {errorDetail}");
       }
       finally
       {
@@ -814,14 +824,14 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          {
             if(_powerSession != null)
             {
-               try
+               var powerRestoreWarning = await DiskChecker.Core.Services.PowerSessionGuard.TryStopAsync(_powerSession);
+               _powerSession = null;
+               if (!string.IsNullOrWhiteSpace(powerRestoreWarning))
                {
-                  await _powerSession.RestoreAsync();
-               }
-               finally
-               {
-                  _powerSession.Dispose();
-                  _powerSession = null;
+                  Log("⚠ " + powerRestoreWarning);
+                  StatusMessage = string.IsNullOrWhiteSpace(StatusMessage)
+                     ? powerRestoreWarning
+                     : StatusMessage + " " + powerRestoreWarning;
                }
             }
          }

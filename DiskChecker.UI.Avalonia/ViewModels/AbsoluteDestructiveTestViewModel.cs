@@ -615,18 +615,19 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
         try
         {
-            // Start power management session
-            try
+            // Start power management session (non-fatal; failures are explained to the user)
+            var powerStart = await DiskChecker.Core.Services.PowerSessionGuard.TryStartAsync(
+                _powerManagementService, _testCancellation.Token);
+            _powerSession = powerStart.Session;
+            if (!string.IsNullOrWhiteSpace(powerStart.WarningMessage))
             {
-                _powerSession = await _powerManagementService.BeginTestSessionAsync(_testCancellation.Token);
-                SetLocalizedStatus("DestructiveTest.Status.PowerActive");
+                var warningText = string.Format(L.Get("DestructiveTest.PowerManagementFailed"), powerStart.WarningMessage);
+                SetLocalizedStatus("DestructiveTest.PowerManagementFailed", powerStart.WarningMessage);
+                await _dialogService.ShowWarningAsync(L.Get("DestructiveTest.PowerManagementWarning"), warningText);
             }
-            catch (Exception ex)
+            else
             {
-                // Non-critical — test can continue without power management
-                await _dialogService.ShowWarningAsync(L.Get("Common.Warning"), 
-                    string.Format(L.Get("DestructiveTest.PowerManagementFailed"), ex.Message) + "\n\n" +
-                    L.Get("DestructiveTest.PowerManagementWarning"));
+                SetLocalizedStatus("DestructiveTest.Status.PowerActive");
             }
 
             await ReloadChartAppearanceAsync();
@@ -640,29 +641,22 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         }
         catch (Exception ex)
         {
-            TryRecoveryUpdate(j => j.RecordFailure(ex.Message));
+            var errorDetail = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+            TryRecoveryUpdate(j => j.RecordFailure(errorDetail));
             WasAborted = true;
-            SetLocalizedStatus("DestructiveTest.Error", ex.Message);
-            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.TestFailedWith"), ex.Message));
+            SetLocalizedStatus("DestructiveTest.Error", errorDetail);
+            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.TestFailedWith"), errorDetail));
         }
         finally
         {
-            // Restore power settings
+            // Restore power settings (never throw; report restore failure as a visible warning).
             if (_powerSession != null)
             {
-                try
+                var powerRestoreWarning = await DiskChecker.Core.Services.PowerSessionGuard.TryStopAsync(_powerSession);
+                _powerSession = null;
+                if (!string.IsNullOrWhiteSpace(powerRestoreWarning))
                 {
-                    await _powerSession.RestoreAsync();
-                    _powerSession.Dispose();
-                    _powerSession = null;
-                    // A successful power restore must not replace the final
-                    // disk result or a later SMTP/PDF delivery warning.
-                }
-                catch (Exception ex)
-                {
-                    // Preserve an existing completion/notification message,
-                    // but still report the independent power restore failure.
-                    var powerWarning = L.Get("DestructiveTest.Status.PowerRestoreError", ex.Message);
+                    var powerWarning = L.Get("DestructiveTest.Status.PowerRestoreError", powerRestoreWarning);
                     StatusMessage = string.IsNullOrWhiteSpace(StatusMessage)
                         ? powerWarning : StatusMessage + Environment.NewLine + powerWarning;
                 }

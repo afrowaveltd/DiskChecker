@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -9,8 +10,9 @@ using Microsoft.Extensions.Logging;
 namespace DiskChecker.Infrastructure.Services;
 
 /// <summary>
-/// Windows implementation of power management service.
-/// Uses SetThreadExecutionState and Power Management APIs.
+/// Windows implementation of power management. Only suppresses sleep/display-off via
+/// <c>SetThreadExecutionState</c> for the lifetime of an active test session; it does not
+/// persistently rewrite power schemes or disk timeout settings.
 /// </summary>
 public class WindowsPowerManagementService : IPowerManagementService
 {
@@ -30,223 +32,210 @@ public class WindowsPowerManagementService : IPowerManagementService
             throw new PlatformNotSupportedException("Windows power management is only available on Windows.");
         }
 
-        var session = new WindowsPowerSession(_logger);
-        return Task.FromResult<IPowerManagementSession>(session);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IPowerManagementSession>(new WindowsPowerSession(_logger));
+    }
+}
+
+/// <summary>
+/// One test-scoped sleep-prevention session. Optional process-priority boosting is
+/// best-effort; failure of sleep prevention yields a non-fatal <see cref="WarningMessage"/>
+/// so the destructive workflow can inform the user instead of aborting with a generic error.
+/// </summary>
+internal sealed class WindowsPowerSession : IPowerManagementSession
+{
+    internal const uint EsContinuous = 0x80000000;
+    internal const uint EsDisplayRequired = 0x00000002;
+    internal const uint EsSystemRequired = 0x00000001;
+
+    internal delegate uint SetExecutionStateDelegate(uint flags);
+
+    private readonly ILogger? _logger;
+    private readonly SetExecutionStateDelegate _setExecutionState;
+    private readonly Func<ProcessPriorityClass?> _readPriority;
+    private readonly Action<ProcessPriorityClass> _writePriority;
+    private ProcessPriorityClass? _previousPriority;
+    private bool _disposed;
+    private bool _restoring;
+    private bool _sleepPrevented;
+
+    public string SessionId { get; } = Guid.NewGuid().ToString("N");
+    public bool IsActive { get; private set; }
+    public string? WarningMessage { get; private set; }
+
+    public WindowsPowerSession(ILogger? logger = null)
+        : this(logger, RealSetExecutionState, ReadCurrentPriority, WriteCurrentPriority)
+    {
     }
 
-    #region Windows API
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    private static extern EXECUTION_STATE SetThreadExecutionState(EXECUTION_STATE esFlags);
-
-    [Flags]
-    private enum EXECUTION_STATE : uint
+    internal WindowsPowerSession(
+        ILogger? logger,
+        SetExecutionStateDelegate setExecutionState,
+        Func<ProcessPriorityClass?> readPriority,
+        Action<ProcessPriorityClass> writePriority)
     {
-        ES_AWAYMODE_REQUIRED = 0x00000040,
-        ES_CONTINUOUS = 0x80000000,
-        ES_DISPLAY_REQUIRED = 0x00000002,
-        ES_SYSTEM_REQUIRED = 0x00000001,
-        ES_USER_PRESENT = 0x00000004
-    }
+        _logger = logger;
+        _setExecutionState = setExecutionState ?? throw new ArgumentNullException(nameof(setExecutionState));
+        _readPriority = readPriority ?? throw new ArgumentNullException(nameof(readPriority));
+        _writePriority = writePriority ?? throw new ArgumentNullException(nameof(writePriority));
 
-    [DllImport("powrprof.dll", CharSet = CharSet.Auto)]
-    private static extern bool PowerSetActiveScheme(IntPtr UserRootPowerKey, ref Guid ActivePolicyGuid);
-
-    [DllImport("powrprof.dll", CharSet = CharSet.Auto)]
-    private static extern uint PowerGetActiveScheme(IntPtr UserRootPowerKey, out IntPtr ActivePolicyGuid);
-
-    private static readonly Guid GUID_HIGH_PERFORMANCE = new Guid("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
-
-    #endregion
-
-    private sealed class WindowsPowerSession : IPowerManagementSession
-    {
-        private readonly ILogger? _logger;
-        private bool _disposed;
-        private EXECUTION_STATE _previousState;
-        private Guid? _previousPowerScheme;
-        private ProcessPriorityClass _previousPriority;
-        private readonly Process _currentProcess;
-
-        public string SessionId { get; } = Guid.NewGuid().ToString("N");
-        public bool IsActive { get; private set; }
-
-        public WindowsPowerSession(ILogger? logger)
+        try
         {
-            _logger = logger;
-            _currentProcess = Process.GetCurrentProcess();
-
-            try
+            _previousPriority = _readPriority();
+            if (_previousPriority.HasValue)
             {
-                // Save original state
-                _previousPriority = _currentProcess.PriorityClass;
-
-                // Get current power scheme
-                if (PowerGetActiveScheme(IntPtr.Zero, out var schemePtr) == 0)
-                {
-                    _previousPowerScheme = Marshal.PtrToStructure<Guid>(schemePtr);
-                    Marshal.FreeHGlobal(schemePtr);
-                }
-
-                // Prevent system sleep, display off, and idle-to-sleep
-                _previousState = SetThreadExecutionState(
-                    EXECUTION_STATE.ES_CONTINUOUS |
-                    EXECUTION_STATE.ES_SYSTEM_REQUIRED |
-                    EXECUTION_STATE.ES_DISPLAY_REQUIRED |
-                    EXECUTION_STATE.ES_AWAYMODE_REQUIRED);
-
-                if (_logger != null && _logger.IsEnabled(LogLevel.Information))
-                {
-                    _logger.LogInformation("[PowerMgmt] Prevented sleep and display off (session {SessionId})", SessionId);
-                }
-
-                // Set high performance power scheme
-                var highPerfGuid = GUID_HIGH_PERFORMANCE;
-                if (PowerSetActiveScheme(IntPtr.Zero, ref highPerfGuid))
-                {
-                    _logger?.LogInformation("[PowerMgmt] Switched to High Performance power scheme");
-                }
-                else
-                {
-                    _logger?.LogWarning("[PowerMgmt] Failed to set High Performance power scheme");
-                }
-
-                // Increase process priority
                 try
                 {
-                    _currentProcess.PriorityClass = ProcessPriorityClass.High;
+                    _writePriority(ProcessPriorityClass.High);
                     _logger?.LogInformation("[PowerMgmt] Set process priority to High");
                 }
                 catch (Exception ex)
                 {
                     _logger?.LogWarning(ex, "[PowerMgmt] Failed to set process priority");
                 }
-
-                // Disable disk timeout via registry (requires admin)
-                try
-                {
-                    DisableDiskTimeout();
-                }
-                catch (Exception ex)
-                {
-                    _logger?.LogWarning(ex, "[PowerMgmt] Failed to disable disk timeout (may require admin)");
-                }
-
-                IsActive = true;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(ex, "[PowerMgmt] Failed to initialize power management session");
-                throw;
             }
         }
-
-        private void DisableDiskTimeout()
+        catch (Exception ex)
         {
-            // Set disk timeout to 0 (never) via powercfg
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "powercfg",
-                Arguments = "/change disk-timeout-ac 0",
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-
-            using var process = Process.Start(startInfo);
-            process?.WaitForExit(5000);
+            _logger?.LogWarning(ex, "[PowerMgmt] Could not read current process priority");
+            _previousPriority = null;
         }
 
-        public async Task RestoreAsync()
+        try
         {
-            if (_disposed || !IsActive)
+            var previous = _setExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
+            if (previous == 0)
             {
-                return;
+                var error = Marshal.GetLastWin32Error();
+                var message = error != 0
+                    ? new Win32Exception(error).Message
+                    : "SetThreadExecutionState returned 0";
+                WarningMessage =
+                    $"Windows sleep prevention failed: {message} (SetThreadExecutionState).";
+                if (_logger != null && _logger.IsEnabled(LogLevel.Warning))
+                    _logger.LogWarning("[PowerMgmt] {Warning}", WarningMessage);
             }
+            else
+            {
+                _sleepPrevented = true;
+                if (_logger != null && _logger.IsEnabled(LogLevel.Information))
+                {
+                    _logger.LogInformation(
+                        "[PowerMgmt] Prevented sleep and display off (session {SessionId})", SessionId);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            WarningMessage = $"Windows sleep prevention failed: {ex.GetType().Name}: {ex.Message}.";
+            _logger?.LogWarning(ex, "[PowerMgmt] Failed to enable sleep prevention");
+        }
 
+        IsActive = _sleepPrevented || _previousPriority.HasValue;
+    }
+
+    public async Task RestoreAsync()
+    {
+        if (_disposed || !IsActive || _restoring)
+        {
+            return;
+        }
+
+        _restoring = true;
+        try
+        {
             await Task.Run(() =>
             {
-                try
+                if (_sleepPrevented)
                 {
-                    // Restore execution state (allow sleep/display off again)
-                    SetThreadExecutionState(EXECUTION_STATE.ES_CONTINUOUS);
-                    if (_logger != null && _logger.IsEnabled(LogLevel.Information))
-                    {
-                        _logger.LogInformation("[PowerMgmt] Restored execution state (session {SessionId})", SessionId);
-                    }
-
-                    // Restore previous power scheme
-                    if (_previousPowerScheme.HasValue)
-                    {
-                        var guid = _previousPowerScheme.Value;
-                        PowerSetActiveScheme(IntPtr.Zero, ref guid);
-                        _logger?.LogInformation("[PowerMgmt] Restored previous power scheme");
-                    }
-
-                    // Restore process priority
                     try
                     {
-                        _currentProcess.PriorityClass = _previousPriority;
+                        _ = _setExecutionState(EsContinuous);
                         if (_logger != null && _logger.IsEnabled(LogLevel.Information))
                         {
-                            _logger.LogInformation("[PowerMgmt] Restored process priority to {Priority}", _previousPriority);
+                            _logger.LogInformation(
+                                "[PowerMgmt] Restored execution state (session {SessionId})", SessionId);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger?.LogWarning(ex, "[PowerMgmt] Failed to restore execution state");
+                    }
+                }
+
+                if (_previousPriority.HasValue)
+                {
+                    try
+                    {
+                        _writePriority(_previousPriority.Value);
+                        if (_logger != null && _logger.IsEnabled(LogLevel.Information))
+                        {
+                            _logger.LogInformation(
+                                "[PowerMgmt] Restored process priority to {Priority}", _previousPriority.Value);
                         }
                     }
                     catch (Exception ex)
                     {
                         _logger?.LogWarning(ex, "[PowerMgmt] Failed to restore process priority");
                     }
-
-                    // Restore disk timeout (re-enable power management)
-                    try
-                    {
-                        RestoreDiskTimeout();
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger?.LogWarning(ex, "[PowerMgmt] Failed to restore disk timeout");
-                    }
-
-                    IsActive = false;
                 }
-                catch (Exception ex)
-                {
-                    _logger?.LogError(ex, "[PowerMgmt] Error restoring power settings");
-                }
-            });
+
+                _sleepPrevented = false;
+                IsActive = false;
+            }).ConfigureAwait(false);
         }
-
-        private void RestoreDiskTimeout()
+        finally
         {
-            // Restore disk timeout to default (20 minutes for AC)
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "powercfg",
-                Arguments = "/change disk-timeout-ac 20",
-                CreateNoWindow = true,
-                UseShellExecute = false
-            };
-
-            using var process = Process.Start(startInfo);
-            process?.WaitForExit(5000);
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            RestoreAsync().GetAwaiter().GetResult();
-            GC.SuppressFinalize(this);
-        }
-
-        ~WindowsPowerSession()
-        {
-            Dispose();
+            _restoring = false;
         }
     }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            RestoreAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[PowerMgmt] Error restoring power settings during dispose");
+        }
+        finally
+        {
+            _disposed = true;
+        }
+
+        GC.SuppressFinalize(this);
+    }
+
+    ~WindowsPowerSession()
+    {
+        Dispose();
+    }
+
+    private static uint RealSetExecutionState(uint flags)
+    {
+        if (!OperatingSystem.IsWindows()) return 0;
+        return SetThreadExecutionState(flags);
+    }
+
+    private static ProcessPriorityClass? ReadCurrentPriority()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.PriorityClass;
+    }
+
+    private static void WriteCurrentPriority(ProcessPriorityClass priority)
+    {
+        using var process = Process.GetCurrentProcess();
+        process.PriorityClass = priority;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint SetThreadExecutionState(uint esFlags);
 }
