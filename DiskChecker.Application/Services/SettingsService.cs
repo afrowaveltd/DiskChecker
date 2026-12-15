@@ -88,49 +88,38 @@ public class SettingsService : ISettingsService
         LoadDarkThemeFromFile();
     }
 
-    /// <summary>
-    /// Returns the real user's app data folder even when running under sudo.
-    /// On Linux, checks SUDO_USER/SUDO_UID to find the original user's home.
-    /// Falls back to Environment.SpecialFolder.ApplicationData.
-    /// </summary>
+    private static string? ResolveSudoUserHome()
+    {
+        var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
+        if (string.IsNullOrWhiteSpace(sudoUser) || sudoUser == "root")
+        {
+            return null;
+        }
+
+        string? passwd = null;
+        try
+        {
+            if (File.Exists("/etc/passwd"))
+            {
+                passwd = File.ReadAllText("/etc/passwd");
+            }
+        }
+        catch
+        {
+            passwd = null;
+        }
+
+        return SudoHomeResolver.Resolve(sudoUser, passwd);
+    }
+
     private static string GetDefaultAppDataFolder()
     {
         try
         {
-            // Detect original user when running under sudo
-            var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
-            if (!string.IsNullOrWhiteSpace(sudoUser) && sudoUser != "root")
+            var homeDir = ResolveSudoUserHome();
+            if (!string.IsNullOrWhiteSpace(homeDir))
             {
-                // Get the original user's home directory
-                var homeDir = sudoUser == "root" ? "/root" : $"/home/{sudoUser}";
-                // Also try to get it via getent for accuracy
-                try
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "/bin/bash",
-                        Arguments = $"-c \"echo ~{sudoUser}\"",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using var proc = System.Diagnostics.Process.Start(psi);
-                    if (proc != null)
-                    {
-                        var output = proc.StandardOutput.ReadToEnd().Trim();
-                        if (!string.IsNullOrWhiteSpace(output) && output != $"~{sudoUser}")
-                        {
-                            homeDir = output;
-                        }
-                    }
-                }
-                catch
-                {
-                    // Fallback to constructed path
-                }
-
-                var configDir = Path.Combine(homeDir, ".config", "DiskChecker");
-                return configDir;
+                return Path.Combine(homeDir, ".config", "DiskChecker");
             }
         }
         catch
@@ -164,35 +153,9 @@ public class SettingsService : ISettingsService
     {
         try
         {
-            var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
-            if (!string.IsNullOrWhiteSpace(sudoUser) && sudoUser != "root")
+            var homeDir = ResolveSudoUserHome();
+            if (!string.IsNullOrWhiteSpace(homeDir))
             {
-                var homeDir = $"/home/{sudoUser}";
-                try
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "/bin/bash",
-                        Arguments = $"-c \"echo ~{sudoUser}\"",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using var proc = System.Diagnostics.Process.Start(psi);
-                    if (proc != null)
-                    {
-                        var output = proc.StandardOutput.ReadToEnd().Trim();
-                        if (!string.IsNullOrWhiteSpace(output) && output != $"~{sudoUser}")
-                        {
-                            homeDir = output;
-                        }
-                    }
-                }
-                catch
-                {
-                    // Fallback
-                }
-
                 var documentsDir = Path.Combine(homeDir, "Dokumenty");
                 if (Directory.Exists(documentsDir))
                     return documentsDir;
@@ -201,7 +164,6 @@ public class SettingsService : ISettingsService
                 if (Directory.Exists(documentsDir))
                     return documentsDir;
 
-                // Fallback to home directory itself
                 return homeDir;
             }
         }

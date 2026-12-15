@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -92,6 +93,20 @@ public class BackupService : IBackupService
                     target.Open();
                     source.BackupDatabase(target);
                     MakeStandaloneSnapshot(target);
+
+                    // Backups must not leak credentials. Clear the SMTP password in the
+                    // backup snapshot only; the live database keeps the real value.
+                    using (var inspect = target.CreateCommand())
+                    {
+                        inspect.CommandText =
+                            "SELECT name FROM sqlite_master WHERE type='table' AND name='EmailSettings'";
+                        if (inspect.ExecuteScalar() is string)
+                        {
+                            using var scrub = target.CreateCommand();
+                            scrub.CommandText = "UPDATE EmailSettings SET Password = '' WHERE Password <> ''";
+                            scrub.ExecuteNonQuery();
+                        }
+                    }
                 }
 
                 var metadata = new BackupMetadata
@@ -105,7 +120,12 @@ public class BackupService : IBackupService
                 using var zip = ZipFile.Open(temporaryArchive, ZipArchiveMode.Create);
                 zip.CreateEntryFromFile(snapshotPath, "DiskChecker.db");
                 if (File.Exists(_settingsPath))
-                    zip.CreateEntryFromFile(_settingsPath, "settings.json");
+                {
+                    var sanitizedSettings = SanitizeSettingsForBackup(File.ReadAllText(_settingsPath));
+                    var settingsEntry = zip.CreateEntry("settings.json");
+                    using var settingsWriter = new StreamWriter(settingsEntry.Open());
+                    settingsWriter.Write(sanitizedSettings);
+                }
                 var entry = zip.CreateEntry("backup_metadata.json");
                 using var writer = new StreamWriter(entry.Open());
                 writer.Write(JsonSerializer.Serialize(metadata, _jsonOptions));
@@ -120,6 +140,48 @@ public class BackupService : IBackupService
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    /// <summary>
+    /// Removes credentials from settings.json before it is stored in a backup archive.
+    /// Database connection strings and password/secret/token/credential keys are blanked.
+    /// Malformed JSON is replaced with an empty object so secrets can never leak.
+    /// </summary>
+    internal static string SanitizeSettingsForBackup(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return "{}";
+        }
+
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject obj)
+            {
+                return "{}";
+            }
+
+            foreach (var key in obj.Select(pair => pair.Key).ToList())
+            {
+                if (IsSensitiveSettingKey(key))
+                {
+                    obj[key] = string.Empty;
+                }
+            }
+
+            return obj.ToJsonString(_jsonOptions);
+        }
+        catch (JsonException)
+        {
+            return "{}";
+        }
+    }
+
+    private static bool IsSensitiveSettingKey(string key) =>
+        key.Contains("password", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("token", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("credential", StringComparison.OrdinalIgnoreCase) ||
+        key.Equals("DatabaseConnectionString", StringComparison.OrdinalIgnoreCase);
 
     public async Task RestoreBackupAsync(string backupPath)
     {
