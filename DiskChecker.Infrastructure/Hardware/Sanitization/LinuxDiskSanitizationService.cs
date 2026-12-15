@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DiskChecker.Core.Interfaces;
@@ -12,6 +13,11 @@ using System.Runtime.InteropServices;
 
 namespace DiskChecker.Infrastructure.Hardware.Sanitization;
 
+internal sealed record CommandExecutionResult(int ExitCode, string StandardOutput, string StandardError);
+
+internal delegate Task<CommandExecutionResult> SanitizationCommandRunnerAsync(
+    string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
+
 /// <summary>
 /// Linux implementation of disk sanitization service.
 /// Uses direct I/O to /dev/sdX devices for secure disk wiping.
@@ -20,6 +26,8 @@ namespace DiskChecker.Infrastructure.Hardware.Sanitization;
 public class LinuxDiskSanitizationService : IDiskSanitizationService
 {
     private readonly ILogger<LinuxDiskSanitizationService>? _logger;
+    private readonly Func<string, string?> _readTextFile;
+    private readonly SanitizationCommandRunnerAsync _runCommand;
     private const int BUFFER_SIZE = 64 * 1024 * 1024; // 64 MB buffer
     private const int SECTOR_SIZE = 4096; // 4 KB sector alignment for direct I/O
 
@@ -28,7 +36,12 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
     private const int O_DIRECT = 0x4000;
     private const int O_SYNC_LINUX = 0x101000;
     private const int O_CLOEXEC = 0x80000;
+    private const int O_EXCL_LINUX = 0x80;
     private const int ALIGN_SIZE = 4096;
+
+    private static readonly Regex WholeDiskDeviceRegex = new(
+        @"^/dev/(?:sd[a-z]+|hd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+|dasd[a-z]+)$",
+        RegexOptions.CultureInvariant);
 
     [DllImport("libc", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false)]
     private static extern int open(string pathname, int flags, int mode);
@@ -43,9 +56,21 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
     private static extern unsafe nint pread(int fd, byte* buf, nint count, long offset);
 
     public LinuxDiskSanitizationService(ILogger<LinuxDiskSanitizationService>? logger = null)
+        : this(logger, DefaultReadTextFile, DefaultRunCommandAsync)
+    {
+    }
+
+    internal LinuxDiskSanitizationService(
+        ILogger<LinuxDiskSanitizationService>? logger,
+        Func<string, string?> readTextFile,
+        SanitizationCommandRunnerAsync runCommand)
     {
         _logger = logger;
+        _readTextFile = readTextFile ?? throw new ArgumentNullException(nameof(readTextFile));
+        _runCommand = runCommand ?? throw new ArgumentNullException(nameof(runCommand));
     }
+
+    internal static int GetDirectOpenFlags() => O_RDWR | O_DIRECT | O_SYNC_LINUX | O_EXCL_LINUX | O_CLOEXEC;
 
     public Task<SanitizationResult> SanitizeDiskAsync(
         string devicePath,
@@ -229,66 +254,22 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         return result;
     }
 
-    private string NormalizeDevicePath(string devicePath)
+    /// <summary>
+    /// Accepts only an explicit whole-disk /dev path. Never converts Windows paths, partition
+    /// names or arbitrary numbers into a guessed Linux block device.
+    /// </summary>
+    internal static string NormalizeDevicePath(string? devicePath)
     {
-        // If path is already a valid /dev path, return it
-        if (devicePath.StartsWith("/dev/", StringComparison.Ordinal))
-            return devicePath;
-
-        // Check for NVMe devices - extract controller number and namespace
-        if (devicePath.Contains("nvme", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(devicePath) || devicePath.Length == 0)
         {
-            // Parse pattern: nvme<controller>n<namespace>
-            // e.g., /dev/nvme0n1 -> controller=0, namespace=1
-            var nvmeMatch = System.Text.RegularExpressions.Regex.Match(
-                devicePath, @"nvme(\d+)n(\d+)", 
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (nvmeMatch.Success)
-            {
-                var controller = nvmeMatch.Groups[1].Value;
-                var ns = nvmeMatch.Groups[2].Value;
-                return $"/dev/nvme{controller}n{ns}";
-            }
-            // Fallback: try to extract just the controller number
-            var digits = new string(devicePath.Where(char.IsDigit).ToArray());
-            if (digits.Length > 0)
-            {
-                // First digit(s) before 'n' are the controller
-                var nIndex = devicePath.IndexOf('n', StringComparison.OrdinalIgnoreCase);
-                if (nIndex > 0)
-                {
-                    var controllerDigits = new string(devicePath[..nIndex].Where(char.IsDigit).ToArray());
-                    var nsDigits = new string(devicePath[nIndex..].Where(char.IsDigit).ToArray());
-                    return $"/dev/nvme{controllerDigits}n{nsDigits}";
-                }
-            }
-            return "/dev/nvme0n1"; // Last resort fallback
+            throw new ArgumentException("Linux device path is required (for example /dev/sda or /dev/nvme0n1).", nameof(devicePath));
         }
 
-        // For SATA/SCSI drives - extract the drive letter
-        // Pattern: /dev/sd[a-z], /dev/hd[a-z], /dev/vd[a-z]
-        var driveMatch = System.Text.RegularExpressions.Regex.Match(
-            devicePath, @"(sd|hd|vd)([a-z]+)$", 
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (driveMatch.Success)
+        if (!WholeDiskDeviceRegex.IsMatch(devicePath))
         {
-            return $"/dev/{driveMatch.Groups[1].Value}{driveMatch.Groups[2].Value}";
-        }
-
-        // If we have a PhysicalDrive pattern (Windows), convert to /dev/sdX
-        if (devicePath.Contains("PhysicalDrive", StringComparison.OrdinalIgnoreCase))
-        {
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
-            var letter = (char)('a' + (int.TryParse(driveNumber, out var num) ? num : 0));
-            return $"/dev/sd{letter}";
-        }
-
-        // Fallback - try to extract a number and map it
-        var fallbackDigits = new string(devicePath.Where(char.IsDigit).ToArray());
-        if (int.TryParse(fallbackDigits, out var diskNum) && diskNum < 26)
-        {
-            var letter = (char)('a' + diskNum);
-            return $"/dev/sd{letter}";
+            throw new ArgumentException(
+                $"Refusing ambiguous or unsupported Linux whole-disk device path '{devicePath}'. Expected /dev/sdX, /dev/nvmeXnY, /dev/vdX, /dev/hdX, /dev/mmcblkN or /dev/dasdX.",
+                nameof(devicePath));
         }
 
         return devicePath;
@@ -323,50 +304,137 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         }
     }
 
-    private async Task UnmountAllPartitionsAsync(string devicePath, CancellationToken cancellationToken)
+    internal async Task UnmountAllPartitionsAsync(string devicePath, CancellationToken cancellationToken)
+    {
+        var mountInfo = _readTextFile("/proc/self/mountinfo");
+        if (string.IsNullOrWhiteSpace(mountInfo))
+        {
+            throw new InvalidOperationException(
+                $"Nelze ověřit připojení zařízení {devicePath}: /proc/self/mountinfo není dostupné.");
+        }
+
+        foreach (var mountPoint in LinuxMountInfo.ParseMountedTargets(mountInfo, devicePath))
+        {
+            var result = await _runCommand("umount", new[] { mountPoint }, cancellationToken);
+            if (result.ExitCode != 0)
+            {
+                throw new InvalidOperationException(
+                    $"Nelze odpojit {mountPoint} ({devicePath}): {result.StandardError.Trim()}");
+            }
+        }
+
+        var swaps = _readTextFile("/proc/swaps");
+        if (string.IsNullOrWhiteSpace(swaps))
+        {
+            throw new InvalidOperationException(
+                $"Nelze ověřit swap zařízení {devicePath}: /proc/swaps není dostupné.");
+        }
+
+        foreach (var swapDevice in LinuxMountInfo.ParseActiveSwaps(swaps, devicePath))
+        {
+            var result = await _runCommand("swapoff", new[] { swapDevice }, cancellationToken);
+            if (result.ExitCode != 0)
+            {
+                throw new InvalidOperationException(
+                    $"Nelze vypnout swap {swapDevice} ({devicePath}): {result.StandardError.Trim()}");
+            }
+        }
+
+        // Re-check after unmount: if any target remains mounted, fail closed instead of writing.
+        var after = _readTextFile("/proc/self/mountinfo");
+        if (string.IsNullOrWhiteSpace(after))
+        {
+            throw new InvalidOperationException(
+                $"Nelze ověřit odpojení zařízení {devicePath}: /proc/self/mountinfo není dostupné.");
+        }
+
+        var remaining = LinuxMountInfo.ParseMountedTargets(after, devicePath);
+        if (remaining.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Zařízení {devicePath} zůstává připojeno ({string.Join(", ", remaining)}); sanitizace odmítnuta.");
+        }
+    }
+
+    internal async Task EnsureDeviceNotMountedAsync(string devicePath, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var mountInfo = _readTextFile("/proc/self/mountinfo");
+        if (string.IsNullOrWhiteSpace(mountInfo))
+        {
+            throw new IOException($"Nelze ověřit připojení zařízení {devicePath}: /proc/self/mountinfo není dostupné.");
+        }
+
+        var mounted = LinuxMountInfo.ParseMountedTargets(mountInfo, devicePath);
+        if (mounted.Count > 0)
+        {
+            throw new IOException(
+                $"Zařízení {devicePath} je připojeno ({string.Join(", ", mounted)}); zápis odmítnut.");
+        }
+
+        var swaps = _readTextFile("/proc/swaps");
+        if (string.IsNullOrWhiteSpace(swaps))
+        {
+            throw new IOException($"Nelze ověřit swap zařízení {devicePath}: /proc/swaps není dostupné.");
+        }
+
+        var activeSwaps = LinuxMountInfo.ParseActiveSwaps(swaps, devicePath);
+        if (activeSwaps.Count > 0)
+        {
+            throw new IOException(
+                $"Zařízení {devicePath} je aktivní swap ({string.Join(", ", activeSwaps)}); zápis odmítnut.");
+        }
+    }
+
+    private static string? DefaultReadTextFile(string path)
     {
         try
         {
-            // Get all partitions of this device
-            // For /dev/sda, partitions are /dev/sda1, /dev/sda2, etc.
-            // For /dev/nvme0n1, partitions are /dev/nvme0n1p1, /dev/nvme0n1p2, etc.
-            
-            var deviceName = Path.GetFileName(devicePath);
-            var partitionsPath = "/sys/block/" + deviceName + "/holders";
-            
-            // Find mounted partitions using findmnt
+            return File.ReadAllText(path);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<CommandExecutionResult> DefaultRunCommandAsync(
+        string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        try
+        {
             var psi = new ProcessStartInfo
             {
-                FileName = "findmnt",
-                Arguments = $"-l -o TARGET,SOURCE | grep '{devicePath}'",
+                FileName = fileName,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            foreach (var argument in arguments)
+            {
+                psi.ArgumentList.Add(argument);
+            }
 
             using var process = Process.Start(psi);
-            if (process == null) return;
-
-            var output = await process.StandardOutput.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-
-            // Parse mounted partitions and unmount them
-            var lines = output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            foreach (var line in lines)
+            if (process == null)
             {
-                var parts = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length >= 1)
-                {
-                    var mountPoint = parts[0];
-                    await ExecuteCommandAsync("umount", $"-f \"{mountPoint}\"", cancellationToken);
-                }
+                return new CommandExecutionResult(-1, string.Empty, $"Nelze spustit {fileName}.");
             }
+
+            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            return new CommandExecutionResult(process.ExitCode, await outputTask, await errorTask);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Failed to unmount partitions for {DevicePath}", devicePath);
-            // Continue anyway - we'll try to write directly
+            return new CommandExecutionResult(-1, string.Empty, ex.Message);
         }
     }
 
@@ -415,6 +483,11 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
 
         try
         {
+            if (OperatingSystem.IsLinux())
+            {
+                await EnsureDeviceNotMountedAsync(devicePath, cancellationToken);
+            }
+
             // O_DIRECT requires sector-aligned buffers — use NativeMemory for alignment
             unsafe
             {
@@ -426,7 +499,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
                 }
                 // Zero the buffer once — all writes use the same zero-filled memory
                 new Span<byte>((void*)alignedBuffer, BUFFER_SIZE).Clear();
-                fd = open(devicePath, O_RDWR | O_DIRECT | O_SYNC_LINUX | O_CLOEXEC, 0);
+                fd = open(devicePath, GetDirectOpenFlags(), 0);
                 if (fd < 0)
                 {
                     var err = Marshal.GetLastPInvokeError();
@@ -707,6 +780,11 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
 
         try
         {
+            if (OperatingSystem.IsLinux())
+            {
+                await EnsureDeviceNotMountedAsync(devicePath, cancellationToken);
+            }
+
             unsafe
             {
                 alignedBuffer = (IntPtr)NativeMemory.AlignedAlloc((nuint)BUFFER_SIZE, (nuint)ALIGN_SIZE);
@@ -715,7 +793,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
                     result.ErrorMessage = "Failed to allocate aligned buffer for direct I/O read.";
                     return result;
                 }
-                fd = open(devicePath, O_RDWR | O_DIRECT | O_SYNC_LINUX | O_CLOEXEC, 0);
+                fd = open(devicePath, GetDirectOpenFlags(), 0);
                 if (fd < 0)
                 {
                     var err = Marshal.GetLastPInvokeError();
@@ -1062,7 +1140,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
 
     private sealed class DirectIoUnsupportedException(string message) : IOException(message) { }
 
-    private static Task<SafeFileHandle> OpenDeviceHandleAsync(
+    private async Task<SafeFileHandle> OpenDeviceHandleAsync(
         string devicePath,
         FileMode mode,
         FileAccess access,
@@ -1071,7 +1149,12 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(File.OpenHandle(devicePath, mode, access, share, options));
+        if (OperatingSystem.IsLinux())
+        {
+            await EnsureDeviceNotMountedAsync(devicePath, cancellationToken);
+        }
+
+        return File.OpenHandle(devicePath, mode, access, share, options);
     }
 
     private async Task<SanitizationPhaseResult> CreateGptPartitionAsync(

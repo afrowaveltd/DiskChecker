@@ -245,7 +245,8 @@ public sealed class LinuxSanitizationSafetyTests
 
         var mountEx = await Assert.ThrowsAsync<IOException>(
             () => mountedService.EnsureDeviceNotMountedAsync("/dev/sda", TestContext.Current.CancellationToken));
-        Assert.Contains("/dev/sda1", mountEx.Message, StringComparison.Ordinal);
+        Assert.Contains("/dev/sda", mountEx.Message, StringComparison.Ordinal);
+        Assert.Contains("(/", mountEx.Message, StringComparison.Ordinal);
 
         var swapService = new LinuxDiskSanitizationService(
             null,
