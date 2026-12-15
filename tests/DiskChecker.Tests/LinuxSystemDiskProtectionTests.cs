@@ -30,7 +30,7 @@ public sealed class LinuxSystemDiskProtectionTests
                 return Task.FromResult<string?>(findmntSource);
             if (fileName == "lsblk" && args.Contains("-s"))
                 return Task.FromResult(inverseJson);
-            if (fileName == "lsblk" && args.Contains("MODEL,SERIAL"))
+            if (fileName == "lsblk" && args.Any(a => a.Contains("MODEL,SERIAL", StringComparison.Ordinal)))
                 return Task.FromResult<string?>(MainLsblkJson);
             if (fileName == "lsblk")
                 return Task.FromResult<string?>("""{"blockdevices":[]}""");
@@ -149,7 +149,7 @@ public sealed class LinuxSystemDiskProtectionTests
                 capturedSource = args[^1];
                 return Task.FromResult<string?>(inverse);
             }
-            if (fileName == "lsblk" && args.Contains("MODEL,SERIAL"))
+            if (fileName == "lsblk" && args.Any(a => a.Contains("MODEL,SERIAL", StringComparison.Ordinal)))
                 return Task.FromResult<string?>(MainLsblkJson);
             if (fileName == "lsblk")
                 return Task.FromResult<string?>("""{"blockdevices":[]}""");
