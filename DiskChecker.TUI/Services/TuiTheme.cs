@@ -4,42 +4,61 @@ namespace DiskChecker.TUI.Services;
 
 /// <summary>
 /// Terminal palette mirroring the desktop application's semantic colours.
-/// Every UI surface uses these helpers so grades, health scores and temperatures
-/// keep exactly the same meaning in both front ends.
+/// Values resolve through <see cref="TuiThemeManager"/> so dark, light, high-contrast
+/// and limited-colour/ASCII terminals keep the same semantic meaning.
 /// </summary>
 public static class TuiTheme
 {
-    public static readonly Color Primary = Color.FromHex("#58A6FF");
-    public static readonly Color Success = Color.FromHex("#3FB950");
-    public static readonly Color Warning = Color.FromHex("#D29922");
-    public static readonly Color Danger = Color.FromHex("#F85149");
-    public static readonly Color Muted = Color.FromHex("#8B949E");
-    public static readonly Color Text = Color.FromHex("#F0F6FC");
-    public static readonly Color WriteSeries = Color.FromHex("#EF4444");
-    public static readonly Color ReadSeries = Color.FromHex("#22C55E");
-    public static readonly Color Accent = Color.FromHex("#BC8CFF");
-    public static readonly Color ChartGuide = Color.FromHex("#4B5563");
+    public static Color Primary => TuiThemeManager.Palette.Primary;
+    public static Color Success => TuiThemeManager.Palette.Success;
+    public static Color Warning => TuiThemeManager.Palette.Warning;
+    public static Color Danger => TuiThemeManager.Palette.Danger;
+    public static Color Muted => TuiThemeManager.Palette.Muted;
+    public static Color Text => TuiThemeManager.Palette.Text;
+    public static Color WriteSeries => TuiThemeManager.Palette.WriteSeries;
+    public static Color ReadSeries => TuiThemeManager.Palette.ReadSeries;
+    public static Color Accent => TuiThemeManager.Palette.Accent;
+    public static Color ChartGuide => TuiThemeManager.Palette.ChartGuide;
 
     /// <summary>Grade colour bands identical to <c>DiskStatusCardItem.GradeColor</c>.</summary>
-    public static Color GradeColor(string? grade) => grade?.Trim().ToUpperInvariant() switch
+    public static Color GradeColor(string? grade)
     {
-        "A" => Color.FromHex("#27AE60"),
-        "B" => Color.FromHex("#2ECC71"),
-        "C" => Color.FromHex("#F39C12"),
-        "D" => Color.FromHex("#E67E22"),
-        "E" => Color.FromHex("#E74C3C"),
-        "F" => Color.FromHex("#C0392B"),
-        _ => Color.FromHex("#6C757D"),
-    };
+        if (TuiThemeManager.ColorMode == TuiColorMode.Monochrome)
+            return grade is null ? Color.Grey : Color.White;
+        if (TuiThemeManager.ColorMode == TuiColorMode.Ansi16 || TuiThemeManager.Current == TuiThemeVariant.HighContrast)
+        {
+            return grade?.Trim().ToUpperInvariant() switch
+            {
+                "A" or "B" => Color.Lime,
+                "C" => Color.Yellow,
+                "D" => Color.Fuchsia,
+                "E" or "F" => Color.Red,
+                _ => Color.Grey
+            };
+        }
+
+        return grade?.Trim().ToUpperInvariant() switch
+        {
+            "A" => Color.FromHex("#27AE60"),
+            "B" => Color.FromHex("#2ECC71"),
+            "C" => Color.FromHex("#F39C12"),
+            "D" => Color.FromHex("#E67E22"),
+            "E" => Color.FromHex("#E74C3C"),
+            "F" => Color.FromHex("#C0392B"),
+            _ => Color.FromHex("#6C757D"),
+        };
+    }
 
     /// <summary>Health score colour bands identical to the desktop UI.</summary>
     public static Color HealthScoreColor(double? score)
     {
         if (score is null)
         {
-            return Color.FromHex("#888888");
+            return TuiThemeManager.ColorMode == TuiColorMode.Monochrome ? Color.Grey : Color.FromHex("#888888");
         }
 
+        if (TuiThemeManager.ColorMode == TuiColorMode.Monochrome)
+            return Color.White;
         double s = score.Value;
         if (s >= 90) return Color.FromHex("#27AE60");
         if (s >= 80) return Color.FromHex("#2ECC71");
@@ -57,6 +76,8 @@ public static class TuiTheme
             return Muted;
         }
 
+        if (TuiThemeManager.ColorMode == TuiColorMode.Monochrome)
+            return Color.White;
         return celsius.Value switch
         {
             < 40 => Color.FromHex("#27AE60"),

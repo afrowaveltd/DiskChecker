@@ -2656,6 +2656,8 @@
   "Tui.About.Action.Language": "Change language",
   "Tui.About.Actions": "Actions",
   "Tui.About.Capabilities": "Application capabilities",
+  "Tui.About.Libraries": "Libraries and licenses",
+  "Tui.About.SpectreCredit": "Spectre.Console 0.57 (MIT) — Patrik Svensson, Phil Scott, Nils Andresen, Cédric Luthi — https://github.com/spectreconsole/spectre.console",
   "Tui.About.Capability.Backup": "Disk backup and restore",
   "Tui.About.Capability.Certificates": "Certificates and PDF export",
   "Tui.About.Capability.Destructive": "Destructive tests and sanitization",
