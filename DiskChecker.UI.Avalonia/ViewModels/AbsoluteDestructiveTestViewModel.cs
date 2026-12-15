@@ -1023,7 +1023,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         }
                     });
                 }),
-                ct), ct);
+                ct, ConfirmedSanitizationTarget()), ct);
 
             SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize1Result);
@@ -1143,7 +1143,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         }
                     });
                 }),
-                ct), ct);
+                ct, ConfirmedSanitizationTarget()), ct);
 
             SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize2Result);
@@ -1224,7 +1224,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 var prepared = await PostTestPartitionPreparation.OfferAsync(
                     _dialogService, _sanitizationService,
                     SelectedDrive.Path, SelectedDrive.Name, ct,
-                    VerifyConfirmedTargetAsync);
+                    VerifyConfirmedTargetAsync, ConfirmedSanitizationTarget());
 
                 if (prepared == null)
                 {
@@ -1526,6 +1526,12 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     // ──────────────────────────────────────────────
     //  SMART helpers
     // ──────────────────────────────────────────────
+
+    private DiskChecker.Core.Models.SanitizationTargetIdentity? ConfirmedSanitizationTarget() =>
+        _confirmedTarget is { } target
+            ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
+                target.Path, target.Capacity, target.Serial, target.SerialFromSmart)
+            : null;
 
     private async Task<SmartaData?> CaptureSmartAsync(CancellationToken ct)
     {

@@ -679,7 +679,9 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         try
         {
             _sanitize = await Task.Run(
-                    () => SafeSanitizationPass.RunAsync(sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken),
+                    () => SafeSanitizationPass.RunAsync(
+                        sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken,
+                        ExpectedSanitizationTarget()),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -859,6 +861,12 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             provider.GetRequiredService<ISettingsService>(),
             provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
     }
+
+    private DiskChecker.Core.Models.SanitizationTargetIdentity? ExpectedSanitizationTarget() =>
+        _confirmedTarget is { } target
+            ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
+                target.Path, target.Capacity, target.Serial, target.SerialFromSmart)
+            : null;
 
     private async Task EmergencyRestoreAsync(
         TuiContext context,

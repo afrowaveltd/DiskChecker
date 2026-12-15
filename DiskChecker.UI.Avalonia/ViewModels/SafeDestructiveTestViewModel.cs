@@ -1202,7 +1202,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       try
       {
          var result = await Task.Run(() => SafeSanitizationPass.RunAsync(
-             _sanitizationService, path, capacity, reporter, ct), ct);
+             _sanitizationService, path, capacity, reporter, ct, CurrentSanitizationTarget()), ct);
          counters.ObserveResult(result);
          SanitizeBytesWritten = counters.Written;
          SanitizeBytesRead = counters.Read;
@@ -1226,6 +1226,12 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       }
       finally { active = false; }
    }
+
+   private DiskChecker.Core.Models.SanitizationTargetIdentity? CurrentSanitizationTarget() =>
+      _confirmedTarget is { } target
+         ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
+            target.Path, target.Capacity, target.Serial, target.SerialFromSmart)
+         : null;
 
    private sealed class SafePassProgress(Action<SanitizationProgress> report) : IProgress<SanitizationProgress>
    {
@@ -1627,7 +1633,8 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
                     StatusMessage = p.Phase;
                  });
              }),
-             ct);
+             ct,
+             expectedTarget: CurrentSanitizationTarget());
 
          if(!partitionResult.Success)
          {

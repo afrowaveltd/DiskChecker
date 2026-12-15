@@ -447,10 +447,12 @@ public sealed class SurfaceTestScreen : ITuiScreen
                     () => pacing is null
                         ? sanitization.SanitizeDiskAsync(
                             _disk.Path, _disk.TotalSize, false, false,
-                            "SCCM", reporter, linked.Token)
+                            "SCCM", reporter, linked.Token,
+                            DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk))
                         : sanitization.SanitizeDiskPacedAsync(
                             _disk.Path, _disk.TotalSize, false, false,
-                            "SCCM", pacing, reporter, linked.Token),
+                            "SCCM", pacing, reporter, linked.Token,
+                            DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk)),
                     linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -481,7 +483,8 @@ public sealed class SurfaceTestScreen : ITuiScreen
         if (result.Success && _lastSessionId.HasValue && _lastCertificatePdfSaved)
         {
             var prepared = await PostTestPartitionPreparation.OfferAsync(
-                context, sanitization, _disk.Path, _disk.Name, cancellationToken).ConfigureAwait(false);
+                context, sanitization, _disk.Path, _disk.Name, cancellationToken,
+                DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk)).ConfigureAwait(false);
             if (prepared?.Success == true)
                 _status += $" GPT / {prepared.FileSystem} (SCCM) vytvořen.";
             else if (prepared is { Success: false })

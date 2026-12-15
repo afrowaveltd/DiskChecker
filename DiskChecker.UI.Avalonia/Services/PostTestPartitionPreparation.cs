@@ -16,7 +16,8 @@ public static class PostTestPartitionPreparation
         string devicePath,
         string diskName,
         CancellationToken cancellationToken,
-        Func<string, CancellationToken, Task>? verifyTarget = null)
+        Func<string, CancellationToken, Task>? verifyTarget = null,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         // No is the default safe action; a completed test is valid without a filesystem.
         if (!await dialogs.ShowConfirmationAsync(
@@ -61,6 +62,7 @@ public static class PostTestPartitionPreparation
             await verifyTarget(devicePath, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return await sanitizer.CreatePartitionWithFileSystemAsync(
-            devicePath, selected, "SCCM", cancellationToken: cancellationToken);
+            devicePath, selected, "SCCM", cancellationToken: cancellationToken,
+            expectedTarget: expectedTarget);
     }
 }

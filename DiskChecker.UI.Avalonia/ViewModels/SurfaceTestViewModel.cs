@@ -901,6 +901,12 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       }
    }
 
+   private DiskChecker.Core.Models.SanitizationTargetIdentity? ExpectedSanitizationTarget() =>
+      _confirmedTarget is { } target
+         ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
+            target.Path, target.Capacity, target.Serial, target.SerialFromSmart)
+         : null;
+
    private void AddSpeedPoint(double speed, double dataPercent, TimeSpan? totalElapsed = null)
    {
       var phase = _currentPhase;
@@ -1366,7 +1372,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
                var prepared = await PostTestPartitionPreparation.OfferAsync(
                    _dialogService, _sanitizationService,
                    SelectedDrive!.Path, SelectedDrive.Name ?? SelectedDrive.Path, cancellationToken,
-                   VerifyConfirmedTargetAsync);
+                   VerifyConfirmedTargetAsync, ExpectedSanitizationTarget());
                if(prepared?.Success == true)
                   SetStatusMessage($"GPT / {prepared.FileSystem} (SCCM) byl vytvořen.");
                else if(prepared is { Success: false })
@@ -1560,9 +1566,9 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       {
          result = await Task.Run(() => pacing is null
              ? _sanitizationService.SanitizeDiskAsync(
-                 drivePath, driveSize, false, false, "SCCM", progress, cancellationToken)
+                 drivePath, driveSize, false, false, "SCCM", progress, cancellationToken, ExpectedSanitizationTarget())
              : _sanitizationService.SanitizeDiskPacedAsync(
-                 drivePath, driveSize, false, false, "SCCM", pacing, progress, cancellationToken),
+                 drivePath, driveSize, false, false, "SCCM", pacing, progress, cancellationToken, ExpectedSanitizationTarget()),
              cancellationToken);
       }
       catch(Exception ex)

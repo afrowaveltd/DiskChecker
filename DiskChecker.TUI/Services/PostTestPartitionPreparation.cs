@@ -11,7 +11,8 @@ internal static class PostTestPartitionPreparation
         IDiskSanitizationService sanitizer,
         string devicePath,
         string diskName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         if (!context.Dialogs.Confirm(
                 "Příprava disku po testu",
@@ -52,6 +53,7 @@ internal static class PostTestPartitionPreparation
 
         cancellationToken.ThrowIfCancellationRequested();
         return await sanitizer.CreatePartitionWithFileSystemAsync(
-            devicePath, selected, "SCCM", cancellationToken: cancellationToken);
+            devicePath, selected, "SCCM", cancellationToken: cancellationToken,
+            expectedTarget: expectedTarget);
     }
 }

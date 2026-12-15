@@ -620,7 +620,8 @@ public sealed class SafeDestructiveScreenTests
             bool format = true,
             string volumeLabel = "Sanitized",
             IProgress<SanitizationProgress>? progress = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
         {
             SanitizeCalls++;
             progress?.Report(new SanitizationProgress
@@ -648,7 +649,8 @@ public sealed class SafeDestructiveScreenTests
             string volumeLabel = "Tested",
             bool format = true,
             IProgress<SanitizationProgress>? progress = null,
-            CancellationToken cancellationToken = default) =>
+            CancellationToken cancellationToken = default,
+            DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null) =>
             Task.FromResult(new SanitizationResult { Success = true, PartitionCreated = true });
     }
 }

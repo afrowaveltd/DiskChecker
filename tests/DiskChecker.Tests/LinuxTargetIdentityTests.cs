@@ -16,11 +16,11 @@ public sealed class LinuxTargetIdentityTests
     private const long Capacity = 1024;
 
     private static LinuxDiskSanitizationService CreateService(
-        Func<string, IReadOnlyList<string>, CancellationToken, Task<CommandExecutionResult>> runner,
+        SanitizationCommandRunnerAsync runner,
         ISmartaProvider? smart = null) =>
         new(null, _ => null, runner, smart);
 
-    private static Func<string, IReadOnlyList<string>, CancellationToken, Task<CommandExecutionResult>> OsSerialRunner(
+    private static SanitizationCommandRunnerAsync OsSerialRunner(
         string? serial, string? size = "1024") =>
         (file, args, _) =>
         {
@@ -172,5 +172,20 @@ public sealed class LinuxTargetIdentityTests
         Assert.False(result.Success);
         Assert.NotNull(result.ErrorMessage);
         Assert.Contains("potvrzen", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task SanitizeDisk_RejectsRenamedTargetPathBeforeRootOrIo()
+    {
+        var service = new LinuxDiskSanitizationService();
+
+        var result = await service.SanitizeDiskAsync(
+            "/dev/sda", Capacity, createPartition: false, format: false,
+            expectedTarget: new SanitizationTargetIdentity("/dev/sdb", Capacity, "ABC123"),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.False(result.Success);
+        Assert.NotNull(result.ErrorMessage);
+        Assert.Contains("přejmenov", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
     }
 }

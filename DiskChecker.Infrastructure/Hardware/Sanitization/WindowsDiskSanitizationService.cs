@@ -16,6 +16,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace DiskChecker.Infrastructure.Hardware.Sanitization;
 
+// CA1068: expectedTarget follows the existing CancellationToken parameter for source compatibility.
+#pragma warning disable CA1068
+
 /// <summary>
 /// Windows implementation of disk sanitization service.
 /// Uses Win32 API for raw disk access.
@@ -68,9 +71,10 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         bool format = true,
         string volumeLabel = "SCCM",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
         => SanitizeDiskCoreAsync(devicePath, diskSize, createPartition, format, volumeLabel,
-            null, progress, cancellationToken);
+            null, progress, cancellationToken, expectedTarget);
 
     public Task<SanitizationResult> SanitizeDiskPacedAsync(
         string devicePath,
@@ -80,12 +84,13 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         string volumeLabel,
         SanitizationWritePacing pacing,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         ArgumentNullException.ThrowIfNull(pacing);
         _ = new SanitizationWritePacingController(pacing); // fail before any destructive I/O
         return SanitizeDiskCoreAsync(devicePath, diskSize, createPartition, format, volumeLabel,
-            pacing, progress, cancellationToken);
+            pacing, progress, cancellationToken, expectedTarget);
     }
 
     private async Task<SanitizationResult> SanitizeDiskCoreAsync(
@@ -96,7 +101,8 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         string volumeLabel,
         SanitizationWritePacing? pacing,
         IProgress<SanitizationProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget)
     {
         var result = new SanitizationResult();
         var stopwatch = Stopwatch.StartNew();
@@ -177,6 +183,13 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
 
                 // Fail closed before the first write: the open handle must expose a reliable
                 // media identity matching fresh SMART data and the requested capacity.
+                var expectedError = EvaluateExpectedTarget(devicePath, diskSize, expectedTarget, usbDescriptor, originalSmart);
+                if (expectedError != null)
+                {
+                    result.ErrorMessage = expectedError;
+                    return result;
+                }
+
                 var identityError = EvaluateInitialIdentity(usbDescriptor, originalSmart, diskSize);
                 if (identityError != null)
                 {
@@ -327,6 +340,130 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Verifies the caller-confirmed target snapshot against the open handle descriptor and
+    /// fresh SMART data. Missing snapshot, path/capacity/serial mismatch refuses the operation.
+    /// </summary>
+    internal static string? EvaluateExpectedTarget(
+        string devicePath,
+        long diskSize,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget,
+        WindowsUsbReadRecovery.Descriptor? descriptor,
+        DiskChecker.Core.Models.SmartaData? freshSmart)
+    {
+        if (expectedTarget == null)
+        {
+            return "Potvrzená identita cíle chybí; operace odmítnuta.";
+        }
+
+        if (!string.Equals(expectedTarget.Path, devicePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Cesta zařízení ({devicePath}) neodpovídá potvrzenému cíli ({expectedTarget.Path}); operace odmítnuta.";
+        }
+
+        if (diskSize <= 0 || expectedTarget.Capacity != diskSize)
+        {
+            return $"Velikost cíle ({diskSize}) neodpovídá potvrzené kapacitě ({expectedTarget.Capacity}); operace odmítnuta.";
+        }
+
+        var expectedSerial = DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+        if (expectedSerial.Length == 0)
+        {
+            return "Potvrzený cíl nemá spolehlivé sériové číslo; operace odmítnuta.";
+        }
+
+        if (expectedTarget.SerialFromSmart &&
+            (freshSmart == null || freshSmart.IsFromCache || freshSmart.IsDiagnosticInvalid))
+        {
+            return "Čerstvá SMART identita cíle není dostupná; operace odmítnuta.";
+        }
+
+        var freshSerial = expectedTarget.SerialFromSmart ? freshSmart?.SerialNumber : descriptor?.Serial;
+        if (string.IsNullOrWhiteSpace(freshSerial))
+        {
+            return "Čerstvou identitu cíle nelze načíst (chybí sériové číslo); operace odmítnuta.";
+        }
+
+        if (!string.Equals(
+                DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(freshSerial),
+                expectedSerial,
+                StringComparison.Ordinal))
+        {
+            return "Čerstvá identita zařízení se změnila (sériové číslo neodpovídá potvrzenému cíli); operace odmítnuta.";
+        }
+
+        return null;
+    }
+
+    internal async Task<string?> ValidateExpectedTargetAsync(
+        string devicePath,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget,
+        CancellationToken cancellationToken)
+    {
+        if (expectedTarget == null)
+        {
+            return "Potvrzená identita cíle chybí; operace odmítnuta.";
+        }
+
+        if (!string.Equals(expectedTarget.Path, devicePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Cesta zařízení ({devicePath}) neodpovídá potvrzenému cíli ({expectedTarget.Path}); operace odmítnuta.";
+        }
+
+        if (expectedTarget.Capacity <= 0)
+        {
+            return "Potvrzený cíl nemá platnou kapacitu; operace odmítnuta.";
+        }
+
+        var expectedSerial = DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+        if (expectedSerial.Length == 0)
+        {
+            return "Potvrzený cíl nemá spolehlivé sériové číslo; operace odmítnuta.";
+        }
+
+        if (!expectedTarget.SerialFromSmart)
+        {
+            return null;
+        }
+
+        if (_smartaProvider == null)
+        {
+            return "Nelze ověřit čerstvou SMART identitu cíle: poskytovatel SMART není dostupný; operace odmítnuta.";
+        }
+
+        try
+        {
+            var fresh = await _smartaProvider.GetFreshSmartaDataAsync(devicePath, cancellationToken);
+            if (fresh == null || fresh.IsFromCache || fresh.IsDiagnosticInvalid)
+            {
+                return "Čerstvá SMART identita cíle není dostupná; operace odmítnuta.";
+            }
+
+            if (fresh.TotalSize != expectedTarget.Capacity)
+            {
+                return "Čerstvá velikost zařízení neodpovídá potvrzené kapacitě; operace odmítnuta.";
+            }
+
+            if (!string.Equals(
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(fresh.SerialNumber),
+                    expectedSerial,
+                    StringComparison.Ordinal))
+            {
+                return "Čerstvá identita zařízení se změnila (sériové číslo neodpovídá potvrzenému cíli); operace odmítnuta.";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return $"Nelze načíst čerstvá SMART data cíle: {ex.Message}; operace odmítnuta.";
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1752,12 +1889,13 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         string fileSystem,
         string volumeLabel = "SCCM",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         if (!string.Equals(fileSystem, "NTFS", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(new SanitizationResult { ErrorMessage = "Windows supports NTFS only." });
 
-        return CreatePartitionAsync(devicePath, "SCCM", true, progress, cancellationToken);
+        return CreatePartitionAsync(devicePath, volumeLabel, true, progress, cancellationToken, expectedTarget);
     }
 
     /// <summary>
@@ -1769,7 +1907,8 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         string volumeLabel = "SCCM",
         bool format = true,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         var result = new SanitizationResult();
         var stopwatch = Stopwatch.StartNew();
@@ -1786,6 +1925,13 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
             if (!await VerifyAdministratorPrivilegesAsync())
             {
                 result.ErrorMessage = "Vytvoření oddílu vyžaduje správcovská práva. Spusťte aplikaci jako správce.";
+                return result;
+            }
+
+            var expectedError = await ValidateExpectedTargetAsync(devicePath, expectedTarget, cancellationToken);
+            if (expectedError != null)
+            {
+                result.ErrorMessage = expectedError;
                 return result;
             }
 

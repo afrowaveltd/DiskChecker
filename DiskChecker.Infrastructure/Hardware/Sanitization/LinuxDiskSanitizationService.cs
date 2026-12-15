@@ -1,17 +1,22 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Models;
 using DiskChecker.Core.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 
 namespace DiskChecker.Infrastructure.Hardware.Sanitization;
+
+// CA1068: expectedTarget follows the existing CancellationToken parameter for source compatibility.
+#pragma warning disable CA1068
 
 internal sealed record CommandExecutionResult(int ExitCode, string StandardOutput, string StandardError);
 
@@ -28,6 +33,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
     private readonly ILogger<LinuxDiskSanitizationService>? _logger;
     private readonly Func<string, string?> _readTextFile;
     private readonly SanitizationCommandRunnerAsync _runCommand;
+    private readonly ISmartaProvider? _smartaProvider;
     private const int BUFFER_SIZE = 64 * 1024 * 1024; // 64 MB buffer
     private const int SECTOR_SIZE = 4096; // 4 KB sector alignment for direct I/O
 
@@ -55,19 +61,23 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
     [DllImport("libc", SetLastError = true)]
     private static extern unsafe nint pread(int fd, byte* buf, nint count, long offset);
 
-    public LinuxDiskSanitizationService(ILogger<LinuxDiskSanitizationService>? logger = null)
-        : this(logger, DefaultReadTextFile, DefaultRunCommandAsync)
+    public LinuxDiskSanitizationService(
+        ILogger<LinuxDiskSanitizationService>? logger = null,
+        ISmartaProvider? smartaProvider = null)
+        : this(logger, DefaultReadTextFile, DefaultRunCommandAsync, smartaProvider)
     {
     }
 
     internal LinuxDiskSanitizationService(
         ILogger<LinuxDiskSanitizationService>? logger,
         Func<string, string?> readTextFile,
-        SanitizationCommandRunnerAsync runCommand)
+        SanitizationCommandRunnerAsync runCommand,
+        ISmartaProvider? smartaProvider = null)
     {
         _logger = logger;
         _readTextFile = readTextFile ?? throw new ArgumentNullException(nameof(readTextFile));
         _runCommand = runCommand ?? throw new ArgumentNullException(nameof(runCommand));
+        _smartaProvider = smartaProvider;
     }
 
     internal static int GetDirectOpenFlags() => O_RDWR | O_DIRECT | O_SYNC_LINUX | O_EXCL_LINUX | O_CLOEXEC;
@@ -79,9 +89,10 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         bool format = true,
         string volumeLabel = "Sanitized",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null)
         => SanitizeDiskCoreAsync(devicePath, diskSize, createPartition, format, volumeLabel,
-            null, progress, cancellationToken);
+            null, progress, cancellationToken, expectedTarget);
 
     public Task<SanitizationResult> SanitizeDiskPacedAsync(
         string devicePath,
@@ -91,12 +102,13 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         string volumeLabel,
         SanitizationWritePacing pacing,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null)
     {
         ArgumentNullException.ThrowIfNull(pacing);
         _ = new SanitizationWritePacingController(pacing); // fail before any destructive I/O
         return SanitizeDiskCoreAsync(devicePath, diskSize, createPartition, format, volumeLabel,
-            pacing, progress, cancellationToken);
+            pacing, progress, cancellationToken, expectedTarget);
     }
 
     private async Task<SanitizationResult> SanitizeDiskCoreAsync(
@@ -107,7 +119,8 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         string volumeLabel,
         SanitizationWritePacing? pacing,
         IProgress<SanitizationProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SanitizationTargetIdentity? expectedTarget)
     {
         var result = new SanitizationResult();
         var stopwatch = Stopwatch.StartNew();
@@ -116,6 +129,13 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         {
             // Normalize device path - ensure it's in /dev/sdX or /dev/nvme format
             var normalizedPath = NormalizeDevicePath(devicePath);
+
+            var targetError = await VerifyExpectedTargetAsync(normalizedPath, diskSize, expectedTarget, cancellationToken);
+            if (targetError != null)
+            {
+                result.ErrorMessage = targetError;
+                return result;
+            }
             
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
             {
@@ -144,6 +164,15 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
             });
 
             await UnmountAllPartitionsAsync(normalizedPath, cancellationToken);
+
+            // Re-verify after unmount: the device may have disappeared, been renamed or
+            // been replaced during the unmount step. Never continue on stale identity.
+            targetError = await VerifyExpectedTargetAsync(normalizedPath, diskSize, expectedTarget, cancellationToken);
+            if (targetError != null)
+            {
+                result.ErrorMessage = targetError;
+                return result;
+            }
 
             // Phase 2: Write zeros
             progress?.Report(new SanitizationProgress
@@ -196,6 +225,13 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
             // Phase 4: Create GPT partition
             if (createPartition)
             {
+                targetError = await VerifyExpectedTargetAsync(normalizedPath, diskSize, expectedTarget, cancellationToken);
+                if (targetError != null)
+                {
+                    result.ErrorMessage = targetError;
+                    return result;
+                }
+
                 progress?.Report(new SanitizationProgress
                 {
                     Phase = "Creating GPT partition",
@@ -252,6 +288,119 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Verifies fresh OS/SMART identity of the device against the user-confirmed target.
+    /// Called before any destructive phase and again after unmount; never guesses a renamed
+    /// device path or accepts missing/cached/mismatched identity evidence.
+    /// </summary>
+    internal async Task<string?> VerifyExpectedTargetAsync(
+        string normalizedPath,
+        long diskSize,
+        SanitizationTargetIdentity? expectedTarget,
+        CancellationToken cancellationToken,
+        bool checkCapacity = true)
+    {
+        if (expectedTarget == null)
+        {
+            return "Nelze ověřit čerstvou identitu cíle: chybí potvrzená identita disku; sanitizace odmítnuta.";
+        }
+
+        if (expectedTarget.Capacity <= 0 || (checkCapacity && diskSize != expectedTarget.Capacity))
+        {
+            return $"Velikost cíle ({diskSize}) neodpovídá potvrzené kapacitě ({expectedTarget.Capacity}); sanitizace odmítnuta.";
+        }
+
+        if (!string.Equals(expectedTarget.Path, normalizedPath, StringComparison.Ordinal))
+        {
+            return $"Cesta zařízení ({normalizedPath}) neodpovídá potvrzenému cíli ({expectedTarget.Path}); zařízení bylo přejmenováno nebo změněno, vyberte disk znovu a spusťte test.";
+        }
+
+        var expectedSerial = NormalizeIdentitySerial(expectedTarget.Serial);
+        if (expectedSerial.Length == 0)
+        {
+            return "Potvrzený cíl nemá spolehlivé sériové číslo; sanitizace odmítnuta.";
+        }
+
+        string? freshSerial;
+        long freshCapacity;
+        if (expectedTarget.SerialFromSmart)
+        {
+            if (_smartaProvider == null)
+            {
+                return "Nelze ověřit čerstvou SMART identitu cíle: poskytovatel SMART není dostupný; sanitizace odmítnuta.";
+            }
+
+            SmartaData? fresh;
+            try
+            {
+                fresh = await _smartaProvider.GetFreshSmartaDataAsync(normalizedPath, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return $"Nelze načíst čerstvá SMART data cíle: {ex.Message}; sanitizace odmítnuta.";
+            }
+
+            if (fresh == null || fresh.IsFromCache || fresh.IsDiagnosticInvalid)
+            {
+                return "Čerstvá SMART identita cíle není dostupná (data chybí, jsou z cache nebo nevalidní); sanitizace odmítnuta.";
+            }
+
+            freshSerial = fresh.SerialNumber;
+            freshCapacity = fresh.TotalSize ?? 0;
+        }
+        else
+        {
+            var serialResult = await _runCommand("lsblk", new[] { "-dno", "SERIAL", normalizedPath }, cancellationToken);
+            if (serialResult.ExitCode != 0 || string.IsNullOrWhiteSpace(serialResult.StandardOutput))
+            {
+                return $"Nelze načíst čerstvý OS serial zařízení {normalizedPath}; sanitizace odmítnuta.";
+            }
+
+            freshSerial = serialResult.StandardOutput.Trim();
+            var sizeResult = await _runCommand("lsblk", new[] { "-dno", "SIZE", "--bytes", normalizedPath }, cancellationToken);
+            if (sizeResult.ExitCode != 0 ||
+                !long.TryParse(sizeResult.StandardOutput.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out freshCapacity))
+            {
+                return $"Nelze načíst čerstvou velikost zařízení {normalizedPath}; sanitizace odmítnuta.";
+            }
+        }
+
+        if (freshCapacity != expectedTarget.Capacity)
+        {
+            return $"Čerstvá velikost zařízení ({freshCapacity}) neodpovídá potvrzené kapacitě ({expectedTarget.Capacity}); sanitizace odmítnuta.";
+        }
+
+        if (!string.Equals(NormalizeIdentitySerial(freshSerial), expectedSerial, StringComparison.Ordinal))
+        {
+            return "Čerstvá identita zařízení se změnila (sériové číslo neodpovídá potvrzenému cíli); sanitizace odmítnuta.";
+        }
+
+        return null;
+    }
+
+    private static string NormalizeIdentitySerial(string? serialNumber)
+    {
+        if (string.IsNullOrWhiteSpace(serialNumber))
+        {
+            return string.Empty;
+        }
+
+        var builder = new System.Text.StringBuilder(serialNumber.Length);
+        foreach (var ch in serialNumber.Trim())
+        {
+            if (!char.IsWhiteSpace(ch) && ch != '-' && ch != '_')
+            {
+                builder.Append(char.ToUpperInvariant(ch));
+            }
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
@@ -1651,8 +1800,9 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         string volumeLabel = "Tested",
         bool format = true,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
-        => CreatePartitionCoreAsync(devicePath, "ext4", volumeLabel, format, progress, cancellationToken);
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null)
+        => CreatePartitionCoreAsync(devicePath, "ext4", volumeLabel, format, progress, cancellationToken, expectedTarget);
 
     /// <summary>Explicit post-test GPT preparation with an installed file system.</summary>
     public async Task<SanitizationResult> CreatePartitionWithFileSystemAsync(
@@ -1660,12 +1810,13 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         string fileSystem,
         string volumeLabel = "SCCM",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null)
     {
         var available = await GetSupportedFileSystemsAsync(cancellationToken);
         if (!available.Contains(fileSystem, StringComparer.OrdinalIgnoreCase))
             return new SanitizationResult { ErrorMessage = $"Souborový systém '{fileSystem}' není dostupný." };
-        return await CreatePartitionCoreAsync(devicePath, fileSystem.ToLowerInvariant(), volumeLabel, true, progress, cancellationToken);
+        return await CreatePartitionCoreAsync(devicePath, fileSystem.ToLowerInvariant(), volumeLabel, true, progress, cancellationToken, expectedTarget);
     }
 
     private async Task<SanitizationResult> CreatePartitionCoreAsync(
@@ -1674,7 +1825,8 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         string volumeLabel,
         bool format,
         IProgress<SanitizationProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SanitizationTargetIdentity? expectedTarget)
     {
         var result = new SanitizationResult();
         var stopwatch = Stopwatch.StartNew();
@@ -1682,6 +1834,12 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         try
         {
             var normalizedPath = NormalizeDevicePath(devicePath);
+            var targetError = await VerifyExpectedTargetAsync(normalizedPath, 0, expectedTarget, cancellationToken, checkCapacity: false);
+            if (targetError != null)
+            {
+                result.ErrorMessage = targetError;
+                return result;
+            }
 
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
             {
@@ -1710,6 +1868,13 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
             });
 
             await UnmountAllPartitionsAsync(normalizedPath, cancellationToken);
+
+            targetError = await VerifyExpectedTargetAsync(normalizedPath, 0, expectedTarget, cancellationToken, checkCapacity: false);
+            if (targetError != null)
+            {
+                result.ErrorMessage = targetError;
+                return result;
+            }
 
             // Phase 2: Create GPT partition
             progress?.Report(new SanitizationProgress

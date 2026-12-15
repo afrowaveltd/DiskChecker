@@ -119,11 +119,12 @@ public sealed class FakeSanitizationService : IDiskSanitizationService
         string devicePath, long diskSize, bool createPartition, bool format,
         string volumeLabel, SanitizationWritePacing pacing,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         LastPacingSeconds = (int)pacing.PauseDuration.TotalSeconds;
         return SanitizeDiskAsync(devicePath, diskSize, createPartition, format,
-            volumeLabel, progress, cancellationToken);
+            volumeLabel, progress, cancellationToken, expectedTarget);
     }
 
     public Task<SanitizationResult> SanitizeDiskAsync(
@@ -133,7 +134,8 @@ public sealed class FakeSanitizationService : IDiskSanitizationService
         bool format = true,
         string volumeLabel = "Sanitized",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         SanitizeCalls++;
         if (ThrowOnSanitize)
@@ -176,7 +178,8 @@ public sealed class FakeSanitizationService : IDiskSanitizationService
         string volumeLabel = "Tested",
         bool format = true,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         PartitionCalls++;
         return Task.FromResult(new SanitizationResult

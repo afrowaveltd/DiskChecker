@@ -318,7 +318,8 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             if (_certificate != null && _certificatePdfSaved && _disk != null)
             {
                 var prepared = await PostTestPartitionPreparation.OfferAsync(
-                    context, sanitization, _disk.Path, _disk.Name, cancellationToken).ConfigureAwait(false);
+                    context, sanitization, _disk.Path, _disk.Name, cancellationToken,
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk)).ConfigureAwait(false);
                 if (prepared == null)
                 {
                     progress.SetPhaseState(7, TuiPhaseState.Skipped, "přeskočeno");
@@ -415,7 +416,8 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
                     format: false,
                     volumeLabel: string.Empty,
                     progress: reporter,
-                    cancellationToken),
+                    cancellationToken,
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk)),
                 cancellationToken).ConfigureAwait(false);
 
             Volatile.Write(ref finished, true);
