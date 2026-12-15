@@ -616,17 +616,19 @@ public class SettingsService : ISettingsService
     public Task<bool> IsDiskLockedAsync(string diskPath)
     {
         if (string.IsNullOrEmpty(diskPath)) return Task.FromResult(false);
-        return Task.FromResult(_lockedDisks.Any(p => IsSameDiskk(p, diskPath)));
+        return Task.FromResult(_lockedDisks.Any(p => DriveIdentityResolver.IsSameDiskIdentifier(p, diskPath)));
     }
     
     public Task LockDiskAsync(string diskPath)
     {
         if (string.IsNullOrEmpty(diskPath)) return Task.CompletedTask;
-        
-        // Check if already locked (by path or serial)
-        if (!_lockedDisks.Any(p => IsSameDiskk(p, diskPath)))
+        var identifier = diskPath.Trim();
+        if (identifier.Length == 0) return Task.CompletedTask;
+
+        // Check if already locked by the same normalized identity.
+        if (!_lockedDisks.Any(p => DriveIdentityResolver.IsSameDiskIdentifier(p, identifier)))
         {
-            _lockedDisks.Add(diskPath);
+            _lockedDisks.Add(identifier);
             SaveLockedDisksToFile();
         }
         return Task.CompletedTask;
@@ -635,59 +637,12 @@ public class SettingsService : ISettingsService
     public Task UnlockDiskAsync(string diskPath)
     {
         if (string.IsNullOrEmpty(diskPath)) return Task.CompletedTask;
-        
-        _lockedDisks.RemoveAll(p => IsSameDiskk(p, diskPath));
+        var identifier = diskPath.Trim();
+        if (identifier.Length == 0) return Task.CompletedTask;
+
+        _lockedDisks.RemoveAll(p => DriveIdentityResolver.IsSameDiskIdentifier(p, identifier));
         SaveLockedDisksToFile();
         return Task.CompletedTask;
-    }
-    
-    /// <summary>
-    /// Checks if two disk identifiers refer to the same disk.
-    /// Supports both paths (\\.\PhysicalDrive0) and serial numbers.
-    /// </summary>
-    private static bool IsSameDiskk(string identifier1, string identifier2)
-    {
-        if (string.IsNullOrEmpty(identifier1) || string.IsNullOrEmpty(identifier2)) return false;
-        
-        // Direct match
-        if (string.Equals(identifier1, identifier2, StringComparison.OrdinalIgnoreCase)) return true;
-        
-        // Extract drive number from path
-        var num1 = ExtractDriveNumber(identifier1);
-        var num2 = ExtractDriveNumber(identifier2);
-        
-        // If both have drive numbers, compare them
-        if (num1.HasValue && num2.HasValue)
-        {
-            return num1.Value == num2.Value;
-        }
-        
-        // Check if serial numbers match
-        if (identifier1.StartsWith("SERIAL:", StringComparison.OrdinalIgnoreCase) && 
-            identifier2.StartsWith("SERIAL:", StringComparison.OrdinalIgnoreCase))
-        {
-            var serial1 = identifier1.Substring(7).ToUpperInvariant();
-            var serial2 = identifier2.Substring(7).ToUpperInvariant();
-            return serial1 == serial2;
-        }
-        
-        return false;
-    }
-    
-    /// <summary>
-    /// Extracts the drive number from a device path like "\\.\PhysicalDrive0"
-    /// </summary>
-    private static int? ExtractDriveNumber(string path)
-    {
-        if (string.IsNullOrEmpty(path)) return null;
-        
-        // Match patterns like PhysicalDrive0, pd0, /dev/pd0
-        var digits = new string(path.Where(char.IsDigit).ToArray());
-        if (int.TryParse(digits, out var num))
-        {
-            return num;
-        }
-        return null;
     }
     
     private void LoadLockedDisksFromFile()
@@ -709,11 +664,15 @@ public class SettingsService : ISettingsService
             _lockedDisks = new List<string>();
         }
         
-        // Always lock system disk (PhysicalDrive0) by default
-        var systemDiskPath = "\\\\.\\PhysicalDrive0";
-        if (!_lockedDisks.Contains(systemDiskPath))
+        // Legacy Windows default: the system disk was locked by assuming disk 0.
+        // On Linux this path does not exist and must never be injected.
+        if (OperatingSystem.IsWindows())
         {
-            _lockedDisks.Insert(0, systemDiskPath);
+            var systemDiskPath = @"\\.\PhysicalDrive0";
+            if (!_lockedDisks.Any(p => DriveIdentityResolver.IsSameDiskIdentifier(p, systemDiskPath)))
+            {
+                _lockedDisks.Insert(0, systemDiskPath);
+            }
         }
     }
     

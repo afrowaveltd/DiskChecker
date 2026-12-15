@@ -343,7 +343,14 @@ public class SettingsServiceTests
         var service = CreateService();
         var result = await service.GetLockedDisksAsync();
         Assert.NotNull(result);
-        Assert.Contains(@"\\.\PhysicalDrive0", result);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Contains(@"\\.\PhysicalDrive0", result);
+        }
+        else
+        {
+            Assert.DoesNotContain(@"\\.\PhysicalDrive0", result);
+        }
     }
 
     [Fact]

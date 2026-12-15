@@ -32,7 +32,14 @@ public sealed class PhysicalTargetGuard(IDiskDetectionService detection, ISettin
             throw new InvalidOperationException("Destructive operation refused: the original disk has no reliable serial number.");
 
         var locked = await settings.GetLockedDisksAsync();
-        if (locked.Any(path => string.Equals(path, requestedPath, PathComparison)))
+        var expectedLockIdentifiers = new List<string> { expected.Path };
+        if (DriveIdentityResolver.IsReliableSerialNumber(expected.Serial))
+        {
+            expectedLockIdentifiers.Add(
+                DriveIdentityResolver.SerialIdentifierPrefix + DriveIdentityResolver.NormalizeSerial(expected.Serial));
+        }
+        if (locked.Any(identifier => expectedLockIdentifiers.Any(
+                candidate => DriveIdentityResolver.IsSameDiskIdentifier(identifier, candidate))))
             throw new InvalidOperationException("Destructive operation refused: the selected disk is locked.");
 
         var live = await detection.GetDriveAsync(requestedPath, ct);

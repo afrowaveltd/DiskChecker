@@ -92,7 +92,8 @@ public sealed class DiskLockIdentityTests
             Assert.True(await service.IsDiskLockedAsync("/dev/sda"));
             Assert.False(await service.IsDiskLockedAsync("/dev/sdb"));
             Assert.False(await service.IsDiskLockedAsync("/dev/sda1"));
-            Assert.False(await service.IsDiskLockedAsync(@"\\.\PhysicalDrive0"));
+            Assert.False(await service.IsDiskLockedAsync("/dev/sd"));
+            Assert.False(await service.IsDiskLockedAsync(@"\\.\PhysicalDrive7"));
         }
         finally
         {

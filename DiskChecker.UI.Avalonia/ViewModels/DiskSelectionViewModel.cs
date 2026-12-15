@@ -345,8 +345,8 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         // Use ONLY the IsSystemDisk property set by DiskDetectionService
         var isSystemDisk = drive.IsSystemDisk;
         
-        // Check if disk is locked
-        var isLocked = lockedDisks.Any(p => IsSameDiskk(p, drive.Path)) || isSystemDisk;
+        // Check if disk is locked (stable serial identity first, legacy exact path fallback)
+        var isLocked = DiskChecker.Application.Services.DriveIdentityResolver.IsLockedByAny(lockedDisks, drive) || isSystemDisk;
         
         // Build partitions display
         var partitionsDisplay = BuildPartitionsDisplay(drive);
@@ -493,40 +493,10 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         return $"{gb:F0} GB";
     }
     
-    private static bool IsSameDiskk(string identifier1, string identifier2)
-    {
-        if (string.IsNullOrEmpty(identifier1) || string.IsNullOrEmpty(identifier2)) return false;
-        
-        // Direct match
-        if (string.Equals(identifier1, identifier2, StringComparison.OrdinalIgnoreCase)) return true;
-        
-        // Extract drive number from path
-        var num1 = ExtractDriveNumber(identifier1);
-        var num2 = ExtractDriveNumber(identifier2);
-        
-        if (num1.HasValue && num2.HasValue)
-        {
-            return num1.Value == num2.Value;
-        }
-        
-        return false;
-    }
-    
-    private static int? ExtractDriveNumber(string path)
-    {
-        if (string.IsNullOrEmpty(path)) return null;
-        var digits = new string(path.Where(char.IsDigit).ToArray());
-        if (int.TryParse(digits, out var num))
-        {
-            return num;
-        }
-        return null;
-    }
-
     private void AddBasicDriveCard(CoreDriveInfo drive, List<string> lockedDisks)
     {
         var isSystemDisk = drive.IsSystemDisk;
-        var isLocked = lockedDisks.Any(p => IsSameDiskk(p, drive.Path)) || isSystemDisk;
+        var isLocked = DiskChecker.Application.Services.DriveIdentityResolver.IsLockedByAny(lockedDisks, drive) || isSystemDisk;
         var partitionsDisplay = BuildPartitionsDisplay(drive);
         
         DiskCards.Add(new DiskStatusCardItem
@@ -642,6 +612,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         if (card?.Drive == null) return;
 
         var diskPath = card.Drive.Path;
+        var lockIdentifier = DiskChecker.Application.Services.DriveIdentityResolver.BuildLockIdentifier(card.Drive);
 
         if (card.IsLocked)
         {
@@ -652,13 +623,21 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
                 return;
             }
             await _settingsService.UnlockDiskAsync(diskPath);
+            if (!string.Equals(lockIdentifier, diskPath, StringComparison.OrdinalIgnoreCase))
+            {
+                await _settingsService.UnlockDiskAsync(lockIdentifier);
+            }
             card.IsLocked = false;
             StatusMessage = $"Disk {card.DisplayName} odemčen";
         }
         else
         {
-            // Lock
-            await _settingsService.LockDiskAsync(diskPath);
+            // Replace any legacy path lock with the stable identity when available.
+            if (await _settingsService.IsDiskLockedAsync(diskPath))
+            {
+                await _settingsService.UnlockDiskAsync(diskPath);
+            }
+            await _settingsService.LockDiskAsync(lockIdentifier);
             card.IsLocked = true;
             StatusMessage = $"Disk {card.DisplayName} zamčen";
         }

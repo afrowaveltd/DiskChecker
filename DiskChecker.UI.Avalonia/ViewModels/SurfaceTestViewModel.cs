@@ -760,7 +760,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       try
       {
          var lockedDisks = await _settingsService.GetLockedDisksAsync();
-         var isLocked = lockedDisks.Any(p => IsSameDisk(p, drive.Path)) || drive.IsSystemDisk;
+         var isLocked = DiskChecker.Application.Services.DriveIdentityResolver.IsLockedByAny(lockedDisks, drive) || drive.IsSystemDisk;
 
          await Dispatcher.UIThread.InvokeAsync(() =>
          {
@@ -877,7 +877,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
                // Select first non-system disk
                var firstDisk = drives.FirstOrDefault(d => !d.IsSystemDisk) ?? drives[0];
                SelectedDrive = firstDisk;
-               IsLocked = lockedDisks.Any(p => IsSameDisk(p, firstDisk.Path)) || firstDisk.IsSystemDisk;
+               IsLocked = DiskChecker.Application.Services.DriveIdentityResolver.IsLockedByAny(lockedDisks, firstDisk) || firstDisk.IsSystemDisk;
 
                _selectedDiskService.SelectedDisk = firstDisk;
                _selectedDiskService.SelectedDiskDisplayName = firstDisk.Name;
@@ -899,23 +899,6 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             IsLoadingDrives = false;
          });
       }
-   }
-
-   private static bool IsSameDisk(string id1, string id2)
-   {
-      if(string.IsNullOrEmpty(id1) || string.IsNullOrEmpty(id2)) return false;
-      if(string.Equals(id1, id2, StringComparison.OrdinalIgnoreCase)) return true;
-
-      var num1 = ExtractDriveNumber(id1);
-      var num2 = ExtractDriveNumber(id2);
-      return num1.HasValue && num2.HasValue && num1.Value == num2.Value;
-   }
-
-   private static int? ExtractDriveNumber(string path)
-   {
-      if(string.IsNullOrEmpty(path)) return null;
-      var digits = new string(path.Where(char.IsDigit).ToArray());
-      return int.TryParse(digits, out var num) ? num : null;
    }
 
    private void AddSpeedPoint(double speed, double dataPercent, TimeSpan? totalElapsed = null)
@@ -2193,12 +2176,22 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
 
       if(IsLocked)
       {
+         var lockIdentifier = DiskChecker.Application.Services.DriveIdentityResolver.BuildLockIdentifier(SelectedDrive);
          await _settingsService.UnlockDiskAsync(SelectedDrive.Path);
+         if(!string.Equals(lockIdentifier, SelectedDrive.Path, StringComparison.OrdinalIgnoreCase))
+         {
+            await _settingsService.UnlockDiskAsync(lockIdentifier);
+         }
          StatusMessage = string.Format(L.Get("SurfaceTest.Status.DiskUnlocked"), SelectedDrive.Name ?? SelectedDrive.Path);
       }
       else
       {
-         await _settingsService.LockDiskAsync(SelectedDrive.Path);
+         var lockIdentifier = DiskChecker.Application.Services.DriveIdentityResolver.BuildLockIdentifier(SelectedDrive);
+         if(await _settingsService.IsDiskLockedAsync(SelectedDrive.Path))
+         {
+            await _settingsService.UnlockDiskAsync(SelectedDrive.Path);
+         }
+         await _settingsService.LockDiskAsync(lockIdentifier);
          StatusMessage = string.Format(L.Get("SurfaceTest.Status.DiskLocked"), SelectedDrive.Name ?? SelectedDrive.Path);
       }
 
