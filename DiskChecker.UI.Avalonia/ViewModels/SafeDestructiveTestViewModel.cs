@@ -70,6 +70,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private readonly ICertificateGenerator _certificateGenerator;
    private readonly TestCompletionNotificationService _notificationService;
    private readonly IPowerManagementService _powerManagementService;
+   private NonBlockingUiActionDispatcher? _uiActions;
    private readonly IDiskTemperatureMonitor _temperatureMonitor;
 
    // ──────────────────────────────────────────────
@@ -573,8 +574,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
    private static long GetRamBytes()
    {
-      // Conservative estimate for system reserve calculation
-      return 8L * 1024 * 1024 * 1024; // 8 GB
+      // Real OS physical memory (Windows GlobalMemoryStatusEx / Linux /proc/meminfo).
+      // Only if the OS query is unavailable, fall back to a clearly documented 4 GB floor.
+      var total = DiskChecker.Core.Services.SystemMemory.GetTotalPhysicalBytes();
+      return total > 0 ? total : 4L * 1024 * 1024 * 1024;
    }
 
    // ──────────────────────────────────────────────
@@ -1118,11 +1121,12 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       var recoveryVisible = false;
       TryRecoveryUpdate(j => j.Checkpoint("Sanitize_" + writeIndex + "_write", 0, capacity, 0));
 
-      // The service runs on a worker; keep progress application serialized with
-      // the UI, including its durable journal and the final pass result.
+      // The service runs on a worker. Progress callbacks must never block the measurement
+      // thread waiting for the UI: enqueue actions for ordered draining on the UI thread.
+      var uiActions = _uiActions ??= new NonBlockingUiActionDispatcher(action => Dispatcher.UIThread.Post(action));
       var reporter = new SafePassProgress(p =>
       {
-         Dispatcher.UIThread.InvokeAsync(() =>
+         uiActions.Post(() =>
          {
             if (_disposed || !active) return;
             if (p.RecoveryState != SanitizationRecoveryState.None)
@@ -1196,7 +1200,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
                }
                if (!hadPoints) RebuildSanitizeChart();
             }
-         }).GetAwaiter().GetResult();
+         });
       });
 
       try
@@ -2004,22 +2008,20 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private string DetermineSafeHealthStatus()
    {
       var smart = _smartAfter ?? _smartBefore;
-      if(smart == null) return "Healthy - test completed successfully with backup/restore";
-      var realloc = smart.ReallocatedSectorCount ?? 0;
-      var pending = smart.PendingSectorCount ?? 0;
-      var uncorr = smart.UncorrectableErrorCount ?? 0;
-      var media = smart.MediaErrors ?? 0;
-      if(smart.IsFailing || pending > 0 || uncorr > 0 || media > 0 || realloc > 50) return "Critical - SMART critical counters present";
-      if(realloc > 0) return "Warning - SMART reallocated sectors present";
-      return "Healthy - test completed successfully with backup/restore";
+      return DiskChecker.Core.Scoring.SafeDestructiveScoring.EvaluateHealth(smart) switch
+      {
+         DiskChecker.Core.Scoring.SafeDestructiveHealth.Critical => "Critical - SMART critical counters present",
+         DiskChecker.Core.Scoring.SafeDestructiveHealth.Warning => "Warning - SMART reallocated sectors present",
+         _ => "Healthy - test completed successfully with backup/restore"
+      };
    }
 
    private static HealthAssessment MapHealthAssessment(string? healthStatus)
    {
-      if(string.IsNullOrWhiteSpace(healthStatus)) return HealthAssessment.Unknown;
-      if(healthStatus.Contains("Healthy", StringComparison.OrdinalIgnoreCase)) return HealthAssessment.Excellent;
-      if(healthStatus.Contains("Warning", StringComparison.OrdinalIgnoreCase)) return HealthAssessment.Fair;
-      if(healthStatus.Contains("Critical", StringComparison.OrdinalIgnoreCase)) return HealthAssessment.Critical;
+      if (string.IsNullOrWhiteSpace(healthStatus)) return HealthAssessment.Unknown;
+      if (healthStatus.StartsWith("Healthy -", StringComparison.Ordinal)) return HealthAssessment.Excellent;
+      if (healthStatus.StartsWith("Warning -", StringComparison.Ordinal)) return HealthAssessment.Fair;
+      if (healthStatus.StartsWith("Critical -", StringComparison.Ordinal)) return HealthAssessment.Critical;
       return HealthAssessment.Unknown;
    }
 
@@ -2601,9 +2603,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
    public void Dispose()
    {
-      if(_disposed) return;
-      _disposed = true;
-      _cts?.Cancel();
+     if(_disposed) return;
+     _disposed = true;
+     _uiActions?.Stop();
+     _cts?.Cancel();
       _temperatureMonitor.StopMonitoring();
       _powerSession?.Dispose();
       _powerSession = null;

@@ -53,7 +53,8 @@ public partial class App : global::Avalonia.Application
             // Avoid duplicate validations
             DisableAvaloniaDataAnnotationValidation();
 
-            EnableSleepPrevention();
+            // Sleep prevention is managed per active test by IPowerManagementService
+            // (BeginTestSessionAsync / IDisposable session), never for the whole app lifetime.
             desktop.Exit += (_, _) => DisableSleepPrevention();
             
             // Setup dependency injection

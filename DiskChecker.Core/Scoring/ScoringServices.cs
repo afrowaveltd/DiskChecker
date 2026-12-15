@@ -150,10 +150,30 @@ public static class SeekScoring
     }
 }
 
+/// <summary>Shared safe-destructive health classification.</summary>
+public enum SafeDestructiveHealth
+{
+    Healthy,
+    Warning,
+    Critical
+}
+
 /// <summary>Shared safe destructive scoring (write-speed bands + SMART ceilings).</summary>
 public static class SafeDestructiveScoring
 {
     public static string CalculateGrade(double score) => ScoreGradeBands.FromScore(score);
+
+    public static SafeDestructiveHealth EvaluateHealth(SmartaData? smart)
+    {
+        if (smart == null) return SafeDestructiveHealth.Healthy;
+        var realloc = smart.ReallocatedSectorCount ?? 0;
+        var pending = smart.PendingSectorCount ?? 0;
+        var uncorr = smart.UncorrectableErrorCount ?? 0;
+        var media = smart.MediaErrors ?? 0;
+        if (smart.IsFailing || pending > 0 || uncorr > 0 || media > 0 || realloc > 50)
+            return SafeDestructiveHealth.Critical;
+        return realloc > 0 ? SafeDestructiveHealth.Warning : SafeDestructiveHealth.Healthy;
+    }
 
     public static int CalculateScore(double averageWriteSpeedMBps, SmartaData? smart)
     {

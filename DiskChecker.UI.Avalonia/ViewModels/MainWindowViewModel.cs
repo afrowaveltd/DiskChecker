@@ -430,11 +430,13 @@ public partial class MainWindowViewModel : ViewModelBase
             using var process = Process.Start(psi);
             if (process == null) return null;
             
-            // Read output and wait for exit in parallel to avoid deadlock
+            // Read stdout and stderr concurrently with process exit to avoid pipe deadlock.
             var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
             
             var output = await outputTask;
+            _ = await errorTask;
             
             return output;
         }
