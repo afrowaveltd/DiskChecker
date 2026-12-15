@@ -98,6 +98,25 @@ public static class Program
 
         var context = provider.GetRequiredService<TuiContext>();
         var shell = new TuiShell(provider, context, cancellation);
+
+        // Interactive default: modern Terminal.Gui dashboard backed by real detected disks.
+        // Scripted/redirected runs and explicit --screen/--classic stay on the legacy shell.
+        if (options.StartScreen == null && !options.ClassicUi && io.IsInteractive)
+        {
+            try
+            {
+                var target = await TuiGuiDashboard.RunAsync(context, cancellation.AppToken).ConfigureAwait(false);
+                if (target == null || cancellation.AppToken.IsCancellationRequested)
+                    return 0;
+                return await shell.RunAsync(target, cancellation.AppToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or PlatformNotSupportedException)
+            {
+                // Never trap the user in a broken dashboard on an unusual terminal; fall back to classic.
+                context.StatusMessage = ex.Message;
+            }
+        }
+
         string startScreen = options.StartScreen ?? ScreenIds.DiskSelection;
         return await shell.RunAsync(startScreen, cancellation.AppToken).ConfigureAwait(false);
     }

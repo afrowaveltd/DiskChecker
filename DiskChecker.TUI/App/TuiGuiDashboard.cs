@@ -1,0 +1,355 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using DiskChecker.Core.Models;
+using DiskChecker.TUI.Screens;
+using DiskChecker.TUI.Services;
+using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+using TgAttribute = Terminal.Gui.Drawing.Attribute;
+
+namespace DiskChecker.TUI.App;
+
+/// <summary>One row in the terminal dashboard's real disk inventory.</summary>
+public sealed record TuiDashboardDisk(string Name, string Path, string Capacity, string Serial, string Flags);
+
+/// <summary>Testable dashboard model built exclusively from detected OS data and UI state.</summary>
+public sealed record TuiDashboardState(
+    IReadOnlyList<CoreDriveInfo> Drives,
+    IReadOnlyList<TuiDashboardDisk> Rows,
+    IReadOnlyList<(string Id, string Label)> Navigation,
+    string Status,
+    string StatusDetail);
+
+/// <summary>Responsive layout breakpoints shared by Terminal.Gui and tests.</summary>
+public static class TuiDashboardLayout
+{
+    public const int WideBreakpoint = 100;
+    public const int MinimumWidth = 60;
+
+    public static bool IsWide(int width) => width >= WideBreakpoint;
+
+    public static (int NavigationColumns, int ContentColumns) ComputeColumns(int width)
+    {
+        width = Math.Max(MinimumWidth, width);
+        if (!IsWide(width))
+            return (width, width);
+        var navigation = Math.Clamp(width / 3, 28, 40);
+        return (navigation, Math.Max(1, width - navigation));
+    }
+}
+
+/// <summary>Mapping of semantic theme variants to Terminal.Gui's 16/TrueColor names.</summary>
+public sealed record TuiGuiColorScheme(
+    ColorName16 Background,
+    ColorName16 Foreground,
+    ColorName16 Accent,
+    ColorName16 Muted,
+    ColorName16 Danger,
+    ColorName16 FocusBackground);
+
+public static class TuiGuiTheme
+{
+    public static TuiGuiColorScheme FromTheme(TuiThemeVariant variant, TuiColorMode mode)
+    {
+        if (mode == TuiColorMode.Monochrome)
+            return new(ColorName16.Black, ColorName16.White, ColorName16.White, ColorName16.Gray,
+                ColorName16.White, ColorName16.Gray);
+        if (mode == TuiColorMode.Ansi16 || variant == TuiThemeVariant.HighContrast)
+        {
+            var highContrast = variant == TuiThemeVariant.HighContrast;
+            return new(
+                highContrast ? ColorName16.Black : ColorName16.Black,
+                highContrast ? ColorName16.White : ColorName16.Gray,
+                highContrast ? ColorName16.BrightCyan : ColorName16.BrightBlue,
+                highContrast ? ColorName16.Gray : ColorName16.DarkGray,
+                highContrast ? ColorName16.BrightRed : ColorName16.Red,
+                highContrast ? ColorName16.BrightBlue : ColorName16.Blue);
+        }
+
+        return variant == TuiThemeVariant.Light
+            ? new(ColorName16.White, ColorName16.Black, ColorName16.Blue, ColorName16.DarkGray,
+                ColorName16.Red, ColorName16.Gray)
+            : new(ColorName16.Black, ColorName16.White, ColorName16.BrightCyan, ColorName16.Gray,
+                ColorName16.BrightRed, ColorName16.Blue);
+    }
+
+    public static Scheme ToTerminalScheme(TuiGuiColorScheme colors) => new()
+    {
+        Normal = new TgAttribute(colors.Foreground, colors.Background),
+        Focus = new TgAttribute(colors.Background, colors.Accent),
+        HotNormal = new TgAttribute(colors.Accent, colors.Background),
+        HotFocus = new TgAttribute(colors.Accent, colors.FocusBackground),
+        Highlight = new TgAttribute(colors.Foreground, colors.FocusBackground),
+        Disabled = new TgAttribute(colors.Muted, colors.Background)
+    };
+}
+
+/// <summary>Builds dashboard state rows from real detection output (never synthetic measurements).</summary>
+public static class TuiDashboardModel
+{
+    public static IReadOnlyList<TuiDashboardDisk> BuildRows(
+        IEnumerable<CoreDriveInfo> drives, string systemDiskFlag)
+    {
+        var rows = new List<TuiDashboardDisk>();
+        foreach (var drive in drives)
+        {
+            var flags = new List<string>();
+            if (drive.IsSystemDisk) flags.Add(systemDiskFlag);
+            if (!drive.SupportsSmart) flags.Add("no SMART");
+            if (drive.IsRemovable) flags.Add("removable");
+            rows.Add(new TuiDashboardDisk(
+                string.IsNullOrWhiteSpace(drive.Name) ? drive.Model ?? "?" : drive.Name,
+                string.IsNullOrWhiteSpace(drive.Path) ? "?" : drive.Path,
+                TuiFormats.Bytes(drive.TotalSize),
+                string.IsNullOrWhiteSpace(drive.SerialNumber) ? "N/A" : drive.SerialNumber!,
+                string.Join(", ", flags)));
+        }
+        return rows;
+    }
+
+    public static TuiDashboardState Create(
+        TuiContext context, IReadOnlyList<CoreDriveInfo> drives, string status)
+    {
+        var rows = BuildRows(drives, context.L("Tui.Dashboard.SystemDisk"));
+        var navigation = new List<(string Id, string Label)>
+        {
+            (ScreenIds.DiskSelection, context.L("Nav.DiskSelection")),
+            (ScreenIds.DiskCards, context.L("Nav.DiskCards")),
+            (ScreenIds.SmartCheck, context.L("Nav.SmartCheck")),
+            (ScreenIds.SurfaceTest, context.L("Nav.SurfaceTest")),
+            (ScreenIds.SeekTest, context.L("Nav.SeekTest")),
+            (ScreenIds.SafeDestructive, context.L("Nav.SafeDestructiveTest")),
+            (ScreenIds.AbsoluteDestructive, context.L("Nav.DestructiveTest")),
+            (ScreenIds.Analysis, context.L("Nav.Analysis")),
+            (ScreenIds.Comparison, context.L("Nav.Comparison")),
+            (ScreenIds.History, context.L("Nav.History")),
+            (ScreenIds.Certificates, context.L("Nav.Certificates")),
+            (ScreenIds.Report, context.L("Nav.Report")),
+            (ScreenIds.Backup, context.L("Nav.Backup")),
+            (ScreenIds.Restore, context.L("Nav.Restore")),
+            (ScreenIds.Settings, context.L("Nav.Settings")),
+            (ScreenIds.About, context.L("Nav.About"))
+        };
+        return new TuiDashboardState(drives, rows, navigation, status,
+            context.SystemInfo.OsName + " · " + context.SystemInfo.RuntimeInfo);
+    }
+}
+
+/// <summary>
+/// Terminal.Gui 2.x entry dashboard: real disk inventory, full keyboard/mouse navigation,
+/// responsive layout, semantic themes and a clean handoff to the existing screen stack.
+/// </summary>
+public static class TuiGuiDashboard
+{
+    public static async Task<string?> RunAsync(TuiContext context, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<CoreDriveInfo> drives;
+        string status;
+        try
+        {
+            drives = await context.DiskCache.GetDrivesAsync(false).WaitAsync(cancellationToken).ConfigureAwait(false);
+            status = drives.Count == 0 ? context.L("Tui.Dashboard.Empty") : context.L("Tui.Dashboard.Loaded", drives.Count);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            drives = Array.Empty<CoreDriveInfo>();
+            status = context.L("Tui.Dashboard.DetectFailed", ex.Message);
+        }
+
+        using IApplication app = Terminal.Gui.App.Application.Create();
+        app.Init();
+        Window? window = null;
+        string? chosenScreen = null;
+        try
+        {
+            var state = TuiDashboardModel.Create(context, drives, status);
+            window = BuildWindow(context, state, app,
+                target => { chosenScreen = target; if (window != null) app.RequestStop(window); },
+                () => { if (window != null) app.RequestStop(window); });
+            app.Run(window);
+            return chosenScreen;
+        }
+        finally
+        {
+            window?.Dispose();
+        }
+    }
+
+    internal static Window BuildWindow(
+        TuiContext context,
+        TuiDashboardState state,
+        IApplication app,
+        Action<string> chooseScreen,
+        Action exit)
+    {
+        var palette = TuiGuiTheme.FromTheme(TuiThemeManager.Current, TuiThemeManager.ColorMode);
+        var scheme = TuiGuiTheme.ToTerminalScheme(palette);
+        var window = new Window
+        {
+            Title = $"DiskChecker {context.SystemInfo.AppVersion} — {context.L("Tui.Dashboard.Title")}",
+            X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill()
+        };
+        window.SetScheme(scheme);
+
+        var header = new Label
+        {
+            Text = context.L("Tui.Dashboard.Header", context.SystemInfo.OsName,
+                context.SystemInfo.RuntimeInfo, TuiThemeManager.Current.ToString()),
+            X = 1, Y = 0, Width = Dim.Fill(1), Height = 1
+        };
+        window.Add(header);
+
+        var wide = TuiDashboardLayout.IsWide(Math.Max(TuiDashboardLayout.MinimumWidth, context.Io.Width));
+        var navigation = new ListView
+        {
+            Title = context.L("Tui.Dashboard.Navigation"),
+            X = 0, Y = 1,
+            Width = wide ? Dim.Absolute(TuiDashboardLayout.ComputeColumns(context.Io.Width).NavigationColumns) : Dim.Fill(),
+            Height = wide ? Dim.Fill(2) : Dim.Percent(35),
+            CanFocus = true
+        };
+        navigation.SetSource(new ObservableCollection<string>(
+            state.Navigation.Select(item => item.Label)));
+        navigation.SelectedItem = 0;
+        window.Add(navigation);
+
+        var contentX = wide ? Pos.Right(navigation) : 0;
+        var contentY = wide ? Pos.Absolute(1) : Pos.Bottom(navigation);
+        var content = new FrameView
+        {
+            Title = context.L("Tui.Dashboard.Disks"),
+            X = contentX, Y = contentY,
+            Width = wide ? Dim.Fill() : Dim.Fill(),
+            Height = wide ? Dim.Fill(2) : Dim.Fill(5),
+            CanFocus = false
+        };
+        window.Add(content);
+
+        var diskList = new ListView
+        {
+            X = 0, Y = 0,
+            Width = Dim.Fill(),
+            Height = Dim.Percent(60),
+            CanFocus = true
+        };
+        void SetDiskRows(IReadOnlyList<TuiDashboardDisk> rows)
+        {
+            var items = rows.Count == 0
+                ? new ObservableCollection<string> { context.L("Tui.Dashboard.Empty") }
+                : new ObservableCollection<string>(rows.Select(row =>
+                    $"{row.Name} · {row.Path} · {row.Capacity} · {row.Serial}" +
+                    (string.IsNullOrEmpty(row.Flags) ? "" : $" · {row.Flags}")));
+            diskList.SetSource(items);
+            diskList.SelectedItem = rows.Count == 0 ? null : 0;
+        }
+        SetDiskRows(state.Rows);
+
+        var detail = new Label
+        {
+            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(40),
+            Text = state.Rows.Count == 0
+                ? context.L("Tui.Dashboard.NoDiskSelected")
+                : context.L("Tui.Dashboard.Hint")
+        };
+        content.Add(diskList);
+        content.Add(detail);
+
+        var actions = new FrameView
+        {
+            Title = context.L("Tui.Dashboard.Actions"),
+            X = 0, Y = Pos.Bottom(content), Width = Dim.Fill(), Height = 4
+        };
+        window.Add(actions);
+
+        var openButton = new Button
+        {
+            Text = context.L("Tui.Dashboard.Open"),
+            X = 1, Y = 0, IsDefault = true
+        };
+        openButton.Accepted += (_, _) =>
+        {
+            var index = navigation.SelectedItem ?? 0;
+            if (index >= 0 && index < state.Navigation.Count)
+                chooseScreen(state.Navigation[index].Id);
+        };
+        var refreshButton = new Button
+        {
+            Text = context.L("Tui.Dashboard.Refresh"),
+            X = Pos.Right(openButton) + 1, Y = 0
+        };
+        var themeButton = new Button
+        {
+            Text = context.L("Tui.Dashboard.Theme"),
+            X = Pos.Right(refreshButton) + 1, Y = 0
+        };
+        themeButton.Accepted += (_, _) =>
+        {
+            var next = TuiThemeManager.Current switch
+            {
+                TuiThemeVariant.Dark => TuiThemeVariant.Light,
+                TuiThemeVariant.Light => TuiThemeVariant.HighContrast,
+                _ => TuiThemeVariant.Dark
+            };
+            TuiThemeManager.SetVariant(next);
+            var colors = TuiGuiTheme.FromTheme(next, TuiThemeManager.ColorMode);
+            window.SetScheme(TuiGuiTheme.ToTerminalScheme(colors));
+            header.Text = context.L("Tui.Dashboard.Header", context.SystemInfo.OsName,
+                context.SystemInfo.RuntimeInfo, next.ToString());
+            app.LayoutAndDraw(true);
+        };
+        var exitButton = new Button
+        {
+            Text = context.L("Tui.Dashboard.Exit"),
+            X = Pos.Right(themeButton) + 1, Y = 0
+        };
+        exitButton.Accepted += (_, _) => exit();
+        actions.Add(openButton, refreshButton, themeButton, exitButton);
+
+        var statusLabel = new Label
+        {
+            Text = "● " + state.Status + "   ·   " + state.StatusDetail,
+            X = 1, Y = Pos.Bottom(actions), Width = Dim.Fill(1), Height = 1
+        };
+        window.Add(statusLabel);
+        refreshButton.Accepted += (_, _) => RefreshAsync();
+
+        void RefreshAsync()
+        {
+            statusLabel.Text = context.L("Tui.Dashboard.Refreshing");
+            app.LayoutAndDraw();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    context.DiskCache.ClearCache();
+                    var refreshed = await context.DiskCache.GetDrivesAsync(true).ConfigureAwait(false);
+                    app.Invoke(() =>
+                    {
+                        var next = TuiDashboardModel.Create(context, refreshed,
+                            refreshed.Count == 0 ? context.L("Tui.Dashboard.Empty")
+                                : context.L("Tui.Dashboard.Loaded", refreshed.Count));
+                        SetDiskRows(next.Rows);
+                        detail.Text = next.Rows.Count == 0
+                            ? context.L("Tui.Dashboard.NoDiskSelected")
+                            : context.L("Tui.Dashboard.Hint");
+                        statusLabel.Text = "● " + next.Status + "   ·   " + next.StatusDetail;
+                        app.LayoutAndDraw();
+                    });
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+                {
+                    app.Invoke(() =>
+                    {
+                        statusLabel.Text = "● " + context.L("Tui.Dashboard.DetectFailed", ex.Message);
+                        app.LayoutAndDraw();
+                    });
+                }
+            });
+        }
+
+        return window;
+    }
+}

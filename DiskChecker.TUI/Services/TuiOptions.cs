@@ -21,6 +21,9 @@ public sealed class TuiOptions
     /// <summary>Verbose logging into the console (disabled during tests).</summary>
     public bool Verbose { get; private set; }
 
+    /// <summary>Force the legacy Spectre.Console interactive shell instead of Terminal.Gui dashboard.</summary>
+    public bool ClassicUi { get; private set; }
+
     public static TuiOptions Parse(string[] args)
     {
         var options = new TuiOptions();
@@ -59,6 +62,9 @@ public sealed class TuiOptions
                     break;
                 case "--verbose":
                     options.Verbose = true;
+                    break;
+                case "--classic":
+                    options.ClassicUi = true;
                     break;
                 default:
                     // Positional screen name: "dcheck smart" opens the SMART screen.
@@ -105,6 +111,7 @@ public sealed class TuiOptions
             builder.AppendLine("  --lang <cs|en>     jazyk rozhraní");
             builder.AppendLine("  --screen <id>      obrazovka otevřená po startu");
             builder.AppendLine("  --verbose          podrobné logování");
+            builder.AppendLine("  --classic          klasické rozhraní bez úvodního dashboardu");
             builder.AppendLine("  -h, --help         tato nápověda");
             builder.AppendLine("  -v, --version      verze aplikace");
             builder.AppendLine();

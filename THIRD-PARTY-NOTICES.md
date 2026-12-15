@@ -11,11 +11,14 @@ listed here and in the application's About screen.
 - Project: https://github.com/spectreconsole/spectre.console
 - Used by: DiskChecker.TUI (rich terminal rendering; also used by CLI tooling)
 
-## Planned for TUI 1.0 (not yet referenced)
+## Terminal.Gui
 
-- Terminal.Gui 2.x — MIT — Miguel de Icaza and contributors / Terminal.Gui v2 authors —
-  https://github.com/gui-cs/Terminal.Gui — planned interactive shell engine per
-  `docs/TUI_REDESIGN_PLAN_CS.md`; a notice will be finalized when the package is added.
+- Version: 2.2.2 (net10.0 target; selected because 2.6.0 pulls a vulnerable
+  `System.Text.Json 11.0.0` advisory on the current feed)
+- License: MIT
+- Authors: Miguel de Icaza, Tig Kindel (@tig), @BDisp and contributors
+- Project: https://github.com/gui-cs/Terminal.Gui
+- Used by: DiskChecker.TUI interactive dashboard/shell (Terminal.Gui 2.x)
 
 ## Other packages
 

@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Models;
+using DiskChecker.TUI.App;
+using DiskChecker.TUI.Services;
+using Terminal.Gui.Drawing;
+using Xunit;
+
+namespace DiskChecker.Tui.Tests;
+
+public sealed class TuiDashboardTests
+{
+    [Theory]
+    [InlineData(60, false, 60, 60)]
+    [InlineData(99, false, 99, 99)]
+    [InlineData(100, true, 33, 67)]
+    [InlineData(160, true, 40, 120)]
+    public void Layout_RespondsToTerminalWidthBreakpoints(int width, bool wide, int nav, int content)
+    {
+        Assert.Equal(wide, TuiDashboardLayout.IsWide(width));
+        var columns = TuiDashboardLayout.ComputeColumns(width);
+        Assert.Equal(nav, columns.NavigationColumns);
+        Assert.Equal(content, columns.ContentColumns);
+        if (wide)
+            Assert.Equal(width, columns.NavigationColumns + columns.ContentColumns);
+        else
+            Assert.Equal(columns.NavigationColumns, columns.ContentColumns);
+    }
+
+    [Fact]
+    public void Theme_MapsDarkLightHighContrastAndMonochromeToTerminalColors()
+    {
+        var dark = TuiGuiTheme.FromTheme(TuiThemeVariant.Dark, TuiColorMode.TrueColor);
+        var light = TuiGuiTheme.FromTheme(TuiThemeVariant.Light, TuiColorMode.TrueColor);
+        var contrast = TuiGuiTheme.FromTheme(TuiThemeVariant.HighContrast, TuiColorMode.Ansi16);
+        var mono = TuiGuiTheme.FromTheme(TuiThemeVariant.Dark, TuiColorMode.Monochrome);
+
+        Assert.Equal(ColorName16.Black, dark.Background);
+        Assert.Equal(ColorName16.White, dark.Foreground);
+        Assert.Equal(ColorName16.White, light.Background);
+        Assert.Equal(ColorName16.Black, light.Foreground);
+        Assert.Equal(ColorName16.BrightCyan, contrast.Accent);
+        Assert.Equal(ColorName16.BrightRed, contrast.Danger);
+        Assert.Equal(ColorName16.Black, mono.Background);
+        Assert.Equal(ColorName16.White, mono.Danger);
+        var scheme = TuiGuiTheme.ToTerminalScheme(dark);
+        Assert.NotEqual(default, scheme.Normal);
+    }
+
+    [Fact]
+    public void Model_BuildsRowsFromRealDriveFieldsWithoutInventingMeasurements()
+    {
+        var drives = new[]
+        {
+            new CoreDriveInfo
+            {
+                Name = "Synthetic SSD", Path = "/dev/synth0", TotalSize = 1024L * 1024 * 1024,
+                SerialNumber = "SYNTH-001", IsSystemDisk = true, SupportsSmart = true
+            },
+            new CoreDriveInfo
+            {
+                Name = "", Model = "Fallback Model", Path = "/dev/synth1", TotalSize = 0,
+                SerialNumber = null, SupportsSmart = false, IsRemovable = true
+            }
+        };
+
+        var rows = TuiDashboardModel.BuildRows(drives, "system");
+
+        Assert.Equal(2, rows.Count);
+        Assert.Equal("Synthetic SSD", rows[0].Name);
+        Assert.Contains("system", rows[0].Flags);
+        Assert.Equal("SYNTH-001", rows[0].Serial);
+        Assert.Equal("Fallback Model", rows[1].Name);
+        Assert.Equal("N/A", rows[1].Serial);
+        Assert.Contains("no SMART", rows[1].Flags);
+        Assert.Contains("removable", rows[1].Flags);
+        Assert.All(rows, row => Assert.False(string.IsNullOrWhiteSpace(row.Capacity)));
+    }
+
+    [Fact]
+    public void Options_ParseClassicFlag()
+    {
+        var options = TuiOptions.Parse(new[] { "--classic" });
+        Assert.True(options.ClassicUi);
+        Assert.Contains("--classic", TuiOptions.HelpText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TuiDiskCache_ConcurrentCallersShareSingleRefresh()
+    {
+        var detection = new BlockingDetectionService();
+        var cache = new TuiDiskCache(detection);
+        var first = cache.GetDrivesAsync();
+        await detection.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var second = cache.GetDrivesAsync();
+        await Task.Delay(75, TestContext.Current.CancellationToken);
+
+        Assert.False(second.IsCompleted);
+        detection.Release.SetResult(new[] { new CoreDriveInfo { Path = "/dev/synth" } });
+        Assert.Single(await first.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Single(await second.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.Equal(1, detection.Calls);
+    }
+
+    private sealed class BlockingDetectionService : IDiskDetectionService
+    {
+        public int Calls;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<IReadOnlyList<CoreDriveInfo>> Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<IReadOnlyList<CoreDriveInfo>> GetDrivesAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Calls);
+            Started.TrySetResult();
+            return Release.Task;
+        }
+
+        public Task<CoreDriveInfo?> GetDriveAsync(string path, CancellationToken cancellationToken = default) =>
+            Task.FromResult<CoreDriveInfo?>(null);
+
+        public Task<(int? SpeedMbps, string? Description)> DetectConnectionSpeedAsync(
+            string devicePath, CoreBusType busType, CancellationToken cancellationToken = default) =>
+            Task.FromResult<(int?, string?)>((null, null));
+    }
+}

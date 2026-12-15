@@ -49,14 +49,21 @@ Pravidla:
 
 ## Fázovaný plán
 
-1. **F0 — základ (částečně hotovo):** motivy Dark/Light/HighContrast + ANSI16/monochrome
+1. **F0 — základ (hotovo, částečně):** motivy Dark/Light/HighContrast + ANSI16/monochrome
    + Unicode/ASCII fallback (`TuiThemeManager`, `TuiTheme` dynamické barvy, testy
    `TuiThemeTests`); dokumentace a průzkum knihoven. Zbývá: napojení přepínání motivu
-   do Settings/About, `THIRD-PARTY-NOTICES.md`, zavedení Terminal.Gui 2.x + licence.
-2. **F1 — shell & navigace:** Terminal.Gui aplikace, horní lišta, levé menu (klávesy
-   i myš), stavový řádek s kontextem/verzí, zpět/escape, command palette, resize
-   breakpointy (80×24 minimum, široký terminál dvousloupcový dashboard), plynulé buffered
-   překreslování; zachovat všechny `ScreenIds` a `StartScreen` přepínače.
+   do Settings, kompletní RTL hooky.
+2. **F1 — shell & navigace (první slice hotový):** Terminal.Gui 2.2.2 (MIT, net10.0;
+   2.6.0 zamítnuto kvůli zranitelnému `System.Text.Json 11.0.0`) přidán jako výchozí
+   interaktivní dashboard (`TuiGuiDashboard`): reálný seznam disků z `ITuiDiskCache`,
+   levé navigační menu všech existujících obrazovek, tlačítka Otevřít/Obnovit/Motiv/Ukončit,
+   status řádek, dvousloupcový/úzký layout breakpoint (100 sloupců), barevné schéma
+   z `TuiThemeManager` (včetně high-contrast/monochrome), `--classic` a `--screen` fallback,
+   single-flight `TuiDiskCache`, testy `TuiDashboardTests`. Vybraná obrazovka se otevře
+   existujícím `TuiShell` (inkrementální migrace). Zbývá: nativní Terminal.Gui implementace
+   jednotlivých obrazovek, živé grafy v `GraphView`, command palette, klávesové zkratky
+   F5/Esc v dashboardu, návrat z klasické obrazovky zpět do dashboardu, vizuální acceptance
+   v SSH/Windows Terminal/Linux terminálech.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.

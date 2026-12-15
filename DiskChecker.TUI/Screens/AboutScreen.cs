@@ -253,6 +253,7 @@ public sealed class AboutScreen : ITuiScreen
         context.Io.Line($"[grey]{Markup.Escape(context.L("Tui.About.Platforms"))}[/]");
         context.Io.Line($"[grey]{Markup.Escape(context.L("Tui.About.Libraries"))}[/]");
         context.Io.Line($"[grey]{Markup.Escape(context.L("Tui.About.SpectreCredit"))}[/]");
+        context.Io.Line($"[grey]{Markup.Escape(context.L("Tui.About.TerminalGuiCredit"))}[/]");
     }
 
     private static Table BuildKeyValueTable(string title, IEnumerable<(string Label, string Value)> rows)
