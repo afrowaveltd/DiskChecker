@@ -57,8 +57,13 @@ public class LocaleService : ILocaleProvider, INotifyPropertyChanged
     public string Get(string key, params object[] args)
     {
         var template = Get(key);
-        try { return string.Format(template, args); }
-        catch { return template; }
+        if (args == null || args.Length == 0) return template;
+
+        // Legacy locale templates use the named placeholder "{ex.Message}"; normalize it
+        // to a positional placeholder so the actual detail is shown instead of the raw token.
+        var normalized = template.Replace("{ex.Message}", "{0}");
+        try { return string.Format(normalized, args); }
+        catch (FormatException) { return template; }
     }
 
     /// <summary>
