@@ -38,7 +38,7 @@ public sealed class UnidentifiedTargetEliminationTests
     }
 
     [Fact]
-    public void FewerThanThreePhysicalDisksRefusesElimination()
+    public void TwoPhysicalDisksWithIdentifiedPeerAreAccepted()
     {
         var drives = new List<CoreDriveInfo>
         {
@@ -48,8 +48,21 @@ public sealed class UnidentifiedTargetEliminationTests
 
         var error = UnidentifiedTargetElimination.Validate("/dev/sdb", Capacity, "", drives);
 
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void SinglePhysicalDiskRefusesElimination()
+    {
+        var drives = new List<CoreDriveInfo>
+        {
+            Disk("/dev/sdb", null)
+        };
+
+        var error = UnidentifiedTargetElimination.Validate("/dev/sdb", Capacity, "", drives);
+
         Assert.NotNull(error);
-        Assert.Contains("3", error);
+        Assert.Contains("2", error);
     }
 
     [Fact]

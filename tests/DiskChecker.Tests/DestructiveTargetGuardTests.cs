@@ -134,19 +134,36 @@ public sealed class DestructiveTargetGuardTests
     }
 
     [Fact]
-    public async Task EliminationIdentityRefusesWithOnlyTwoDisks()
+    public async Task EliminationIdentityPassesWithSystemDiskAndUnknownTarget()
     {
         var original = Disk();
         original.SerialNumber = null;
         original.OsSerialNumber = null;
-        var peer = new CoreDriveInfo
+        var system = new CoreDriveInfo
         {
             Path = "/dev/sda", TotalSize = 1_000, SerialNumber = "SYS-SERIAL-1234",
             OsSerialNumber = "SYS-SERIAL-1234", IsPhysical = true, IsReady = true, IsSystemDisk = true
         };
         var detection = Substitute.For<IDiskDetectionService>();
         detection.GetDrivesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult<IReadOnlyList<CoreDriveInfo>>(new List<CoreDriveInfo> { peer, original }));
+            .Returns(Task.FromResult<IReadOnlyList<CoreDriveInfo>>(
+                new List<CoreDriveInfo> { system, original }));
+
+        await new DestructiveTargetGuard(detection, Settings()).VerifyAsync(
+            DestructiveTargetIdentity.Capture(original), original.Path,
+            TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EliminationIdentityRefusesWithSingleDiskOnly()
+    {
+        var original = Disk();
+        original.SerialNumber = null;
+        original.OsSerialNumber = null;
+        var detection = Substitute.For<IDiskDetectionService>();
+        detection.GetDrivesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CoreDriveInfo>>(
+                new List<CoreDriveInfo> { original }));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new DestructiveTargetGuard(detection, Settings()).VerifyAsync(

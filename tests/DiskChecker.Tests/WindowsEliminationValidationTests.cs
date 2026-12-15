@@ -50,7 +50,7 @@ public sealed class WindowsEliminationValidationTests
     }
 
     [Fact]
-    public async Task EliminationValidationRefusesFewerThanThreeDisks()
+    public async Task EliminationValidationAcceptsSystemDiskAndOneUnidentifiedTarget()
     {
         var drives = new List<CoreDriveInfo>
         {
@@ -65,8 +65,26 @@ public sealed class WindowsEliminationValidationTests
         var error = await service.ValidateExpectedTargetAsync(
             TargetPath, Target(), TestContext.Current.CancellationToken);
 
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public async Task EliminationValidationRefusesSingleDiskOnly()
+    {
+        var drives = new List<CoreDriveInfo>
+        {
+            Disk(TargetPath, null)
+        };
+        var detection = Substitute.For<IDiskDetectionService>();
+        detection.GetDrivesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CoreDriveInfo>>(drives));
+        var service = new WindowsDiskSanitizationService(null, null, null, detection);
+
+        var error = await service.ValidateExpectedTargetAsync(
+            TargetPath, Target(), TestContext.Current.CancellationToken);
+
         Assert.NotNull(error);
-        Assert.Contains("3", error);
+        Assert.Contains("2", error);
     }
 
     [Fact]

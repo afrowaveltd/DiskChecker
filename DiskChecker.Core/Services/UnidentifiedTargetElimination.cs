@@ -13,7 +13,7 @@ namespace DiskChecker.Core.Services;
 /// </summary>
 public static class UnidentifiedTargetElimination
 {
-    public const int MinimumPhysicalDisks = 3;
+    public const int MinimumPhysicalDisks = 2;
 
     public static string? Validate(
         string targetPath,
