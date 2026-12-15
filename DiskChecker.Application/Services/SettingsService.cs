@@ -36,6 +36,17 @@ public class SettingsService : ISettingsService
     private DatabaseStorageSettings _databaseStorageSettings = DatabaseStorageSettings.Default;
     private bool _hasStoredDatabaseSettings;
     private AnalysisWorkspaceMode _analysisWorkspaceMode = AnalysisWorkspaceMode.Auto;
+    private const string DatabaseSecretScope = "database.connection";
+    private readonly ISecretProtector _secrets;
+    private string? _storedDatabaseConnectionString;
+    private string? _pendingSecretLoadError;
+    private bool _pendingDatabaseSecretMigration;
+
+    /// <summary>
+    /// Non-persisted warning when the OS secret store could not protect a legacy DB
+    /// connection string; never contains the secret itself.
+    /// </summary>
+    public string? SecretStorageWarning { get; private set; }
     
     private readonly string _settingsFilePath;
     private readonly string _lockedDisksFilePath;
@@ -65,8 +76,9 @@ public class SettingsService : ISettingsService
     /// Optional settings directory override. This keeps tests and tools from reading or
     /// overwriting the user's real application settings.
     /// </param>
-    public SettingsService(string? settingsDirectoryPath)
+    public SettingsService(string? settingsDirectoryPath, ISecretProtector? secretProtector = null)
     {
+        _secrets = secretProtector ?? new DiskChecker.Infrastructure.Security.SystemSecretProtector();
         var appFolder = string.IsNullOrWhiteSpace(settingsDirectoryPath)
             ? GetDefaultAppDataFolder()
             : settingsDirectoryPath;
@@ -78,6 +90,17 @@ public class SettingsService : ISettingsService
         _darkThemeFilePath = Path.Combine(appFolder, "dark_theme");
 
         LoadSettingsFromFile();
+        if (!string.IsNullOrEmpty(_pendingSecretLoadError))
+        {
+            // Fail closed: never silently fall back to a different/default database when the
+            // stored protected connection string cannot be resolved.
+            throw new InvalidOperationException(_pendingSecretLoadError);
+        }
+        if (_pendingDatabaseSecretMigration)
+        {
+            SaveSettingsToFile();
+            _pendingDatabaseSecretMigration = false;
+        }
         PinDatabaseLocation(appFolder, settingsDirectoryPath != null);
         StartupDatabaseStorageSettings = new DatabaseStorageSettings
         {
@@ -86,6 +109,30 @@ public class SettingsService : ISettingsService
         };
         LoadLockedDisksFromFile();
         LoadDarkThemeFromFile();
+    }
+
+    private static bool IsProtectedEnvelope(string? value) =>
+        value != null && (value.StartsWith(
+            DiskChecker.Infrastructure.Security.SystemSecretProtector.DpapiPrefix, StringComparison.Ordinal) ||
+            value.StartsWith(DiskChecker.Infrastructure.Security.SystemSecretProtector.KeyringPrefix, StringComparison.Ordinal));
+
+    internal static bool ConnectionStringContainsSecret(string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString)) return false;
+        foreach (var part in connectionString.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = part.IndexOf('=');
+            if (equals <= 0) continue;
+            var key = part[..equals].Trim().ToLowerInvariant();
+            var value = part[(equals + 1)..].Trim();
+            if (value.Length > 0 && (key == "pwd" || key.Contains("password", StringComparison.Ordinal) ||
+                                     key.Contains("passphrase", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? ResolveSudoUserHome()
@@ -259,15 +306,58 @@ public class SettingsService : ISettingsService
         var connectionString = string.IsNullOrWhiteSpace(settings.ConnectionString)
             ? DatabaseStorageSettings.Default.ConnectionString
             : settings.ConnectionString;
+        var normalizedConnectionString = settings.Provider == DatabaseProviderKind.Sqlite
+            ? DatabaseProviderConfiguration.NormalizeSqliteConnectionString(connectionString!)
+            : connectionString;
+
+        string storedConnectionString;
+        if (IsProtectedEnvelope(normalizedConnectionString))
+        {
+            // Runtime settings always hold plaintext; keep the validated envelope for disk storage.
+            var protectedEnvelope = normalizedConnectionString!;
+            var resolved = _secrets.Resolve(protectedEnvelope, DatabaseSecretScope);
+            if (!resolved.Success || string.IsNullOrEmpty(resolved.Value))
+            {
+                throw new InvalidOperationException(resolved.ErrorMessage ??
+                    "Chráněné připojení k databázi se nepodařilo dešifrovat; nastavení nebylo uloženo.");
+            }
+            normalizedConnectionString = resolved.Value;
+            storedConnectionString = protectedEnvelope;
+        }
+        else if (ConnectionStringContainsSecret(normalizedConnectionString))
+        {
+            var protectedConnection = _secrets.Protect(normalizedConnectionString, DatabaseSecretScope);
+            if (!protectedConnection.Success || string.IsNullOrEmpty(protectedConnection.ProtectedValue))
+            {
+                throw new InvalidOperationException(
+                    protectedConnection.ErrorMessage ??
+                    "Připojovací řetězec obsahuje tajemství a systémové úložiště není dostupné; nastavení nebylo uloženo.");
+            }
+            storedConnectionString = protectedConnection.ProtectedValue;
+        }
+        else
+        {
+            storedConnectionString = normalizedConnectionString!;
+        }
+
+        var previousStored = _storedDatabaseConnectionString;
         _databaseStorageSettings = new DatabaseStorageSettings
         {
             Provider = settings.Provider,
-            ConnectionString = settings.Provider == DatabaseProviderKind.Sqlite
-                ? DatabaseProviderConfiguration.NormalizeSqliteConnectionString(connectionString!)
-                : connectionString
+            ConnectionString = normalizedConnectionString
         };
+        _storedDatabaseConnectionString = storedConnectionString;
         _hasStoredDatabaseSettings = true;
-        SaveDatabaseLocationOrThrow();
+        try
+        {
+            SaveDatabaseLocationOrThrow();
+        }
+        catch
+        {
+            _storedDatabaseConnectionString = previousStored;
+            throw;
+        }
+        SecretStorageWarning = null;
         return Task.CompletedTask;
     }
 
@@ -450,7 +540,7 @@ public class SettingsService : ISettingsService
             throw new IOException($"Nelze uložit umístění databáze do {_settingsFilePath}.");
         using var doc = JsonDocument.Parse(File.ReadAllText(_settingsFilePath));
         if (!doc.RootElement.TryGetProperty("DatabaseConnectionString", out var stored) ||
-            !string.Equals(stored.GetString(), _databaseStorageSettings.ConnectionString, StringComparison.Ordinal))
+            !string.Equals(stored.GetString(), _storedDatabaseConnectionString ?? _databaseStorageSettings.ConnectionString, StringComparison.Ordinal))
             throw new IOException($"Nepodařilo se bezpečně uložit vybranou databázi do {_settingsFilePath}.");
     }
 
@@ -514,8 +604,46 @@ public class SettingsService : ISettingsService
                     if (doc.TryGetValue("DatabaseConnectionString", out var dbConnectionObj) &&
                         !string.IsNullOrWhiteSpace(dbConnectionObj?.ToString()))
                     {
-                        _databaseStorageSettings.ConnectionString = dbConnectionObj!.ToString();
+                        var rawConnection = dbConnectionObj!.ToString()!;
                         _hasStoredDatabaseSettings = true;
+                        if (IsProtectedEnvelope(rawConnection))
+                        {
+                            var resolved = _secrets.Resolve(rawConnection, DatabaseSecretScope);
+                            if (!resolved.Success || string.IsNullOrEmpty(resolved.Value))
+                            {
+                                _pendingSecretLoadError =
+                                    "Chráněné připojení k databázi nelze dešifrovat: " +
+                                    (resolved.ErrorMessage ?? "tajemství není dostupné") +
+                                    " Aplikace nepřepne na jinou databázi; odemkněte systémovou klíčenku " +
+                                    "nebo obnovte přístup k tajemství a spusťte aplikaci znovu.";
+                                return;
+                            }
+
+                            _databaseStorageSettings.ConnectionString = resolved.Value;
+                            _storedDatabaseConnectionString = rawConnection;
+                        }
+                        else
+                        {
+                            // Legacy plaintext connection string: migrate when the OS secret store is available.
+                            _databaseStorageSettings.ConnectionString = rawConnection;
+                            _storedDatabaseConnectionString = rawConnection;
+                            if (ConnectionStringContainsSecret(rawConnection))
+                            {
+                                var migrated = _secrets.Protect(rawConnection, DatabaseSecretScope);
+                                if (migrated.Success && !string.IsNullOrEmpty(migrated.ProtectedValue))
+                                {
+                                    _storedDatabaseConnectionString = migrated.ProtectedValue;
+                                    _pendingDatabaseSecretMigration = true;
+                                    SecretStorageWarning = null;
+                                }
+                                else
+                                {
+                                    SecretStorageWarning = migrated.ErrorMessage ??
+                                        "Připojovací řetězec k databázi obsahuje tajemství a systémové úložiště není dostupné; " +
+                                        "zůstal nechráněný. Nainstalujte/odemkněte systémovou klíčenku a uložte nastavení znovu.";
+                                }
+                            }
+                        }
                     }
                     if (doc.TryGetValue("AnalysisWorkspaceMode", out var workspaceObj) &&
                         Enum.TryParse<AnalysisWorkspaceMode>(workspaceObj?.ToString(), true, out var workspace))
@@ -552,7 +680,7 @@ public class SettingsService : ISettingsService
                 ["EmailIncludeCertificateAttachment"] = _emailIncludeCertificateAttachment,
                 ["CertificatePath"] = _certificatePath ?? string.Empty,
                 ["DatabaseProvider"] = _databaseStorageSettings.Provider.ToString(),
-                ["DatabaseConnectionString"] = _databaseStorageSettings.ConnectionString ?? string.Empty,
+                ["DatabaseConnectionString"] = _storedDatabaseConnectionString ?? _databaseStorageSettings.ConnectionString ?? string.Empty,
                 ["AnalysisWorkspaceMode"] = _analysisWorkspaceMode.ToString()
             };
         var json = JsonSerializer.Serialize(dict, JsonOptions);

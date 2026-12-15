@@ -198,6 +198,8 @@ public partial class App : global::Avalonia.Application
 
         // Core services
         services.AddCoreServices();
+        services.AddSingleton<DiskChecker.Core.Interfaces.ISecretProtector,
+            DiskChecker.Infrastructure.Security.SystemSecretProtector>();
 
         // Select exactly one DB at startup. Editing the setting while the app is
         // running must not redirect newly-created DbContext scopes to another DB.

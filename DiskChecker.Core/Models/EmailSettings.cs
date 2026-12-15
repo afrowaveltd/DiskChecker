@@ -53,6 +53,12 @@ public class EmailSettings
     /// Gets or sets whether completion e-mails should include the PDF certificate attachment.
     /// </summary>
     public bool IncludeCertificateAttachment { get; set; } = true;
+
+    /// <summary>
+    /// Non-persisted diagnostic warning when the OS secret store is unavailable or a stored
+    /// secret could not be resolved. Never contains the secret itself.
+    /// </summary>
+    public string? SecretStorageWarning { get; set; }
 }
 
 /// <summary>

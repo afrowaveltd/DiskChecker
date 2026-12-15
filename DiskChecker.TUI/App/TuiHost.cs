@@ -54,6 +54,7 @@ public static class TuiHost
         });
 
         // Application use cases
+        services.AddSingleton<ISecretProtector, DiskChecker.Infrastructure.Security.SystemSecretProtector>();
         services.AddScoped<HistoryService>();
         services.AddScoped<TestHistoryService>();
         services.AddScoped<SmartCheckService>();

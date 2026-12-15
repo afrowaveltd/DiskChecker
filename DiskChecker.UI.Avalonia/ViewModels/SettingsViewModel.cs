@@ -374,6 +374,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
 
         private async Task LoadSettingsAsync()
         {
+            var smtpSecretWarning = string.Empty;
             try
             {
                 StatusMessage = "Načítám nastavení...";
@@ -411,6 +412,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     SmtpFromName = smtp.FromName;
                     SmtpFromAddress = smtp.FromAddress;
                     IsEmailAttachmentAvailable = true;
+                    smtpSecretWarning = smtp.SecretStorageWarning ?? string.Empty;
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException or IOException)
                 {
@@ -447,9 +449,12 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     !string.Equals(active.ConnectionString, dbSettings.ConnectionString, StringComparison.Ordinal);
                 var databaseMessage = $"Aktivní DB: {activeDescription}" +
                     (pendingChanges ? ". Nastavení nové databáze se použije až po restartu." : "");
+                var secretWarning = concreteSettings?.SecretStorageWarning;
                 StatusMessage = (dbLocationWarning is { Count: > 0 }
                     ? $"{databaseMessage}. Pozor: nalezeny i další databáze: {string.Join("; ", dbLocationWarning)}. Nebyly změněny."
                     : databaseMessage) +
+                    (string.IsNullOrEmpty(secretWarning) ? "" : " " + secretWarning) +
+                    (string.IsNullOrEmpty(smtpSecretWarning) ? "" : " " + smtpSecretWarning) +
                     (IsEmailAttachmentAvailable ? "" : " " + L.Get("Settings.EmailSettingsUnavailable"));
             }
             catch (Exception ex)
