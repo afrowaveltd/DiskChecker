@@ -109,6 +109,12 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
 
         try
         {
+            if (!TryNormalizeVolumeLabel(volumeLabel, out volumeLabel, out var labelError))
+            {
+                result.ErrorMessage = labelError;
+                return result;
+            }
+
             // Phase 0: Verify administrator privileges
             progress?.Report(new SanitizationProgress
             {
@@ -275,7 +281,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     ProgressPercent = 0
                 });
 
-                var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format);
+                var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format, volumeLabel);
                 result.ErrorDetails.AddRange(partitionResult.ErrorDetails);
                 if (!partitionResult.Success)
                 {
@@ -342,8 +348,64 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         return result;
     }
 
+    internal static bool TryNormalizeVolumeLabel(string? input, out string normalized, out string? error)
+    {
+        const string forbidden = "\"/\\:;,*?<>|+=[]";
+        var label = string.IsNullOrWhiteSpace(input) ? "SCCM" : input.Trim();
+        if (label.Length > 32)
+        {
+            normalized = string.Empty;
+            error = "Štítek svazku může mít nejvýše 32 znaků.";
+            return false;
+        }
+
+        foreach (var ch in label)
+        {
+            if (char.IsControl(ch) || forbidden.Contains(ch))
+            {
+                normalized = string.Empty;
+                error = "Štítek svazku obsahuje nepovolený znak; použijte písmena, číslice, mezery a -_.().";
+                return false;
+            }
+        }
+
+        normalized = label;
+        error = null;
+        return true;
+    }
+
+    internal static string BuildDiskpartPartitionScript(int driveNumber, bool format, string normalizedLabel)
+    {
+        var drive = driveNumber.ToString(CultureInfo.InvariantCulture);
+        return $@"select disk {drive}
+online disk
+attributes disk clear readonly
+clean
+convert gpt
+create partition primary" +
+               (format ? $"\nformat quick fs=ntfs label=\"{normalizedLabel}\"\nassign" : string.Empty);
+    }
+
+    internal static ProcessStartInfo BuildFormatStartInfo(char volumeLetter, string normalizedLabel)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "format.com",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add($"{volumeLetter}:");
+        psi.ArgumentList.Add("/FS:NTFS");
+        psi.ArgumentList.Add($"/V:{normalizedLabel}");
+        psi.ArgumentList.Add("/Q");
+        psi.ArgumentList.Add("/Y");
+        return psi;
+    }
+
     /// <summary>
-    /// Verifies the caller-confirmed target snapshot against the open handle descriptor and
+    /// Validates the caller-confirmed target snapshot against the open handle descriptor and
     /// fresh SMART data. Missing snapshot, path/capacity/serial mismatch refuses the operation.
     /// </summary>
     internal static string? EvaluateExpectedTarget(
@@ -1139,7 +1201,8 @@ offline disk";
     private async Task<SanitizationPhaseResult> CreateGptPartitionAsync(
         string devicePath,
         CancellationToken cancellationToken,
-        bool format = true)
+        bool format = true,
+        string volumeLabel = "SCCM")
     {
         var result = new SanitizationPhaseResult();
 
@@ -1151,17 +1214,16 @@ offline disk";
                 result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
                 return result;
             }
+            if (!TryNormalizeVolumeLabel(volumeLabel, out var normalizedLabel, out var labelError))
+            {
+                result.ErrorMessage = labelError;
+                return result;
+            }
             var driveNumber = parsedDriveNumber.Value.ToString(CultureInfo.InvariantCulture);
 
             // Respect format=false: writing a partition table must not silently
-            // format the volume. The Windows format and label remain NTFS/SCCM.
-            var diskpartScript = $@"select disk {driveNumber}
-online disk
-attributes disk clear readonly
-clean
-convert gpt
-create partition primary" +
-                (format ? "\nformat quick fs=ntfs label=\"SCCM\"\nassign" : string.Empty);
+            // format the volume. When formatting, apply the validated requested label.
+            var diskpartScript = BuildDiskpartPartitionScript(parsedDriveNumber.Value, format, normalizedLabel);
 
             var tempScriptPath = Path.Combine(Path.GetTempPath(), $"diskpart_{Guid.NewGuid():N}.txt");
             try
@@ -1171,12 +1233,13 @@ create partition primary" +
                 var psi = new ProcessStartInfo
                 {
                     FileName = "diskpart.exe",
-                    Arguments = $"/s \"{tempScriptPath}\"",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("/s");
+                psi.ArgumentList.Add(tempScriptPath);
 
                 using var process = Process.Start(psi);
                 if (process == null)
@@ -1344,16 +1407,13 @@ assign";
                 _logger.LogInformation("Found volume letter: {VolumeLetter}", volumeLetter);
             }
 
-            // Format as NTFS
-            var psi = new ProcessStartInfo
+            // Format as NTFS using a validated label and ArgumentList (never a command string).
+            if (volumeLetter.Length != 1 || !char.IsLetter(volumeLetter[0]))
             {
-                FileName = "format.com",
-                Arguments = $"{volumeLetter}: /FS:NTFS /V:{volumeLabel} /Q /Y",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                result.ErrorMessage = $"Neplatné písmeno svazku: {volumeLetter}";
+                return result;
+            }
+            var psi = BuildFormatStartInfo(char.ToUpperInvariant(volumeLetter[0]), volumeLabel);
 
             using var process = Process.Start(psi);
             if (process == null)
@@ -1915,6 +1975,12 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
 
         try
         {
+            if (!TryNormalizeVolumeLabel(volumeLabel, out volumeLabel, out var labelError))
+            {
+                result.ErrorMessage = labelError;
+                return result;
+            }
+
             // Phase 1: Verify administrator privileges
             progress?.Report(new SanitizationProgress
             {
@@ -1965,7 +2031,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
                 ProgressPercent = 50
             });
 
-            var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format);
+            var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format, volumeLabel);
             result.ErrorDetails.AddRange(partitionResult.ErrorDetails);
             if (!partitionResult.Success)
             {
