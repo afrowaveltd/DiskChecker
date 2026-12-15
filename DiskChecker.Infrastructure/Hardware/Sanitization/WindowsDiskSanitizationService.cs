@@ -203,6 +203,17 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     return result;
                 }
 
+                if ((originalSmart == null || originalSmart.IsFromCache || originalSmart.IsDiagnosticInvalid) &&
+                    expectedTarget is { SerialFromSmart: false })
+                {
+                    if (_logger != null && _logger.IsEnabled(LogLevel.Warning))
+                    {
+                        _logger.LogWarning(
+                            "SMART identity is unavailable for {DevicePath}; sanitization is bound by reliable OS serial and capacity only.",
+                            devicePath);
+                    }
+                }
+
                 // WMI can report a slightly smaller capacity than the open handle for the
                 // same USB bridge (observed ~2.5 MiB on WDC USB-SATA). The descriptor
                 // capacity was verified to cover the confirmed target within tolerance;
@@ -580,7 +591,7 @@ create partition primary" +
 
         if (freshSmart == null || freshSmart.IsFromCache || freshSmart.IsDiagnosticInvalid)
         {
-            return "Počáteční identitu disku nelze ověřit: čerstvá SMART data nejsou dostupná; zápis odmítnut.";
+            return EvaluateOsOnlyIdentityWithoutSmart(descriptor, expectedTarget);
         }
 
         if (!UsbReadIdentity.CapacitiesMatch(freshSmart.TotalSize ?? 0, descriptor.Capacity))
@@ -623,6 +634,42 @@ create partition primary" +
             {
                 return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
             }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Hardware without SMART (old drives or USB bridges blocking SMART) cannot be bound
+    /// through a media serial. Such a target is accepted only when it was confirmed via a
+    /// reliable OS/bus serial, the open handle exposes the same reliable serial and its
+    /// capacity matches the confirmed target (checked by the caller). SMART-derived targets
+    /// without fresh SMART data remain refused.
+    /// </summary>
+    private static string? EvaluateOsOnlyIdentityWithoutSmart(
+        WindowsUsbReadRecovery.Descriptor descriptor,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget)
+    {
+        if (expectedTarget == null)
+        {
+            return "Počáteční identitu disku nelze ověřit: čerstvá SMART data nejsou dostupná; zápis odmítnut.";
+        }
+
+        if (expectedTarget.SerialFromSmart)
+        {
+            return "Počáteční identitu disku nelze ověřit: cíl byl potvrzen podle SMART sériového čísla, ale čerstvá SMART data nejsou dostupná; zápis odmítnut.";
+        }
+
+        var descriptorSerial = UsbReadIdentity.Normalize(descriptor.Serial);
+        var expectedSerial =
+            DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+        var expectedOs =
+            DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.OsSerial);
+        if (!UsbReadIdentity.IsReliableSerial(descriptor.Serial) ||
+            expectedSerial.Length == 0 || descriptorSerial != expectedSerial ||
+            (expectedOs.Length > 0 && descriptorSerial != expectedOs))
+        {
+            return "Počáteční identitu disku nelze ověřit bez SMART: sériové číslo handle neodpovídá potvrzené OS identitě cíle; zápis odmítnut.";
         }
 
         return null;

@@ -52,5 +52,7 @@ internal sealed record UsbReadIdentity(string Serial, long Capacity)
         && !value.StartsWith("NOSN", StringComparison.Ordinal)
         && value is not ("UNKNOWN" or "N/A" or "NONE" or "NOTAVAILABLE" or "TOBEFILLED"
             or "NOTSPECIFIED" or "SERIALNUMBER" or "1234567890" or "12345678901234567890"
-            or "0123456789ABCDEF" or "DEADBEEF" or "NODEVICE" or "GENERIC" or "DEFAULT");
+            or "0123456789ABCDEF" or "DEADBEEF" or "NODEVICE" or "GENERIC" or "DEFAULT"
+            or "USBDISK" or "USBMASSSTORAGE" or "MASSSTORAGE" or "STORAGEDEVICE"
+            or "SCSIDISK" or "ATADISK" or "GENERICSTORAGE" or "000000000000");
 }

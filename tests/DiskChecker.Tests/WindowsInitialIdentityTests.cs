@@ -194,6 +194,87 @@ public sealed class WindowsInitialIdentityTests
         Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void MissingSmartWithReliableOsTargetSerialAllowsWriteForUsbDrive()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "BRIDGE-1234", SerialFromSmart: false, OsSerial: "BRIDGE-1234");
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("BRIDGE-1234", Capacity, isUsb: true), null, Capacity, expected));
+    }
+
+    [Fact]
+    public void MissingSmartWithReliableOsTargetSerialAllowsWriteForDirectOldDisk()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "OLD-1234", SerialFromSmart: false);
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("OLD-1234", Capacity, isUsb: false), null, Capacity, expected));
+    }
+
+    [Fact]
+    public void MissingSmartWithSmartBoundTargetStillRefusesWrite()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "MEDIA-1234",
+            SerialFromSmart: true, OsSerial: "BRIDGE-1234");
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("BRIDGE-1234", Capacity, isUsb: true), null, Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("SMART", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void MissingSmartWithMismatchedOsSerialRefusesWrite()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "OTHER-1234", SerialFromSmart: false);
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("BRIDGE-1234", Capacity, isUsb: true), null, Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("USBDISK")]
+    [InlineData("00000000")]
+    public void MissingSmartWithGenericHandleSerialRefusesWrite(string? serial)
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, serial ?? "", SerialFromSmart: false);
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor(serial, Capacity, isUsb: true), null, Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void StaleSmartWithOsBoundTargetUsesOsIdentityFallback()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "OLD-1234", SerialFromSmart: false);
+        var staleSmart = new SmartaData
+        {
+            SerialNumber = "MEDIA-1234",
+            TotalSize = Capacity,
+            IsFromCache = true,
+            IsDiagnosticInvalid = false
+        };
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("OLD-1234", Capacity, isUsb: true), staleSmart, Capacity, expected));
+    }
+
     [Theory]
     [InlineData(true, false, "MEDIA-1234")]
     [InlineData(false, true, "MEDIA-1234")]
