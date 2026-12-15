@@ -70,6 +70,72 @@ public sealed class WindowsInitialIdentityTests
         Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void UsbBridgeCapacityReportingDifferenceWithinToleranceAllowsWrite()
+    {
+        const long handleCapacity = 2_000_398_934_016;
+        const long reportedTargetCapacity = 2_000_396_321_280; // ~2.5 MiB smaller (WMI vs handle)
+        var smart = new SmartaData
+        {
+            SerialNumber = "MEDIA-1234",
+            TotalSize = handleCapacity,
+            IsFromCache = false,
+            IsDiagnosticInvalid = false
+        };
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("MEDIA-1234", handleCapacity, isUsb: true), smart, reportedTargetCapacity));
+    }
+
+    [Fact]
+    public void HandleCapacitySmallerThanConfirmedTargetRefusesWrite()
+    {
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("MEDIA-1234", 1024, isUsb: true), Smart(), 1024 + 2048);
+
+        Assert.NotNull(error);
+        Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void CapacityDifferenceBeyondReportingToleranceRefusesWrite()
+    {
+        const long handleCapacity = 2_000_398_934_016;
+        const long reportedTargetCapacity = 2_000_398_934_016 - (64L * 1024 * 1024);
+        var smart = new SmartaData
+        {
+            SerialNumber = "MEDIA-1234",
+            TotalSize = handleCapacity,
+            IsFromCache = false,
+            IsDiagnosticInvalid = false
+        };
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("MEDIA-1234", handleCapacity, isUsb: true), smart, reportedTargetCapacity);
+
+        Assert.NotNull(error);
+        Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void FreshSmartCapacityBeyondReportingToleranceRefusesWrite()
+    {
+        const long capacity = 2_000_398_934_016;
+        var smart = new SmartaData
+        {
+            SerialNumber = "MEDIA-1234",
+            TotalSize = capacity - (64L * 1024 * 1024),
+            IsFromCache = false,
+            IsDiagnosticInvalid = false
+        };
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("MEDIA-1234", capacity, isUsb: true), smart, capacity);
+
+        Assert.NotNull(error);
+        Assert.Contains("identit", error, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(true, false, "MEDIA-1234")]
     [InlineData(false, true, "MEDIA-1234")]

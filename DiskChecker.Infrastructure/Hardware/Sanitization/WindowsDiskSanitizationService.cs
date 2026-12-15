@@ -203,6 +203,21 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     return result;
                 }
 
+                // WMI can report a slightly smaller capacity than the open handle for the
+                // same USB bridge (observed ~2.5 MiB on WDC USB-SATA). The descriptor
+                // capacity was verified to cover the confirmed target within tolerance;
+                // sanitize the complete handle extent so the tail is not left unwiped.
+                if (usbDescriptor != null && usbDescriptor.Capacity > diskSize)
+                {
+                    if (_logger != null && _logger.IsEnabled(LogLevel.Information))
+                    {
+                        _logger.LogInformation(
+                            "Using open-handle capacity {HandleCapacity} instead of reported target capacity {TargetCapacity}",
+                            usbDescriptor.Capacity, diskSize);
+                    }
+                    diskSize = usbDescriptor.Capacity;
+                }
+
                 var isUsb = usbDescriptor is { IsUsb: true };
                 var reopenIdentity = usbDescriptor is { IsUsb: true } &&
                     originalSmart is { IsFromCache: false, IsDiagnosticInvalid: false }
@@ -503,7 +518,7 @@ create partition primary" +
                 return "Čerstvá SMART identita cíle není dostupná; operace odmítnuta.";
             }
 
-            if (fresh.TotalSize != expectedTarget.Capacity)
+            if (!UsbReadIdentity.CapacitiesMatch(fresh.TotalSize ?? 0, expectedTarget.Capacity))
             {
                 return "Čerstvá velikost zařízení neodpovídá potvrzené kapacitě; operace odmítnuta.";
             }
@@ -543,7 +558,8 @@ create partition primary" +
             return "Počáteční identitu disku nelze ověřit (handle neposkytl sériové číslo/velikost); zápis odmítnut.";
         }
 
-        if (diskSize <= 0 || descriptor.Capacity != diskSize)
+        if (diskSize <= 0 || descriptor.Capacity < diskSize ||
+            !UsbReadIdentity.CapacitiesMatch(descriptor.Capacity, diskSize))
         {
             return $"Počáteční identitu disku nelze ověřit: velikost handle ({descriptor.Capacity}) neodpovídá cíli ({diskSize}); zápis odmítnut.";
         }
@@ -553,11 +569,16 @@ create partition primary" +
             return "Počáteční identitu disku nelze ověřit: čerstvá SMART data nejsou dostupná; zápis odmítnut.";
         }
 
+        if (!UsbReadIdentity.CapacitiesMatch(freshSmart.TotalSize ?? 0, descriptor.Capacity))
+        {
+            return "Počáteční identitu disku nelze ověřit: velikost čerstvých SMART dat neodpovídá velikosti handle; zápis odmítnut.";
+        }
+
         var identity = UsbReadIdentity.Bind(
             descriptor.Serial, descriptor.Capacity,
-            freshSmart.SerialNumber, freshSmart.TotalSize, diskSize);
+            freshSmart.SerialNumber, freshSmart.TotalSize, descriptor.Capacity);
         return identity == null
-            ? "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo nebo velikost); zápis odmítnut."
+            ? "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut."
             : null;
     }
 

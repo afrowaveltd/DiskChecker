@@ -14,9 +14,25 @@ internal sealed record UsbReadIdentity(string Serial, long Capacity)
         string? smartSerial, long? smartCapacity, long expectedCapacity)
     {
         var serial = Normalize(nativeSerial);
-        return expectedCapacity > 0 && nativeCapacity == expectedCapacity && smartCapacity == expectedCapacity
+        return expectedCapacity > 0 && nativeCapacity == expectedCapacity
+            && smartCapacity.HasValue && CapacitiesMatch(smartCapacity.Value, expectedCapacity)
             && IsReliable(serial) && serial == Normalize(smartSerial)
             ? new UsbReadIdentity(serial, expectedCapacity) : null;
+    }
+
+    /// <summary>
+    /// Windows APIs can report slightly different capacities for the same USB bridge
+    /// (Win32_DiskDrive vs IOCTL_DISK_GET_LENGTH_INFO); accept a small documented tolerance
+    /// for real disks while keeping tiny synthetic/test capacities exact.
+    /// </summary>
+    internal const long CapacityReportingToleranceBytes = 32L * 1024 * 1024;
+
+    internal static bool CapacitiesMatch(long first, long second)
+    {
+        if (first <= 0 || second <= 0) return false;
+        if (first == second) return true;
+        if (Math.Min(first, second) < 1024L * 1024L) return false;
+        return Math.Abs(first - second) <= CapacityReportingToleranceBytes;
     }
 
     internal bool Matches(string? nativeSerial, long capacity)
