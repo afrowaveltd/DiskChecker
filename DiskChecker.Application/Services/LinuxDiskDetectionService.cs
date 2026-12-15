@@ -24,7 +24,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
     /// initial disk detection and stored in CoreDriveInfo.SupportsSmart.
     /// </summary>
     public LinuxDiskDetectionService(ISmartaProvider? smartaProvider = null)
-        : this(smartaProvider, RunCommandAsync)
+        : this(smartaProvider, SystemCommandRunner.RunAsync)
     {
     }
 
@@ -660,74 +660,6 @@ public class LinuxDiskDetectionService : IDiskDetectionService
 
         Debug.WriteLine(
             $"[LinuxDiskDetectionService] System disk resolution failed ({reason}); protecting all detected drives.");
-    }
-
-    private static async Task<string?> RunCommandAsync(
-        string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = fileName,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            foreach (var argument in arguments)
-            {
-                psi.ArgumentList.Add(argument);
-            }
-
-            using var process = Process.Start(psi);
-            if (process == null)
-            {
-                return null;
-            }
-
-            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(30));
-
-            try
-            {
-                await process.WaitForExitAsync(cts.Token);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch
-                {
-                    // Ignore errors killing the process.
-                }
-
-                Debug.WriteLine(
-                    $"[LinuxDiskDetectionService] Command timed out: {fileName} {string.Join(' ', arguments)}");
-                return null;
-            }
-
-            await errorTask;
-            if (process.ExitCode != 0)
-            {
-                return null;
-            }
-
-            return await outputTask;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     public async Task<CoreDriveInfo?> GetDriveAsync(string path, CancellationToken cancellationToken = default)

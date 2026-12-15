@@ -501,7 +501,6 @@ public string SelectedTestType
             var drives = (await _diskDetectionService.GetDrivesAsync()).ToList();
 
             Disks.Clear();
-            var systemDiskPath = "\\.\\PhysicalDrive0";
             var preferredDisk = _selectedDiskService.SelectedDisk;
 
             // Concurrency strategy: cores*2, unless cores >= 16 then cores*1
@@ -514,20 +513,7 @@ public string SelectedTestType
             for (int i = 0; i < drives.Count; i++)
             {
                 var d = drives[i];
-                var placeholder = new DiskStatusCardItem
-                {
-                    Drive = d,
-                    DisplayName = d.Name ?? d.Path,
-                    DisplayPath = d.Path,
-                    CapacityText = FormatCapacity(d.TotalSize),
-                    GradeText = "-",
-                    TemperatureText = "...",
-                    IsSystemDisk = d.Path.Contains(systemDiskPath) || IsSystemDisk(d),
-                    IsSystemDiskLabel = d.Path.Contains(systemDiskPath) || IsSystemDisk(d) ? "Systémový" : "",
-                    IsLoading = true
-                };
-
-                Disks.Add(placeholder);
+                Disks.Add(CreateDiskListPlaceholder(d, "-", "..."));
             }
 
             var total = drives.Count;
@@ -1872,28 +1858,21 @@ private void UpdateComputedProperties()
 
 
 
-    private static bool IsSystemDisk(CoreDriveInfo drive)
+    internal static DiskStatusCardItem CreateDiskListPlaceholder(CoreDriveInfo drive, string gradeText, string temperatureText)
     {
-        // PhysicalDrive0 is usually the system disk on Windows.
-        // Robust detection: parse any digits in the path and treat index 0 as system disk.
-        if (drive == null || string.IsNullOrEmpty(drive.Path)) return false;
-
-        try
+        var isSystemDisk = drive.IsSystemDisk;
+        return new DiskStatusCardItem
         {
-            // Prefer explicit PhysicalDrive0 match
-            if (drive.Path.Contains("PhysicalDrive0", StringComparison.OrdinalIgnoreCase))
-                return true;
-
-            // Extract digits and parse
-            var digits = new string(drive.Path.Where(char.IsDigit).ToArray());
-            if (!string.IsNullOrEmpty(digits) && int.TryParse(digits, out var index))
-            {
-                return index == 0;
-            }
-        }
-        catch { }
-
-        return false;
+            Drive = drive,
+            DisplayName = drive.Name ?? drive.Path,
+            DisplayPath = drive.Path,
+            CapacityText = FormatCapacity(drive.TotalSize),
+            GradeText = gradeText,
+            TemperatureText = temperatureText,
+            IsSystemDisk = isSystemDisk,
+            IsSystemDiskLabel = isSystemDisk ? "Systémový" : string.Empty,
+            IsLoading = true
+        };
     }
 
     private static string FormatCapacity(long bytes)
