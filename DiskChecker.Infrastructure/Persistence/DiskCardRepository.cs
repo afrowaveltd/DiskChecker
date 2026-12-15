@@ -1261,6 +1261,34 @@ public class DiskCardRepository : IDiskCardRepository
           : TelemetrySamplePhase.Write;
    }
 
+   public Task<int> GetTelemetrySampleCountAsync(int sessionId, CancellationToken cancellationToken = default)
+   {
+      ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sessionId);
+      return _context.TestTelemetrySamples.AsNoTracking()
+          .CountAsync(s => s.TestSessionId == sessionId, cancellationToken);
+   }
+
+   public Task<int> GetAnomalyEventCountAsync(int sessionId, CancellationToken cancellationToken = default)
+   {
+      ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sessionId);
+      return _context.TestAnomalyEvents.AsNoTracking()
+          .CountAsync(a => a.TestSessionId == sessionId, cancellationToken);
+   }
+
+   public Task<int> GetStallEventCountAsync(int sessionId, CancellationToken cancellationToken = default)
+   {
+      ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sessionId);
+      return _context.TestStallEvents.AsNoTracking()
+          .CountAsync(e => e.TestSessionId == sessionId, cancellationToken);
+   }
+
+   public Task<int> GetSeekSampleCountAsync(int sessionId, CancellationToken cancellationToken = default)
+   {
+      ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sessionId);
+      return _context.SeekSamples.AsNoTracking()
+          .CountAsync(s => s.TestSessionId == sessionId, cancellationToken);
+   }
+
    public async Task CreateSeekSamplesAsync(int sessionId, SeekTestType testType, IReadOnlyCollection<SeekLatencySample> samples)
    {
       ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sessionId);

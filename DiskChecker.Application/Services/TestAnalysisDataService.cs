@@ -27,21 +27,10 @@ public class TestAnalysisDataService : ITestAnalysisDataService
             return null;
         }
 
-        var telemetryTask = _repository.GetTelemetrySamplesAsync(testSessionId);
-        var anomaliesTask = _repository.GetAnomalyEventsAsync(testSessionId);
-        var stallsTask = _repository.GetStallEventsAsync(testSessionId);
-        var seekTask = _repository.GetSeekSamplesAsync(testSessionId);
-        var temperaturesTask = _repository.GetTemperatureSampleSeriesAsync(testSessionId);
-        var speedSamplesTask = _repository.GetSpeedSampleSeriesAsync(testSessionId);
-
-        await Task.WhenAll(telemetryTask, anomaliesTask, stallsTask, seekTask, temperaturesTask, speedSamplesTask);
-
-        var telemetry = telemetryTask.Result;
-        var temperatures = temperaturesTask.Result;
-
-        // The legacy SQLite rows are only an overview. If a binary archive is
-        // available, load an extremum-preserving full-range overview without
-        // materializing all raw samples in managed memory.
+        // Check the binary archive before touching SQLite telemetry: on large sessions
+        // loading the legacy rows only to discard them wastes memory and I/O.
+        List<TestTelemetrySample> telemetry = new();
+        var archiveRead = false;
         if (DiskTelemetryArchive.Exists(session.SessionId))
         {
             try
@@ -50,9 +39,27 @@ public class TestAnalysisDataService : ITestAnalysisDataService
                     cancellationToken);
                 foreach (var point in telemetry)
                     point.TestSessionId = testSessionId;
+                archiveRead = true;
             }
             catch (IOException) { /* Archive unavailable: fall back to SQLite. */ }
         }
+
+        var telemetryTask = archiveRead
+            ? Task.FromResult(new List<TestTelemetrySample>())
+            : _repository.GetTelemetrySamplesAsync(testSessionId);
+        var anomaliesTask = _repository.GetAnomalyEventsAsync(testSessionId);
+        var stallsTask = _repository.GetStallEventsAsync(testSessionId);
+        var seekTask = _repository.GetSeekSamplesAsync(testSessionId);
+        var temperaturesTask = _repository.GetTemperatureSampleSeriesAsync(testSessionId);
+        var speedSamplesTask = _repository.GetSpeedSampleSeriesAsync(testSessionId);
+
+        await Task.WhenAll(telemetryTask, anomaliesTask, stallsTask, seekTask, temperaturesTask, speedSamplesTask);
+
+        if (!archiveRead)
+        {
+            telemetry = telemetryTask.Result;
+        }
+        var temperatures = temperaturesTask.Result;
 
         // Fallback: legacy owned speed samples (QuickRead/FullRead/FullWrite/SurfaceScan)
         // are stored in TestSessions_WriteSamples / TestSessions_ReadSamples, not in
@@ -64,12 +71,11 @@ public class TestAnalysisDataService : ITestAnalysisDataService
             telemetry = ConvertLegacySpeedSamples(testSessionId, writeSamples, readSamples);
         }
 
-        // Fallback: per-sample temperature was historically not persisted; only the
-        // session-level Start/Max/Average columns are populated. Synthesize a minimal
-        // temperature line so the temperature chart is not blank.
+        // Do not invent a synthetic temperature line from Start/Max session columns.
+        // Missing per-sample measurements stay missing; the UI renders an honest empty state.
         if (temperatures.Count == 0)
         {
-            temperatures = SynthesizeTemperatureSamples(session);
+            temperatures = new List<TemperatureSample>();
         }
 
         return new TestAnalysisData
@@ -208,11 +214,13 @@ public class TestAnalysisDataService : ITestAnalysisDataService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var telemetryTask = _repository.GetTelemetrySamplesAsync(session.Id);
-            var anomaliesTask = _repository.GetAnomalyEventsAsync(session.Id);
-            var stallsTask = _repository.GetStallEventsAsync(session.Id);
-            var seekTask = _repository.GetSeekSamplesAsync(session.Id);
-            await Task.WhenAll(telemetryTask, anomaliesTask, stallsTask, seekTask);
+            // Summary lists only need counts; count/projection queries avoid loading
+            // full telemetry, anomaly, stall and seek collections just to call .Count.
+            var telemetryCountTask = _repository.GetTelemetrySampleCountAsync(session.Id, cancellationToken);
+            var anomalyCountTask = _repository.GetAnomalyEventCountAsync(session.Id, cancellationToken);
+            var stallCountTask = _repository.GetStallEventCountAsync(session.Id, cancellationToken);
+            var seekCountTask = _repository.GetSeekSampleCountAsync(session.Id, cancellationToken);
+            await Task.WhenAll(telemetryCountTask, anomalyCountTask, stallCountTask, seekCountTask);
 
             summaries.Add(new TestAnalysisSummary
             {
@@ -226,10 +234,10 @@ public class TestAnalysisDataService : ITestAnalysisDataService
                 Duration = session.Duration,
                 Grade = session.Grade,
                 Score = session.Score,
-                TelemetrySampleCount = telemetryTask.Result.Count,
-                AnomalyCount = anomaliesTask.Result.Count,
-                StallCount = stallsTask.Result.Count,
-                SeekSampleCount = seekTask.Result.Count
+                TelemetrySampleCount = telemetryCountTask.Result,
+                AnomalyCount = anomalyCountTask.Result,
+                StallCount = stallCountTask.Result,
+                SeekSampleCount = seekCountTask.Result
             });
         }
 
