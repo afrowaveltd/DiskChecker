@@ -34,6 +34,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
     private readonly Func<string, string?> _readTextFile;
     private readonly SanitizationCommandRunnerAsync _runCommand;
     private readonly ISmartaProvider? _smartaProvider;
+    private readonly IDiskDetectionService? _diskDetection;
     private const int BUFFER_SIZE = 64 * 1024 * 1024; // 64 MB buffer
     private const int SECTOR_SIZE = 4096; // 4 KB sector alignment for direct I/O
 
@@ -63,8 +64,9 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
 
     public LinuxDiskSanitizationService(
         ILogger<LinuxDiskSanitizationService>? logger = null,
-        ISmartaProvider? smartaProvider = null)
-        : this(logger, DefaultReadTextFile, DefaultRunCommandAsync, smartaProvider)
+        ISmartaProvider? smartaProvider = null,
+        IDiskDetectionService? diskDetection = null)
+        : this(logger, DefaultReadTextFile, DefaultRunCommandAsync, smartaProvider, diskDetection)
     {
     }
 
@@ -72,12 +74,14 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         ILogger<LinuxDiskSanitizationService>? logger,
         Func<string, string?> readTextFile,
         SanitizationCommandRunnerAsync runCommand,
-        ISmartaProvider? smartaProvider = null)
+        ISmartaProvider? smartaProvider = null,
+        IDiskDetectionService? diskDetection = null)
     {
         _logger = logger;
         _readTextFile = readTextFile ?? throw new ArgumentNullException(nameof(readTextFile));
         _runCommand = runCommand ?? throw new ArgumentNullException(nameof(runCommand));
         _smartaProvider = smartaProvider;
+        _diskDetection = diskDetection;
     }
 
     internal static int GetDirectOpenFlags() => O_RDWR | O_DIRECT | O_SYNC_LINUX | O_EXCL_LINUX | O_CLOEXEC;
@@ -315,6 +319,34 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
         if (!string.Equals(expectedTarget.Path, normalizedPath, StringComparison.Ordinal))
         {
             return $"Cesta zařízení ({normalizedPath}) neodpovídá potvrzenému cíli ({expectedTarget.Path}); zařízení bylo přejmenováno nebo změněno, vyberte disk znovu a spusťte test.";
+        }
+
+        if (expectedTarget.UseEliminationIdentity)
+        {
+            if (expectedTarget.SerialFromSmart)
+            {
+                return "Vylučovací identifikace odmítnuta: cíl je vázán na SMART sériové číslo.";
+            }
+
+            if (_diskDetection == null)
+            {
+                return "Vylučovací identifikace cíle není dostupná (chybí služba detekce disků); sanitizace odmítnuta.";
+            }
+
+            try
+            {
+                var drives = await _diskDetection.GetDrivesAsync(cancellationToken);
+                return UnidentifiedTargetElimination.Validate(
+                    normalizedPath, diskSize, expectedTarget.Serial, drives);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return $"Nelze čerstvě ověřit vylučovací identitu cíle: {PowerSessionGuard.Describe(ex)}; sanitizace odmítnuta.";
+            }
         }
 
         var expectedSerial = NormalizeIdentitySerial(expectedTarget.Serial);

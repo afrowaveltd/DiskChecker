@@ -30,6 +30,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
     private readonly ISettingsService? _settingsService;
     private readonly ISmartaProvider? _smartaProvider;
     private readonly SanitizationCommandRunnerAsync _runInspectionCommand;
+    private readonly IDiskDetectionService? _diskDetection;
     private const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x70140;
     private const int BUFFER_SIZE = 64 * 1024 * 1024; // 64 MB buffer
     private const int DefaultUsbRecoveryMaxRetries = 2;
@@ -43,8 +44,9 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
     public WindowsDiskSanitizationService(
         ILogger<WindowsDiskSanitizationService>? logger = null,
         ISettingsService? settingsService = null,
-        ISmartaProvider? smartaProvider = null)
-        : this(logger, settingsService, smartaProvider, RunInspectionCommandAsync)
+        ISmartaProvider? smartaProvider = null,
+        IDiskDetectionService? diskDetection = null)
+        : this(logger, settingsService, smartaProvider, RunInspectionCommandAsync, diskDetection)
     {
     }
 
@@ -52,12 +54,14 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         ILogger<WindowsDiskSanitizationService>? logger,
         ISettingsService? settingsService,
         ISmartaProvider? smartaProvider,
-        SanitizationCommandRunnerAsync runInspectionCommand)
+        SanitizationCommandRunnerAsync runInspectionCommand,
+        IDiskDetectionService? diskDetection = null)
     {
         _logger = logger;
         _settingsService = settingsService;
         _smartaProvider = smartaProvider;
         _runInspectionCommand = runInspectionCommand ?? throw new ArgumentNullException(nameof(runInspectionCommand));
+        _diskDetection = diskDetection;
     }
 
     /// <summary>
@@ -126,6 +130,17 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
             {
                 result.ErrorMessage = "Sanitizace vyžaduje správcovská práva. Spusťte aplikaci jako správce.";
                 return result;
+            }
+
+            if (expectedTarget is { UseEliminationIdentity: true })
+            {
+                var eliminationError = await ValidateEliminationIdentityAsync(
+                    devicePath, diskSize, expectedTarget, cancellationToken);
+                if (eliminationError != null)
+                {
+                    result.ErrorMessage = eliminationError;
+                    return result;
+                }
             }
 
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
@@ -456,6 +471,13 @@ create partition primary" +
             return $"Velikost cíle ({diskSize}) neodpovídá potvrzené kapacitě ({expectedTarget.Capacity}); operace odmítnuta.";
         }
 
+        if (expectedTarget.UseEliminationIdentity)
+        {
+            return expectedTarget.SerialFromSmart
+                ? "Vylučovací identifikace cíle nemůže být založena na SMART; operace odmítnuta."
+                : null;
+        }
+
         var expectedSerial = DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
         if (expectedSerial.Length == 0)
         {
@@ -485,6 +507,45 @@ create partition primary" +
         return null;
     }
 
+    private async Task<string?> ValidateEliminationIdentityAsync(
+        string devicePath,
+        long diskSize,
+        DiskChecker.Core.Models.SanitizationTargetIdentity expectedTarget,
+        CancellationToken cancellationToken)
+    {
+        if (expectedTarget.SerialFromSmart)
+        {
+            return "Vylučovací identifikace odmítnuta: cíl je vázán na SMART sériové číslo.";
+        }
+
+        if (expectedTarget.Capacity <= 0 || diskSize != expectedTarget.Capacity ||
+            !string.Equals(expectedTarget.Path, devicePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return "Vylučovací identifikace odmítnuta: cesta nebo kapacita cíle neodpovídá potvrzenému cíli.";
+        }
+
+        if (_diskDetection == null)
+        {
+            return "Vylučovací identifikace cíle není dostupná (chybí služba detekce disků); operace odmítnuta.";
+        }
+
+        try
+        {
+            var drives = await _diskDetection.GetDrivesAsync(cancellationToken);
+            return UnidentifiedTargetElimination.Validate(
+                devicePath, diskSize, expectedTarget.Serial, drives);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return "Nelze čerstvě ověřit vylučovací identitu cíle: " +
+                   PowerSessionGuard.Describe(ex) + "; operace odmítnuta.";
+        }
+    }
+
     internal async Task<string?> ValidateExpectedTargetAsync(
         string devicePath,
         DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget,
@@ -503,6 +564,12 @@ create partition primary" +
         if (expectedTarget.Capacity <= 0)
         {
             return "Potvrzený cíl nemá platnou kapacitu; operace odmítnuta.";
+        }
+
+        if (expectedTarget.UseEliminationIdentity)
+        {
+            return await ValidateEliminationIdentityAsync(
+                devicePath, expectedTarget.Capacity, expectedTarget, cancellationToken);
         }
 
         var expectedSerial = DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
@@ -587,6 +654,30 @@ create partition primary" +
             !UsbReadIdentity.CapacitiesMatch(descriptor.Capacity, diskSize))
         {
             return $"Počáteční identitu disku nelze ověřit: velikost handle ({descriptor.Capacity}) neodpovídá cíli ({diskSize}); zápis odmítnut.";
+        }
+
+        if (expectedTarget is { UseEliminationIdentity: true })
+        {
+            if (expectedTarget.SerialFromSmart)
+            {
+                return "Počáteční identitu disku nelze ověřit: vylučovací identita nemůže být založena na SMART; zápis odmítnut.";
+            }
+
+            if (UsbReadIdentity.IsReliableSerial(descriptor.Serial))
+            {
+                return "Počáteční identitu disku nelze ověřit: handle nyní poskytuje spolehlivé sériové číslo, " +
+                       "ale cíl byl potvrzen vylučovací metodou; zápis odmítnut.";
+            }
+
+            var expectedRaw =
+                DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+            var actualRaw = UsbReadIdentity.Normalize(descriptor.Serial);
+            if (expectedRaw.Length > 0 && actualRaw != expectedRaw)
+            {
+                return "Počáteční identitu disku nelze ověřit: nespolehlivé sériové číslo handle se změnilo; zápis odmítnut.";
+            }
+
+            return null;
         }
 
         if (freshSmart == null || freshSmart.IsFromCache || freshSmart.IsDiagnosticInvalid)

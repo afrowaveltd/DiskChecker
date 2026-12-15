@@ -865,7 +865,8 @@ public sealed class SafeDestructiveScreen : ITuiScreen
     private DiskChecker.Core.Models.SanitizationTargetIdentity? ExpectedSanitizationTarget() =>
         _confirmedTarget is { } target
             ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
-                target.Path, target.Capacity, target.Serial, target.SerialFromSmart, target.OsSerial)
+                target.Path, target.Capacity, target.Serial, target.SerialFromSmart, target.OsSerial,
+                target.UseEliminationIdentity)
             : null;
 
     private async Task EmergencyRestoreAsync(

@@ -188,36 +188,7 @@ public static class DriveIdentityResolver
         value.StartsWith(@"\\.\", StringComparison.Ordinal);
 
     public static bool IsReliableSerialNumber(string? serialNumber)
-    {
-        var normalized = NormalizeSerial(serialNumber);
-        if (string.IsNullOrWhiteSpace(normalized))
-        {
-            return false;
-        }
-
-        if (normalized.StartsWith("NOSN", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (normalized.Length < 4)
-        {
-            return false;
-        }
-
-        if (UnreliableSerialTokens.Any(t => string.Equals(normalized, t, StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        // Reject obvious placeholders like 00000000 or XXXXXXXX.
-        if (normalized.All(ch => ch == normalized[0]))
-        {
-            return false;
-        }
-
-        return true;
-    }
+        => DiskChecker.Core.Models.SanitizationTargetIdentity.IsReliableSerial(serialNumber);
 
     private static string NormalizeToken(string? value)
     {

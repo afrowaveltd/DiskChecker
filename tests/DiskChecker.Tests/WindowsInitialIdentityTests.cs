@@ -275,6 +275,71 @@ public sealed class WindowsInitialIdentityTests
             Descriptor("OLD-1234", Capacity, isUsb: true), staleSmart, Capacity, expected));
     }
 
+    [Fact]
+    public void EliminationTargetWithUnreliableHandleSerialAllowsWriteWithoutSmart()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "USBDISK", SerialFromSmart: false,
+            OsSerial: null, UseEliminationIdentity: true);
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("USBDISK", Capacity, isUsb: true), null, Capacity, expected));
+    }
+
+    [Fact]
+    public void EliminationTargetRefusesWhenHandleSuddenlyExposesReliableSerial()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "USBDISK", SerialFromSmart: false,
+            OsSerial: null, UseEliminationIdentity: true);
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("MEDIA-1234", Capacity, isUsb: true), null, Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("vylučov", error, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void EliminationTargetRefusesChangedRawPlaceholderSerial()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "USBDISK", SerialFromSmart: false,
+            OsSerial: null, UseEliminationIdentity: true);
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("00000000", Capacity, isUsb: true), null, Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("změnil", error, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void EliminationTargetRefusesSmartBoundTarget()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "MEDIA-1234", SerialFromSmart: true,
+            OsSerial: null, UseEliminationIdentity: true);
+
+        var error = WindowsDiskSanitizationService.EvaluateInitialIdentity(
+            Descriptor("USBDISK", Capacity, isUsb: true), null, Capacity, expected);
+
+        Assert.NotNull(error);
+        Assert.Contains("SMART", error, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void EvaluateExpectedTargetAcceptsEliminationTargetWithoutSerial()
+    {
+        var expected = new SanitizationTargetIdentity(
+            @"\\.\PHYSICALDRIVE2", Capacity, "", SerialFromSmart: false,
+            OsSerial: null, UseEliminationIdentity: true);
+
+        Assert.Null(WindowsDiskSanitizationService.EvaluateExpectedTarget(
+            @"\\.\PHYSICALDRIVE2", Capacity, expected,
+            Descriptor("USBDISK", Capacity, isUsb: true), null));
+    }
+
     [Theory]
     [InlineData(true, false, "MEDIA-1234")]
     [InlineData(false, true, "MEDIA-1234")]

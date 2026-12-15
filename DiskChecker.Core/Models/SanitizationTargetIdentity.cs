@@ -10,7 +10,8 @@ public sealed record SanitizationTargetIdentity(
     long Capacity,
     string Serial,
     bool SerialFromSmart = false,
-    string? OsSerial = null)
+    string? OsSerial = null,
+    bool UseEliminationIdentity = false)
 {
     public static SanitizationTargetIdentity? FromDrive(CoreDriveInfo? drive)
     {
@@ -20,18 +21,35 @@ public sealed record SanitizationTargetIdentity(
         }
 
         var serial = NormalizeSerial(drive.SerialNumber);
-        if (serial.Length == 0)
-        {
-            return null;
-        }
-
         var osSerialSource = !string.IsNullOrWhiteSpace(drive.OsSerialNumber)
             ? drive.OsSerialNumber
             : drive.SerialNumberFromSmart ? null : drive.SerialNumber;
         var osSerial = NormalizeSerial(osSerialSource);
+        if (!IsReliableSerial(drive.SerialNumber) && !IsReliableSerial(osSerialSource))
+        {
+            return new SanitizationTargetIdentity(
+                drive.Path, drive.TotalSize, serial, SerialFromSmart: false, OsSerial: null,
+                UseEliminationIdentity: true);
+        }
+
         return new SanitizationTargetIdentity(
             drive.Path, drive.TotalSize, serial, drive.SerialNumberFromSmart,
             osSerial.Length > 0 ? osSerial : null);
+    }
+
+    /// <summary>True when the serial is present, non-placeholder and unique enough to identify a disk.</summary>
+    public static bool IsReliableSerial(string? serialNumber)
+    {
+        var normalized = NormalizeSerial(serialNumber);
+        if (normalized.Length < 4) return false;
+        if (normalized.StartsWith("NOSN", StringComparison.OrdinalIgnoreCase)) return false;
+        if (normalized.All(ch => ch == normalized[0])) return false;
+        return normalized is not ("UNKNOWN" or "N/A" or "NONE" or "NOTAVAILABLE" or "TOBEFILLED"
+            or "NOTSPECIFIED" or "SERIALNUMBER" or "00000000" or "0000000000000000"
+            or "00000000000000000000" or "1234567890" or "12345678901234567890"
+            or "0123456789ABCDEF" or "FFFFFFFF" or "DEADBEEF" or "NODEVICE" or "GENERIC"
+            or "DEFAULT" or "USBDISK" or "USBMASSSTORAGE" or "MASSSTORAGE"
+            or "STORAGEDEVICE" or "SCSIDISK" or "ATADISK" or "GENERICSTORAGE" or "000000000000");
     }
 
     public static string NormalizeSerial(string? serialNumber)

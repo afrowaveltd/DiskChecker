@@ -187,7 +187,10 @@ public sealed class DiskSelectionScreen : ITuiScreen
 
         if (DriveIdentityResolver.IsReliableSerialNumber(smart.SerialNumber))
         {
+            if (string.IsNullOrWhiteSpace(drive.OsSerialNumber))
+                drive.OsSerialNumber = drive.SerialNumber;
             drive.SerialNumber = DriveIdentityResolver.NormalizeSerial(smart.SerialNumber);
+            drive.SerialNumberFromSmart = true;
         }
 
         if (!string.IsNullOrWhiteSpace(smart.FirmwareVersion))

@@ -5,7 +5,7 @@ using DiskChecker.Core.Models;
 namespace DiskChecker.UI.Avalonia.Services;
 
 /// <summary>A snapshot of the physical target selected before a destructive operation.</summary>
-public sealed record DestructiveTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical, bool SerialFromSmart = false, string? OsSerial = null)
+public sealed record DestructiveTargetIdentity(string Path, long Capacity, string Serial, bool WasSystemDisk, bool WasPhysical, bool SerialFromSmart = false, string? OsSerial = null, bool UseEliminationIdentity = false)
 {
     public static DestructiveTargetIdentity Capture(CoreDriveInfo drive)
     {
@@ -13,7 +13,15 @@ public sealed record DestructiveTargetIdentity(string Path, long Capacity, strin
             ? drive.OsSerialNumber
             : drive.SerialNumberFromSmart ? null : drive.SerialNumber;
         var osSerial = DriveIdentityResolver.NormalizeSerial(osSerialSource);
-        return new(drive.Path, drive.TotalSize, DriveIdentityResolver.NormalizeSerial(drive.SerialNumber),
+        var serial = DriveIdentityResolver.NormalizeSerial(drive.SerialNumber);
+        if (!DriveIdentityResolver.IsReliableSerialNumber(drive.SerialNumber) &&
+            !DriveIdentityResolver.IsReliableSerialNumber(osSerialSource))
+        {
+            return new(drive.Path, drive.TotalSize, serial,
+                drive.IsSystemDisk, drive.IsPhysical, false, null, UseEliminationIdentity: true);
+        }
+
+        return new(drive.Path, drive.TotalSize, serial,
             drive.IsSystemDisk, drive.IsPhysical, drive.SerialNumberFromSmart,
             osSerial.Length > 0 ? osSerial : null);
     }
@@ -29,5 +37,6 @@ public sealed class DestructiveTargetGuard(IDiskDetectionService detection, ISet
 
     public Task VerifyAsync(DestructiveTargetIdentity expected, string requestedPath, CancellationToken ct)
         => _shared.VerifyAsync(new PhysicalTargetIdentity(expected.Path, expected.Capacity, expected.Serial,
-            expected.WasSystemDisk, expected.WasPhysical, expected.SerialFromSmart, expected.OsSerial), requestedPath, ct);
+            expected.WasSystemDisk, expected.WasPhysical, expected.SerialFromSmart, expected.OsSerial,
+            expected.UseEliminationIdentity), requestedPath, ct);
 }

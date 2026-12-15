@@ -113,6 +113,48 @@ public sealed class DestructiveTargetGuardTests
     }
 
     [Fact]
+    public async Task EliminationIdentityPassesWhenTargetIsOnlyUnidentifiedDisk()
+    {
+        var original = Disk();
+        original.SerialNumber = null;
+        original.OsSerialNumber = null;
+        var peers = new List<CoreDriveInfo>
+        {
+            new() { Path = "/dev/sda", TotalSize = 1_000, SerialNumber = "SYS-SERIAL-1234", OsSerialNumber = "SYS-SERIAL-1234", IsPhysical = true, IsReady = true, IsSystemDisk = true },
+            new() { Path = "/dev/sdc", TotalSize = 1_000, SerialNumber = "DATA-SERIAL-1234", OsSerialNumber = "DATA-SERIAL-1234", IsPhysical = true, IsReady = true }
+        };
+        var drives = new List<CoreDriveInfo>(peers) { original };
+        var detection = Substitute.For<IDiskDetectionService>();
+        detection.GetDrivesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CoreDriveInfo>>(drives));
+
+        await new DestructiveTargetGuard(detection, Settings()).VerifyAsync(
+            DestructiveTargetIdentity.Capture(original), original.Path,
+            TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task EliminationIdentityRefusesWithOnlyTwoDisks()
+    {
+        var original = Disk();
+        original.SerialNumber = null;
+        original.OsSerialNumber = null;
+        var peer = new CoreDriveInfo
+        {
+            Path = "/dev/sda", TotalSize = 1_000, SerialNumber = "SYS-SERIAL-1234",
+            OsSerialNumber = "SYS-SERIAL-1234", IsPhysical = true, IsReady = true, IsSystemDisk = true
+        };
+        var detection = Substitute.For<IDiskDetectionService>();
+        detection.GetDrivesAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CoreDriveInfo>>(new List<CoreDriveInfo> { peer, original }));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new DestructiveTargetGuard(detection, Settings()).VerifyAsync(
+                DestructiveTargetIdentity.Capture(original), original.Path,
+                TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task IdentitySnapshotIsNotChangedWhenUiSelectionObjectIsMutated()
     {
         var detection = Substitute.For<IDiskDetectionService>();
