@@ -1,5 +1,13 @@
 # Application implementation status
 
+## 2026-12-15 — audit remediation P0 (identity, locks, sudo safety)
+
+Application-layer changes for [audit remediation](../docs/AUDIT_2026-12-15_CS.md):
+- `DriveIdentityResolver` now owns lock identity: `BuildLockIdentifier` prefers normalized reliable `SERIAL:` values, `IsSameDiskIdentifier` never extracts digits or mixes serial/path families, `IsLockedByAny` accepts legacy exact-path locks; used by `SettingsService`, `PhysicalTargetGuard`, Avalonia and TUI lock checks/toggles.
+- `SettingsService` lock matching/defaults fixed (no Windows `PhysicalDrive0` injection on Linux) and `SUDO_USER` home resolution moved to safe in-process `/etc/passwd` parsing (`SudoHomeResolver`) with strict user-name validation; no `/bin/bash -c` interpolation.
+- `LinuxDiskDetectionService`/`DiskDetectionService` system-disk resolution fixed fail-closed (inverse `lsblk`; actual Windows `%SystemDrive%`), using shared `SystemCommandRunner` with `ArgumentList` and timeout.
+- Tests: `DiskLockIdentityTests`, `LinuxSudoHomeTests`, `LinuxSystemDiskProtectionTests`, `WindowsSystemDiskDetectionTests`, existing guard/settings/TUI tests green. No physical disk or production data accessed. CI/PR pending; full suite evidence in root `IMPLEMENTATION_STATUS.md`.
+
 ## 2026-11-23 — completed sanitization startup reconciliation
 
 Introduced `LongTestRecoveryReconciler` to

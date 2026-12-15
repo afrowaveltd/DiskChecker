@@ -1,5 +1,18 @@
 # Test implementation status
 
+## 2026-12-15 — audit remediation P0 regressions
+
+Added synthetic/fake-only regression tests for the audit P0 findings:
+`LinuxSystemDiskProtectionTests` (inverse `lsblk` partition/LVM/mdraid/dm-crypt/unresolved fail-closed),
+`WindowsSystemDiskDetectionTests` (system drive parsing/script, fail-closed protection, SmartCheck uses detection flag),
+`LinuxSanitizationSafetyTests` (procfs mount/swap parsing, `ArgumentList`, fail-closed unmount, strict path validation, `O_EXCL` flag, mounted refusal),
+`WindowsVolumeFormatGuardTests` (disk-scoped volume lookup, no diskpart fallback, membership re-check),
+`DiskLockIdentityTests` (no digit heuristics, normalized serial locks, guard/settings/TUI matching),
+`SeekIoDrainTests` (timeout/cancel keeps buffer/handle alive until native I/O drains),
+`WindowsInitialIdentityTests` (handle descriptor vs fresh SMART/capacity verification before write),
+`LinuxSudoHomeTests` (shell-safe `SUDO_USER` resolution), `BackupCredentialScrubTests` (no SMTP password/connection-secret leakage in backup; live DB unchanged).
+TUI lock tests updated for stable serial identifiers. Full local run: main 932 passed / 4 skipped (existing qemu VHDX skips) / 0 failed; TUI 293 passed / 0 failed. CI pending; no real physical disk touched.
+
 ## 2026-11-23 — initial durable long-test checkpoint regressions
 
 Added `LongTestRecoveryJournalTests` for

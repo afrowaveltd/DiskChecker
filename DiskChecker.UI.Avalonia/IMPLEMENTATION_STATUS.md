@@ -1,5 +1,11 @@
 # Avalonia UI implementation status — current 2026-12-01
 
+## 2026-12-15 — audit remediation P0 (in progress, branch `fix/p0-disk-identity-safety`)
+
+`SmartCheckViewModel` now uses `CoreDriveInfo.IsSystemDisk` from detection instead of a `PhysicalDrive0`/digit heuristic. Disk lock UI (`DiskSelectionViewModel`, `SurfaceTestViewModel`) and TUI use shared `DriveIdentityResolver` stable serial identities with legacy path-lock migration. `BackupService` scrubs SMTP password from the backup SQLite snapshot and connection strings/credential keys from backup `settings.json`; the live DB is untouched (`BackupCredentialScrubTests`). No real disks, GUI visual acceptance or hardware tests performed. Full evidence and commit hashes are in root `IMPLEMENTATION_STATUS.md` and `docs/AUDIT_2026-12-15_CS.md`; CI/PR pending because `gh` is unauthenticated.
+
+---
+
 PR #45 merged at `dafb9af6efd505fa4edf847ee800e574365656a2`; all four final PR workflows and both post-merge master workflows passed. Real independent process/cross-user/session, crash recovery and visual dialog acceptance remain open.
 
 PR #46 is the A1 first slice (ordinary surface read and sanitization). Test-first RED confirmed at `c6b0544` (workflow 46639019030). Implementation through `13a9b388` uses existing persisted settings and shared chart paint factory for actual read/write phase styles; reference lines are drawn below active ones, the legend reflects color/width/pattern, read-only runs have no write legend, sample collections and axes/zoom remain intact. Both lines become reference styles when the run finishes. Exact-head CI, actual GUI legibility and hardware acceptance remain pending. No changes to PDF style, TUI or raw I/O; no release. Next after #46 review/CI: standalone seek, history/analysis, graphical picker and preview. See root plan/status.
