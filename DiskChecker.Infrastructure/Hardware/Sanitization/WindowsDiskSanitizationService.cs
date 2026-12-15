@@ -174,7 +174,19 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                         0, diskSize, 0, elapsed, elapsed, stall),
                     progress, _logger, "USB recovery identity", 0, cancellationToken,
                     operationTimeout: TimeSpan.FromSeconds(15), drainOnCancellation: true)).Value;
-                var reopenIdentity = usbDescriptor != null && originalSmart is { IsFromCache: false, IsDiagnosticInvalid: false }
+
+                // Fail closed before the first write: the open handle must expose a reliable
+                // media identity matching fresh SMART data and the requested capacity.
+                var identityError = EvaluateInitialIdentity(usbDescriptor, originalSmart, diskSize);
+                if (identityError != null)
+                {
+                    result.ErrorMessage = identityError;
+                    return result;
+                }
+
+                var isUsb = usbDescriptor is { IsUsb: true };
+                var reopenIdentity = usbDescriptor is { IsUsb: true } &&
+                    originalSmart is { IsFromCache: false, IsDiagnosticInvalid: false }
                     ? UsbReadIdentity.Bind(usbDescriptor.Serial, usbDescriptor.Capacity,
                         originalSmart.SerialNumber, originalSmart.TotalSize, diskSize)
                     : null;
@@ -214,7 +226,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     TotalBytes = diskSize
                 });
 
-                var readResult = await ReadAndVerifyAsync(rawHandle, devicePath, diskSize, usbDescriptor != null,
+                var readResult = await ReadAndVerifyAsync(rawHandle, devicePath, diskSize, isUsb,
                     reopenIdentity, progress, cancellationToken);
                 reopened = readResult.Reopened;
                 result.ErrorDetails.AddRange(readResult.ErrorDetails);
@@ -315,6 +327,39 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Evaluates the open handle identity against fresh SMART data before any write.
+    /// Returns null only when both identities are present, reliable and match the requested
+    /// capacity; any mismatch or missing evidence refuses the operation (fail closed).
+    /// </summary>
+    internal static string? EvaluateInitialIdentity(
+        WindowsUsbReadRecovery.Descriptor? descriptor,
+        DiskChecker.Core.Models.SmartaData? freshSmart,
+        long diskSize)
+    {
+        if (descriptor == null)
+        {
+            return "Počáteční identitu disku nelze ověřit (handle neposkytl sériové číslo/velikost); zápis odmítnut.";
+        }
+
+        if (diskSize <= 0 || descriptor.Capacity != diskSize)
+        {
+            return $"Počáteční identitu disku nelze ověřit: velikost handle ({descriptor.Capacity}) neodpovídá cíli ({diskSize}); zápis odmítnut.";
+        }
+
+        if (freshSmart == null || freshSmart.IsFromCache || freshSmart.IsDiagnosticInvalid)
+        {
+            return "Počáteční identitu disku nelze ověřit: čerstvá SMART data nejsou dostupná; zápis odmítnut.";
+        }
+
+        var identity = UsbReadIdentity.Bind(
+            descriptor.Serial, descriptor.Capacity,
+            freshSmart.SerialNumber, freshSmart.TotalSize, diskSize);
+        return identity == null
+            ? "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo nebo velikost); zápis odmítnut."
+            : null;
     }
 
     /// <summary>
