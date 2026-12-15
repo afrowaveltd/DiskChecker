@@ -870,7 +870,7 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
                 Score = CalculateSeekScore(result),
                 Notes = string.Format(L.Get("SeekTest.SessionNotes"), SelectedTestType, result.SeekCount, result.AverageLatencyMs),
                 SmartBefore = result.SmartaData,
-                SeekResultsJson = JsonSerializer.Serialize(result)
+                SeekResultsJson = DiskChecker.Core.Services.SeekResultStorage.SerializeSummary(result)
             };
 
             session = await _diskCardRepository.CreateTestSessionAsync(session);
@@ -892,6 +892,12 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
             cert.SeekTotalCount = result.SeekCount;
             cert.SeekErrorCount = result.ErrorCount;
             cert.SeekTestSummary = string.Format(L.Get("SeekTest.CertificateSummary"), SelectedTestType, result.SeekCount, result.AverageLatencyMs, result.P95LatencyMs);
+            if (cert.SeekLatencyPoints.Count == 0 && result.Samples.Count > 0)
+            {
+                var latencies = result.Samples.Where(s => !s.HasError && s.LatencyMs > 0)
+                    .OrderBy(s => s.Index).Select(s => s.LatencyMs).ToList();
+                cert.SeekLatencyPoints = DownsampleLatencyPoints(latencies, 512);
+            }
             cert.Notes = session.Notes;
             await _diskCardRepository.CreateCertificateAsync(cert);
 
@@ -953,6 +959,18 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
     /// outlier rate, and error rate. Absolute latency only penalizes
     /// extreme cases (>100ms avg).
     /// </summary>
+    private static List<double> DownsampleLatencyPoints(List<double> values, int maximum)
+    {
+        if (values.Count <= maximum || maximum < 2) return values;
+        var result = new List<double>(maximum);
+        for (int i = 0; i < maximum; i++)
+        {
+            int index = (int)((long)i * (values.Count - 1) / (maximum - 1));
+            result.Add(values[index]);
+        }
+        return result;
+    }
+
     private static int CalculateSeekScore(SeekTestResult result) =>
         DiskChecker.Core.Scoring.SeekScoring.CalculateScore(result);
 

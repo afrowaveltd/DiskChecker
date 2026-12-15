@@ -125,20 +125,13 @@ public class SurfaceTestPersistenceService
    }
 
    _dbContext.Tests.Add(testRecord);
-   
+   await using var transaction = _dbContext.Database.IsRelational()
+      ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+      : null;
    try
    {
       await _dbContext.SaveChangesAsync(cancellationToken);
-   }
-   catch(Exception ex)
-   {
-      System.Diagnostics.Debug.WriteLine($"Failed to save surface test {testRecord.Id}: {ex.Message}");
-      throw;
-   }
 
-      // Also save to disk card for card view
-    try
-    {
       var smartSnapshot = new SmartaData
       {
           SerialNumber = DriveIdentityResolver.NormalizeSerial(result.DriveSerialNumber),
@@ -148,66 +141,17 @@ public class SurfaceTestPersistenceService
 
       var card = await _cardTestService.GetOrCreateCardAsync(drive, smartSnapshot, cancellationToken);
       await _cardTestService.SaveSurfaceTestAsync(card, result, smartSnapshot, cancellationToken);
-    }
-   catch(Exception ex)
+      if (transaction != null)
+         await transaction.CommitAsync(cancellationToken);
+   }
+   catch
    {
-      // Log but don't fail - the legacy test record was saved
-      System.Diagnostics.Debug.WriteLine($"Failed to save surface test to disk card: {ex.Message}");
+      if (transaction != null)
+         await transaction.RollbackAsync(cancellationToken);
+      throw;
    }
 
    return testRecord.Id;
 }
 
-   /// <summary>
-   /// Calculates quality grade for surface test based on error count and completion.
-   /// </summary>
-   private static QualityGrade CalculateSurfaceTestGrade(SurfaceTestResult result)
-   {
-      // Critical failures
-      if(result.ErrorCount > 100)
-         return QualityGrade.F;
-
-      if(result.ErrorCount > 10)
-         return QualityGrade.E;
-
-      if(result.ErrorCount > 5)
-         return QualityGrade.D;
-
-      if(result.ErrorCount > 0)
-         return QualityGrade.C;
-
-      // No errors - check performance
-      if(result.AverageSpeedMbps > 100)
-         return QualityGrade.A;
-
-      if(result.AverageSpeedMbps > 50)
-         return QualityGrade.B;
-
-      // Slow but no errors
-      return QualityGrade.C;
-   }
-
-   /// <summary>
-   /// Calculates numeric score for surface test (0-100).
-   /// </summary>
-   private static double CalculateSurfaceTestScore(SurfaceTestResult result)
-   {
-      double score = 100.0;
-
-      // Penalty for errors (severe)
-      if(result.ErrorCount > 0)
-      {
-         var errorPenalty = Math.Min(90, result.ErrorCount * 10);  // Up to -90 points
-         score -= errorPenalty;
-      }
-
-      // Bonus for good speed (minor)
-      if(result.AverageSpeedMbps > 100)
-         score = Math.Min(100, score + 10);  // +10 for excellent speed
-      else if(result.AverageSpeedMbps < 30)
-         score -= 10;  // -10 for very slow
-
-      // Ensure 0-100 range
-      return Math.Max(0, Math.Min(100, score));
-   }
 }

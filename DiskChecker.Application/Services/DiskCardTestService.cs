@@ -553,49 +553,42 @@ public class DiskCardTestService
 
       List<SpeedSample> writeSamples;
       List<SpeedSample> readSamples;
-      if(result.Operation == SurfaceTestOperation.ReadOnly)
+      // Use the authoritative sample phase; legacy samples without Phase fall back to
+      // read-only detection or progress position instead of splitting by Count / 2.
+      var writeOrdered = new List<SurfaceTestSample>();
+      var readOrdered = new List<SurfaceTestSample>();
+      foreach (var sample in orderedSamples)
       {
-         writeSamples = [];
-         readSamples = orderedSamples
-             .Select(s => new SpeedSample
-             {
-                Timestamp = s.TimestampUtc,
-                ProgressPercent = s.ProgressPercent,
-                SpeedMBps = s.ThroughputMbps,
-                BytesProcessed = s.OffsetBytes,
-                Elapsed = s.Elapsed,
-                Phase = s.Phase ?? "Read"
-             })
-             .ToList();
+         bool isWrite;
+         if (!string.IsNullOrWhiteSpace(sample.Phase))
+            isWrite = sample.Phase.StartsWith("Write", StringComparison.OrdinalIgnoreCase);
+         else
+            isWrite = result.Operation != SurfaceTestOperation.ReadOnly && sample.ProgressPercent <= 50d;
+         (isWrite ? writeOrdered : readOrdered).Add(sample);
       }
-      else
-      {
-         var splitIndex = orderedSamples.Count / 2;
-         writeSamples = orderedSamples
-             .Take(splitIndex)
-             .Select(s => new SpeedSample
-             {
-                Timestamp = s.TimestampUtc,
-                ProgressPercent = s.ProgressPercent,
-                SpeedMBps = s.ThroughputMbps,
-                BytesProcessed = s.OffsetBytes,
-                Elapsed = s.Elapsed,
-                Phase = s.Phase ?? "Write"
-             })
-             .ToList();
-         readSamples = orderedSamples
-             .Skip(splitIndex)
-             .Select(s => new SpeedSample
-             {
-                Timestamp = s.TimestampUtc,
-                ProgressPercent = s.ProgressPercent,
-                SpeedMBps = s.ThroughputMbps,
-                BytesProcessed = s.OffsetBytes,
-                Elapsed = s.Elapsed,
-                Phase = s.Phase ?? "Read"
-             })
-             .ToList();
-      }
+
+      writeSamples = writeOrdered
+          .Select(s => new SpeedSample
+          {
+             Timestamp = s.TimestampUtc,
+             ProgressPercent = s.ProgressPercent,
+             SpeedMBps = s.ThroughputMbps,
+             BytesProcessed = s.OffsetBytes,
+             Elapsed = s.Elapsed,
+             Phase = s.Phase ?? "Write"
+          })
+          .ToList();
+      readSamples = readOrdered
+          .Select(s => new SpeedSample
+          {
+             Timestamp = s.TimestampUtc,
+             ProgressPercent = s.ProgressPercent,
+             SpeedMBps = s.ThroughputMbps,
+             BytesProcessed = s.OffsetBytes,
+             Elapsed = s.Elapsed,
+             Phase = s.Phase ?? "Read"
+          })
+          .ToList();
 
       var temperatureSamples = orderedSamples
           .Where(s => s.TemperatureCelsius.HasValue)
