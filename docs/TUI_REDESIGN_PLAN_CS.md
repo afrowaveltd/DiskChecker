@@ -51,8 +51,13 @@ Pravidla:
 
 1. **F0 — základ (hotovo, částečně):** motivy Dark/Light/HighContrast + ANSI16/monochrome
    + Unicode/ASCII fallback (`TuiThemeManager`, `TuiTheme` dynamické barvy, testy
-   `TuiThemeTests`); dokumentace a průzkum knihoven. Zbývá: napojení přepínání motivu
-   do Settings, kompletní RTL hooky.
+   `TuiThemeTests`); dokumentace a průzkum knihoven. **Motiv v Settings (hotovo):**
+   `ISettingsService.GetTuiThemeAsync`/`SetTuiThemeAsync` (auto/dark/light/contrast,
+   normalizace, persist `TuiTheme` v settings.json, reset na auto); TUI Settings nabízí
+   výběr motivu, Save/Reset ihned aplikuje `TuiThemeManager`; dashboard tlačítko Motiv
+   volbu uloží; start TUI aplikuje uložený motiv před prvním framem (`auto` respektuje
+   `DISKCHECKER_THEME`); testy `SettingsServiceTests`, `SettingsScreenTests`,
+   `TuiThemeTests`. Zbývá: kompletní RTL hooky.
 2. **F1 — shell & navigace (první slice hotový; F2 první slice hotový):** Terminal.Gui 2.2.2 (MIT, net10.0;
    2.6.0 zamítnuto kvůli zranitelnému `System.Text.Json 11.0.0`) přidán jako výchozí
    interaktivní dashboard (`TuiGuiDashboard`): reálný seznam disků z `ITuiDiskCache`,
