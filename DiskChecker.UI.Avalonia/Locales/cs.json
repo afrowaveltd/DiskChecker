@@ -3529,5 +3529,12 @@
   "SafeDestructive.Progress.Total": "Celkem {0}%",
   "SafeDestructive.Progress.Block": "Blok {0:N0} / {1:N0}",
   "SafeDestructive.Log.RestoreSource": "Obnova ← {0}",
-  "SafeDestructive.Error.RestoreIncomplete": "Obnova zapsala jen {0} z {1}."
+  "SafeDestructive.Error.RestoreIncomplete": "Obnova zapsala jen {0} z {1}.",
+  "Tui.Settings.Action.Theme": "Motiv terminálu",
+  "Tui.Settings.Theme": "Motiv terminálu",
+  "Tui.Settings.Theme.Select": "Vyberte motiv terminálu",
+  "Tui.Settings.Theme.Auto": "Automaticky (prostředí)",
+  "Tui.Settings.Theme.Dark": "Tmavý",
+  "Tui.Settings.Theme.Light": "Světlý",
+  "Tui.Settings.Theme.HighContrast": "Vysoký kontrast"
 }

@@ -78,6 +78,7 @@ public static class Program
 
         var settingsLanguage = ResolvePersistedLanguage(provider);
         locale.SetLocale(options.Language ?? settingsLanguage ?? "cs");
+        ApplyPersistedTheme(provider);
 
         var cancellation = provider.GetRequiredService<TuiCancellation>();
         Console.CancelKeyPress += (_, eventArgs) =>
@@ -138,6 +139,22 @@ public static class Program
     {
         Console.SetOut(TextWriter.Null);
         Console.SetError(TextWriter.Null);
+    }
+
+    /// <summary>Reads the persisted TUI theme preference and applies it before the first frame.</summary>
+    private static void ApplyPersistedTheme(IServiceProvider provider)
+    {
+        try
+        {
+            var settings = provider.GetRequiredService<DiskChecker.Core.Interfaces.ISettingsService>();
+            string preference = settings.GetTuiThemeAsync().GetAwaiter().GetResult();
+            var requested = preference is "dark" or "light" or "contrast" ? preference : null;
+            TuiThemeManager.SetVariant(TuiThemeEngine.ResolveVariant(requested, Environment.GetEnvironmentVariable));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            // Invalid persisted theme falls back to environment/default detection.
+        }
     }
 
     /// <summary>Reads the persisted UI language so the terminal starts in the user's language.</summary>

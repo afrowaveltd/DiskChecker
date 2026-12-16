@@ -70,7 +70,12 @@ public static class TuiThemeEngine
 {
     public static TuiThemeVariant ResolveVariant(string? requested, Func<string, string?> getEnv)
     {
-        var value = (requested ?? getEnv("DISKCHECKER_THEME") ?? string.Empty).Trim().ToLowerInvariant();
+        // "auto" (the default persisted preference) follows DISKCHECKER_THEME / Dark.
+        var value = requested?.Trim().ToLowerInvariant() switch
+        {
+            null or "" or "auto" => (getEnv("DISKCHECKER_THEME") ?? string.Empty).Trim().ToLowerInvariant(),
+            var explicitValue => explicitValue
+        };
         return value switch
         {
             "light" or "svetly" or "světlý" => TuiThemeVariant.Light,

@@ -19,6 +19,7 @@ public class SettingsService : ISettingsService
     private string _defaultExportPath = GetDefaultDocumentsFolder();
     private string _language = "cs";
     private string _reportLanguage = "follow";
+    private string _tuiTheme = "auto";
     private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
     private bool _enableLogging = true;
     private string _logLevel = "Information";
@@ -251,6 +252,24 @@ public class SettingsService : ISettingsService
 
     private static string NormalizeReportLanguage(string? language) =>
         language?.Trim().ToLowerInvariant() switch { "cs" => "cs", "en" => "en", _ => "follow" };
+
+    public Task<string> GetTuiThemeAsync() => Task.FromResult(_tuiTheme);
+
+    public Task SetTuiThemeAsync(string theme)
+    {
+        _tuiTheme = NormalizeTuiTheme(theme);
+        SaveSettingsToFile();
+        return Task.CompletedTask;
+    }
+
+    private static string NormalizeTuiTheme(string? theme) =>
+        theme?.Trim().ToLowerInvariant() switch
+        {
+            "dark" => "dark",
+            "light" or "svetly" or "světlý" => "light",
+            "contrast" or "high-contrast" or "highcontrast" or "kontrast" => "contrast",
+            _ => "auto"
+        };
     
     public Task<bool> GetEnableLoggingAsync() => Task.FromResult(_enableLogging);
     public Task SetEnableLoggingAsync(bool value) { _enableLogging = value; SaveSettingsToFile(); return Task.CompletedTask; }
@@ -386,6 +405,7 @@ public class SettingsService : ISettingsService
         _defaultExportPath = GetDefaultDocumentsFolder();
         _language = "cs";
         _reportLanguage = "follow";
+        _tuiTheme = "auto";
         _chartAppearance = ChartAppearanceSettings.Default;
         _enableLogging = true;
         _logLevel = "Information";
@@ -570,6 +590,8 @@ public class SettingsService : ISettingsService
                         _language = language!.ToString()!;
                     if (doc.TryGetValue("ReportLanguage", out var reportLanguage))
                         _reportLanguage = NormalizeReportLanguage(reportLanguage?.ToString());
+                    if (doc.TryGetValue("TuiTheme", out var tuiTheme))
+                        _tuiTheme = NormalizeTuiTheme(tuiTheme?.ToString());
                     if (doc.TryGetValue("ChartAppearance", out var chartValue) && chartValue is JsonElement chartJson)
                     {
                         try { _chartAppearance = ChartAppearanceSettings.Normalize(chartJson.Deserialize<ChartAppearanceSettings>()); }
@@ -668,6 +690,7 @@ public class SettingsService : ISettingsService
                 ["DefaultExportPath"] = _defaultExportPath,
                 ["Language"] = _language,
                 ["ReportLanguage"] = _reportLanguage,
+                ["TuiTheme"] = _tuiTheme,
                 ["ChartAppearance"] = _chartAppearance,
                 ["EnableLogging"] = _enableLogging,
                 ["LogLevel"] = _logLevel,

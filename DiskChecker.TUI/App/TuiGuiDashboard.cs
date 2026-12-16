@@ -430,6 +430,14 @@ public static class TuiGuiDashboard
                 _ => TuiThemeVariant.Dark
             };
             TuiThemeManager.SetVariant(next);
+            var setting = next switch
+            {
+                TuiThemeVariant.Light => "light",
+                TuiThemeVariant.HighContrast => "contrast",
+                _ => "dark"
+            };
+            if (context.GetService<ISettingsService>() is { } themeSettings)
+                _ = themeSettings.SetTuiThemeAsync(setting);
             var colors = TuiGuiTheme.FromTheme(next, TuiThemeManager.ColorMode);
             window.SetScheme(TuiGuiTheme.ToTerminalScheme(colors));
             header.Text = context.L("Tui.Dashboard.Header", context.SystemInfo.OsName,

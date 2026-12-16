@@ -23,6 +23,10 @@ public interface ISettingsService
     Task<string> GetReportLanguageAsync() => Task.FromResult("follow");
     /// <summary>Persist a certificate language independently of the UI language.</summary>
     Task SetReportLanguageAsync(string language) => Task.CompletedTask;
+    /// <summary>Terminal theme preference: auto (environment), dark, light or contrast.</summary>
+    Task<string> GetTuiThemeAsync() => Task.FromResult("auto");
+    /// <summary>Persist the terminal theme preference.</summary>
+    Task SetTuiThemeAsync(string theme) => Task.CompletedTask;
     Task<bool> GetEnableLoggingAsync();
     Task SetEnableLoggingAsync(bool value);
     Task<string> GetLogLevelAsync();

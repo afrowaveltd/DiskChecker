@@ -239,6 +239,30 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
+    public async Task ThemeCanBeChangedAndPersisted()
+    {
+        using var harness = TestHarness.Create();
+        var settings = harness.GetRequiredService<ISettingsService>();
+        var original = TuiThemeManager.Current;
+        try
+        {
+            harness.Io.EnqueueChoice(SettingsScreen.ActionTheme);
+            harness.Io.EnqueueChoice("light");
+            harness.Io.EnqueueChoice(SettingsScreen.ActionSave);
+            harness.Io.EnqueueChoice(TuiKeys.Back);
+
+            await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+            Assert.Equal("light", await settings.GetTuiThemeAsync());
+            Assert.Equal(TuiThemeVariant.Light, TuiThemeManager.Current);
+        }
+        finally
+        {
+            TuiThemeManager.SetVariant(original);
+        }
+    }
+
+    [Fact]
     public async Task LanguageCanBeSwitchedImmediately()
     {
         using var harness = TestHarness.Create();

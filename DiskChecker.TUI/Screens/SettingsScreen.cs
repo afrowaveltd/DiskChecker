@@ -19,6 +19,7 @@ namespace DiskChecker.TUI.Screens;
 public sealed class SettingsScreen : ITuiScreen
 {
     internal const string ActionLanguage = "language";
+    internal const string ActionTheme = "theme";
     internal const string ActionReportLanguage = "report-language";
     internal const string ActionEmail = "email";
     internal const string ActionDatabase = "database";
@@ -65,6 +66,7 @@ public sealed class SettingsScreen : ITuiScreen
             var choices = new List<TuiChoice>
             {
                 new(ActionLanguage, context.L("Tui.Settings.Action.Language")),
+                new(ActionTheme, context.L("Tui.Settings.Action.Theme")),
                 new(ActionReportLanguage, context.L("Settings.ReportLanguageLabel")),
                 new(ActionEmail, context.L("Tui.Settings.Action.Email")),
                 new(ActionDatabase, context.L("Tui.Settings.Action.Database")),
@@ -86,6 +88,10 @@ public sealed class SettingsScreen : ITuiScreen
             {
                 case ActionLanguage:
                     ChooseLanguage(context, draft);
+                    break;
+
+                case ActionTheme:
+                    ChooseTheme(context, draft);
                     break;
 
                 case ActionReportLanguage:
@@ -153,6 +159,7 @@ public sealed class SettingsScreen : ITuiScreen
         try
         {
             draft.Language = await settings.GetLanguageAsync().ConfigureAwait(false);
+            draft.Theme = await settings.GetTuiThemeAsync().ConfigureAwait(false);
             var reportLanguage = await settings.GetReportLanguageAsync().ConfigureAwait(false);
             draft.ReportLanguage = reportLanguage is "cs" or "en" ? reportLanguage : "follow";
             draft.ReportRecipientEmail = await settings.GetReportRecipientEmailAsync().ConfigureAwait(false);
@@ -179,6 +186,8 @@ public sealed class SettingsScreen : ITuiScreen
         try
         {
             await settings.SetLanguageAsync(draft.Language).ConfigureAwait(false);
+            await settings.SetTuiThemeAsync(draft.Theme).ConfigureAwait(false);
+            ApplyTheme(draft.Theme);
             await settings.SetReportLanguageAsync(draft.ReportLanguage).ConfigureAwait(false);
             await settings.SetReportRecipientEmailAsync(draft.ReportRecipientEmail).ConfigureAwait(false);
             await settings.SetDatabaseStorageSettingsAsync(new DatabaseStorageSettings
@@ -215,6 +224,7 @@ public sealed class SettingsScreen : ITuiScreen
         {
             await settings.ResetToDefaultsAsync().ConfigureAwait(false);
             await LoadAsync(context, settings, draft).ConfigureAwait(false);
+            ApplyTheme(draft.Theme);
             context.StatusMessage = context.L("Settings.ResetDone");
             context.Dialogs.Success(context.L("Settings.ResetButton"), context.L("Settings.ResetDone"));
         }
@@ -223,6 +233,27 @@ public sealed class SettingsScreen : ITuiScreen
             context.StatusMessage = context.L("Tui.Settings.ResetFailed", ex.Message);
             context.Dialogs.Error(context.L("Common.Error"), context.StatusMessage);
         }
+    }
+
+    private static void ChooseTheme(TuiContext context, SettingsDraft draft)
+    {
+        var choices = new List<TuiChoice>
+        {
+            new("auto", context.L("Tui.Settings.Theme.Auto")),
+            new("dark", context.L("Tui.Settings.Theme.Dark")),
+            new("light", context.L("Tui.Settings.Theme.Light")),
+            new("contrast", context.L("Tui.Settings.Theme.HighContrast")),
+            new(TuiKeys.Back, context.L("Common.Back"))
+        };
+        string? choice = context.Io.Choose(context.L("Tui.Settings.Theme.Select"), choices, pageSize: choices.Count);
+        if (choice is "auto" or "dark" or "light" or "contrast")
+            draft.Theme = choice;
+    }
+
+    private static void ApplyTheme(string preference)
+    {
+        var requested = preference is "dark" or "light" or "contrast" ? preference : null;
+        TuiThemeManager.SetVariant(TuiThemeEngine.ResolveVariant(requested, Environment.GetEnvironmentVariable));
     }
 
     private static void ChooseReportLanguage(TuiContext context, SettingsDraft draft)
@@ -609,6 +640,14 @@ public sealed class SettingsScreen : ITuiScreen
             table.AddRow("[grey]" + Markup.Escape(label) + ":[/] " + Markup.Escape(TuiFormats.Ellipsis(value, Math.Max(16, context.Io.Width - 30))));
 
         Row(context.L("Settings.Language"), draft.Language);
+        Row(context.L("Tui.Settings.Theme"),
+            context.L("Tui.Settings.Theme." + draft.Theme switch
+            {
+                "dark" => "Dark",
+                "light" => "Light",
+                "contrast" => "HighContrast",
+                _ => "Auto"
+            }));
         Row(context.L("Settings.ReportLanguageLabel"), draft.ReportLanguage == "follow" ? context.L("Settings.ReportLanguageFollow") : draft.ReportLanguage);
         Row(context.L("Settings.EmailRecipient"), string.IsNullOrWhiteSpace(draft.ReportRecipientEmail) ? "—" : draft.ReportRecipientEmail);
         Row(context.L("SettingsView.DbBackend"), draft.Provider.ToString());
@@ -660,6 +699,7 @@ public sealed class SettingsScreen : ITuiScreen
     private sealed class SettingsDraft
     {
         public string Language { get; set; } = "cs";
+        public string Theme { get; set; } = "auto";
         public string ReportLanguage { get; set; } = "follow";
 
         public string ReportRecipientEmail { get; set; } = string.Empty;

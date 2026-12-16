@@ -3529,5 +3529,12 @@
   "SafeDestructive.Progress.Total": "Total {0}%",
   "SafeDestructive.Progress.Block": "Block {0:N0} / {1:N0}",
   "SafeDestructive.Log.RestoreSource": "Restore ← {0}",
-  "SafeDestructive.Error.RestoreIncomplete": "Restore wrote only {0} of {1}."
+  "SafeDestructive.Error.RestoreIncomplete": "Restore wrote only {0} of {1}.",
+  "Tui.Settings.Action.Theme": "Terminal theme",
+  "Tui.Settings.Theme": "Terminal theme",
+  "Tui.Settings.Theme.Select": "Select terminal theme",
+  "Tui.Settings.Theme.Auto": "Automatic (environment)",
+  "Tui.Settings.Theme.Dark": "Dark",
+  "Tui.Settings.Theme.Light": "Light",
+  "Tui.Settings.Theme.HighContrast": "High contrast"
 }

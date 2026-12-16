@@ -27,6 +27,15 @@ public sealed class TuiThemeTests
     {
         Assert.Equal(TuiThemeVariant.Light,
             TuiThemeEngine.ResolveVariant(null, Env(new() { ["DISKCHECKER_THEME"] = "light" })));
+        Assert.Equal(TuiThemeVariant.Light,
+            TuiThemeEngine.ResolveVariant("auto", Env(new() { ["DISKCHECKER_THEME"] = "light" })));
+    }
+
+    [Fact]
+    public void ResolveVariant_ExplicitPreferenceOverridesEnvironment()
+    {
+        Assert.Equal(TuiThemeVariant.Dark,
+            TuiThemeEngine.ResolveVariant("dark", Env(new() { ["DISKCHECKER_THEME"] = "light" })));
     }
 
     [Theory]
