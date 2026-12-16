@@ -3693,5 +3693,20 @@
   "Tui.Analysis.Native.Anomalies": "Anomalies (top {0}):",
   "Tui.Analysis.Native.AnomalyLine": "  #{0} · {1} · {2}–{3} % · avg {4} · max {5} · deviation {6} % · severity {7}{8}",
   "Tui.Analysis.Native.Stalls": "Stalls (top {0}):",
-  "Tui.Analysis.Native.StallLine": "  #{0} · {1} · {2}–{3} % · duration {4} ms · {5}"
+  "Tui.Analysis.Native.StallLine": "  #{0} · {1} · {2}–{3} % · duration {4} ms · {5}",
+  "Tui.Backup.Native.Mode": "Mode: {0}",
+  "Tui.Backup.Native.Target": "Target: {0}",
+  "Tui.Backup.Native.Needed": "Required space: {0}",
+  "Tui.Backup.Native.Free": "Free space: {0}",
+  "Tui.Backup.Native.Reserve": "System reserve: {0}",
+  "Tui.Backup.Native.Fits": "Fits after reserve: {0}",
+  "Tui.Backup.Native.Ready": "Ready for backup in classic mode (source is read-only).",
+  "Tui.Backup.Native.NoTarget": "No target selected; backup cannot start.",
+  "Tui.Backup.Native.LowSpace": "Target has insufficient space after system reserve.",
+  "Tui.Backup.Native.Classic": "Classic actions (start backup, file-level backup)",
+  "Tui.Backup.Native.Back": "Back to dashboard",
+  "Tui.Backup.Native.CycleMode": "Change mode",
+  "Tui.Backup.Native.Loading": "Loading target volumes...",
+  "Tui.Backup.Native.NoTargets": "No writable target volumes found.",
+  "Tui.Backup.Native.LoadFailed": "Loading targets failed: {0}"
 }

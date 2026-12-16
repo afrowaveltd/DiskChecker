@@ -3693,5 +3693,20 @@
   "Tui.Analysis.Native.Anomalies": "Anomálie (top {0}):",
   "Tui.Analysis.Native.AnomalyLine": "  #{0} · {1} · {2}–{3} % · průměr {4} · max {5} · odchylka {6} % · závažnost {7}{8}",
   "Tui.Analysis.Native.Stalls": "Stally (top {0}):",
-  "Tui.Analysis.Native.StallLine": "  #{0} · {1} · {2}–{3} % · trvání {4} ms · {5}"
+  "Tui.Analysis.Native.StallLine": "  #{0} · {1} · {2}–{3} % · trvání {4} ms · {5}",
+  "Tui.Backup.Native.Mode": "Režim: {0}",
+  "Tui.Backup.Native.Target": "Cíl: {0}",
+  "Tui.Backup.Native.Needed": "Potřebné místo: {0}",
+  "Tui.Backup.Native.Free": "Volné místo: {0}",
+  "Tui.Backup.Native.Reserve": "Systémová rezerva: {0}",
+  "Tui.Backup.Native.Fits": "Vejde se po rezervě: {0}",
+  "Tui.Backup.Native.Ready": "Připraveno k záloze v klasickém režimu (zdroj se pouze čte).",
+  "Tui.Backup.Native.NoTarget": "Není vybrán cílový disk; zálohu nelze spustit.",
+  "Tui.Backup.Native.LowSpace": "Na cíli není dost místa po odečtení systémové rezervy.",
+  "Tui.Backup.Native.Classic": "Klasické akce (spustit zálohu, souborová záloha)",
+  "Tui.Backup.Native.Back": "Zpět do dashboardu",
+  "Tui.Backup.Native.CycleMode": "Změnit režim",
+  "Tui.Backup.Native.Loading": "Načítám cílové disky...",
+  "Tui.Backup.Native.NoTargets": "Nebyly nalezeny žádné zapisovatelné cílové svazky.",
+  "Tui.Backup.Native.LoadFailed": "Načtení cílů selhalo: {0}"
 }
