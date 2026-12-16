@@ -447,6 +447,7 @@ public class SettingsServiceTests
             await settings.SetLogLevelAsync("Debug");
             await settings.SetEmailSendOnlyForLongRunningTestsAsync(false);
             await settings.SetUsbRecoveryRetryCountAsync(7);
+            await settings.SetSmartCacheTtlMinutesAsync(25);
             var second = new SettingsService(path);
             Assert.Equal(12, await second.GetAutoSaveIntervalAsync());
             Assert.Equal(Path.Combine(path, "exports"), await second.GetDefaultExportPathAsync());
@@ -457,7 +458,9 @@ public class SettingsServiceTests
             Assert.Equal("Debug", await second.GetLogLevelAsync());
             Assert.False(await second.GetEmailSendOnlyForLongRunningTestsAsync());
             Assert.Equal(7, await second.GetUsbRecoveryRetryCountAsync());
+            Assert.Equal(25, await second.GetSmartCacheTtlMinutesAsync());
             await second.ResetToDefaultsAsync();
+            Assert.Equal(10, await second.GetSmartCacheTtlMinutesAsync());
             Assert.Equal("follow", await second.GetReportLanguageAsync());
             Assert.Equal("auto", await second.GetTuiThemeAsync());
         }

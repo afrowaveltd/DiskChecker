@@ -195,7 +195,7 @@ public sealed class SettingsScreen : ITuiScreen
                 Provider = draft.Provider,
                 ConnectionString = draft.ConnectionString,
             }).ConfigureAwait(false);
-            await settings.SetSmartCacheTtlMinutesAsyncPersistent(draft.SmartCacheTtlMinutes).ConfigureAwait(false);
+            await settings.SetSmartCacheTtlMinutesAsync(draft.SmartCacheTtlMinutes).ConfigureAwait(false);
             await settings.SetSmartProbeTimeoutSecondsAsync(draft.SmartProbeTimeoutSeconds).ConfigureAwait(false);
             await settings.SetSmartProbeParallelismAsync(draft.SmartProbeParallelism).ConfigureAwait(false);
             await settings.SetUsbRecoveryRetryCountAsync(draft.UsbRecoveryRetryCount).ConfigureAwait(false);

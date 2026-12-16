@@ -494,12 +494,11 @@ public class SettingsService : ISettingsService
 
     // SMART settings persisted
     public Task<int> GetSmartCacheTtlMinutesAsync() => Task.FromResult(_smartCacheTtlMinutes);
-    public Task SetSmartCacheTtlMinutesAsync(int minutes) { _smartCacheTtlMinutes = Math.Max(1, minutes); return Task.CompletedTask; }
+    public Task SetSmartCacheTtlMinutesAsync(int minutes) { _smartCacheTtlMinutes = Math.Max(1, minutes); SaveSettingsToFile(); return Task.CompletedTask; }
     public Task<int> GetSmartProbeTimeoutSecondsAsync() => Task.FromResult(_smartProbeTimeoutSeconds);
     public Task SetSmartProbeTimeoutSecondsAsync(int seconds) { _smartProbeTimeoutSeconds = Math.Max(1, seconds); SaveSettingsToFile(); return Task.CompletedTask; }
     public Task<int> GetSmartProbeParallelismAsync() => Task.FromResult(_smartProbeParallelism);
     public Task SetSmartProbeParallelismAsync(int parallelism) { _smartProbeParallelism = Math.Max(0, parallelism); SaveSettingsToFile(); return Task.CompletedTask; }
-    public Task SetSmartCacheTtlMinutesAsyncPersistent(int minutes) { _smartCacheTtlMinutes = Math.Max(1, minutes); SaveSettingsToFile(); return Task.CompletedTask; }
 
     /// <summary>
     /// Freeze the database path at first launch so a different working directory

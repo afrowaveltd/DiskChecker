@@ -56,7 +56,7 @@ public sealed class SettingsScreenTests
         using var harness = TestHarness.Create();
         var settings = harness.GetRequiredService<ISettingsService>();
         await settings.SetReportRecipientEmailAsync("pred@example.test");
-        await settings.SetSmartCacheTtlMinutesAsyncPersistent(99);
+        await settings.SetSmartCacheTtlMinutesAsync(99);
 
         harness.Io.EnqueueChoice(SettingsScreen.ActionReset);
         harness.Io.EnqueueConfirm(true);

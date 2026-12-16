@@ -1056,7 +1056,7 @@ public string SelectedTestType
             // Persist new TTL and apply to provider
             try
             {
-                await _settingsService.SetSmartCacheTtlMinutesAsyncPersistent(minutes);
+                await _settingsService.SetSmartCacheTtlMinutesAsync(minutes);
             }
             catch { }
 

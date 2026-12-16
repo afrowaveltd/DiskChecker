@@ -89,13 +89,12 @@ public interface ISettingsService
 
     // SMART probe configuration (persisted)
     Task<int> GetSmartCacheTtlMinutesAsync();
+    /// <summary>Sets and persists SMART cache TTL in minutes (clamped to at least 1).</summary>
     Task SetSmartCacheTtlMinutesAsync(int minutes);
     Task<int> GetSmartProbeTimeoutSecondsAsync();
     Task SetSmartProbeTimeoutSecondsAsync(int seconds);
     Task<int> GetSmartProbeParallelismAsync();
     Task SetSmartProbeParallelismAsync(int parallelism);
-    // Persisted setter for SMART cache TTL
-    Task SetSmartCacheTtlMinutesAsyncPersistent(int minutes);
     
     // Disk Lock Management
     /// <summary>

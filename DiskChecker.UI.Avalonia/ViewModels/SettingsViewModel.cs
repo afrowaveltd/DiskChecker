@@ -575,7 +575,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     ConnectionString = DatabaseConnectionString
                 });
                 // Persist SMART probe settings
-                await _settingsService.SetSmartCacheTtlMinutesAsyncPersistent(SmartCacheTtlMinutes);
+                await _settingsService.SetSmartCacheTtlMinutesAsync(SmartCacheTtlMinutes);
                 await _settingsService.SetSmartProbeTimeoutSecondsAsync(SmartProbeTimeoutSeconds);
                 await _settingsService.SetSmartProbeParallelismAsync(SmartProbeParallelism);
                 if (!string.IsNullOrWhiteSpace(Language) &&
