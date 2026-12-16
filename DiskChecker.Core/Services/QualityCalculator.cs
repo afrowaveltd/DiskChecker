@@ -13,11 +13,23 @@ public class QualityCalculator : IQualityCalculator
     // Product policy, not a guaranteed safe sector count.
     public const int ReallocationWarningLimit = 10;
 
+    private readonly ILocaleProvider? _locale;
+
+    /// <summary>Creates the calculator; an optional locale provider localizes explanatory warnings.</summary>
+    public QualityCalculator(ILocaleProvider? locale = null)
+    {
+        _locale = locale;
+    }
+
     private const string HistoricalThermalFailureExplanation =
         "SMART zaznamenal v minulosti překročení povoleného teplotního limitu. " +
         "Tato událost je historická a zůstává zaznamenána. " +
         "Aktuální měření a kompletní fyzické testy však neprokázaly chybu média ani aktuální kritický stav disku. " +
         "Hodnocení bylo proto sníženo kvůli historii tepelného namáhání, nikoli klasifikováno jako aktuální selhání.";
+
+    private string GetHistoricalThermalFailureExplanation() =>
+        _locale?.GetString("Quality.Warning.HistoricalThermalFailure",
+            HistoricalThermalFailureExplanation) ?? HistoricalThermalFailureExplanation;
 
     private enum MediaCategory
     {
@@ -73,7 +85,7 @@ public class QualityCalculator : IQualityCalculator
         if (IsHistoricalTemperatureOnlyFailure(smartaData))
         {
             score = Math.Clamp(score - 15, 0, 100);
-            warnings.Add(HistoricalThermalFailureExplanation);
+            warnings.Add(GetHistoricalThermalFailureExplanation());
         }
 
         var grade = score switch
