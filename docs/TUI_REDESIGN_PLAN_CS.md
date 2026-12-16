@@ -86,10 +86,16 @@ Pravidla:
    připravené pro živé grafy F2/F3; testy `TuiLiveChartTests`. **ASCII fallback dashboardu:**
    `TuiDashboardFormats` volí `·`/`●`/`—` nebo ASCII `|`/`*`/`-` podle `TuiThemeManager.SupportsUnicode`
    (řádky disků, detail, status, titulek); test `AsciiFallbackUsesPlainDashboardGlyphs...`.
-   **F3 první nativní obrazovka:** `TuiGuiAbout` (Terminal.Gui) s reálnými systémovými
+   **F3 první nativní obrazovky:** `TuiGuiAbout` (Terminal.Gui) s reálnými systémovými
    informacemi, licencemi a varováním; `TuiAboutModel.BuildLines` je čistý a testovaný
    (`TuiAboutNativeTests`); otevírá se z dashboardu a vrací se do dashboardu, klasická
-   `--screen about`/`--classic` zůstává.
+   `--screen about`/`--classic` zůstává. **Nativní SMART přehled:** `TuiGuiSmartOverview`
+   načítá reálná SMART data vybraného disku asynchronně (10 s timeout, generation guard),
+   zobrazuje souhrn a atributy seřazené podle ID; chybějící hodnoty jsou `N/A`, žádná data
+   `SMART data: unavailable`; tlačítko „Další akce (klasický režim)" předá řízení klasické
+   SMART obrazovce (žádná ztráta funkcí), Zpět/Esc vrací do dashboardu; dashboard
+   synchronizuje vybraný disk do `context.Selection` (`SynchronizeSelection`, stejný disk
+   zachová vybranou kartu). Testy `TuiSmartOverviewTests` (3/3), `TuiDashboardTests` (15/15).
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
