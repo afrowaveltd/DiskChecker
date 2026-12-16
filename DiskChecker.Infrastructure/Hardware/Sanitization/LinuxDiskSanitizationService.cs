@@ -1300,10 +1300,10 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
 
     private async Task FlushDeviceAndDropCachesAsync(string devicePath, CancellationToken cancellationToken)
     {
-        try { await ExecuteCommandAsync("sync", string.Empty, cancellationToken); } catch { }
-        try { await ExecuteCommandAsync("blockdev", $"--flushbufs \"{devicePath}\"", cancellationToken); } catch { }
-        try { await File.WriteAllTextAsync("/proc/sys/vm/drop_caches", "3\n", cancellationToken); } catch { }
-        try { await ExecuteCommandAsync("udevadm", "settle", cancellationToken); } catch { }
+        try { await ExecuteCommandAsync("sync", string.Empty, cancellationToken); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Best-effort flush failed: {ex.Message}"); }
+        try { await ExecuteCommandAsync("blockdev", $"--flushbufs \"{devicePath}\"", cancellationToken); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Best-effort flush failed: {ex.Message}"); }
+        try { await File.WriteAllTextAsync("/proc/sys/vm/drop_caches", "3\n", cancellationToken); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Best-effort flush failed: {ex.Message}"); }
+        try { await ExecuteCommandAsync("udevadm", "settle", cancellationToken); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Best-effort flush failed: {ex.Message}"); }
     }
 
     private static bool IsDeviceDisappearedError(Exception ex)

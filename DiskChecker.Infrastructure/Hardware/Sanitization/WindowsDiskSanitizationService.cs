@@ -854,7 +854,7 @@ offline disk";
             }
             finally
             {
-                try { File.Delete(tempScriptPath); } catch { }
+                try { File.Delete(tempScriptPath); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Temp script cleanup failed: {ex.Message}"); }
             }
         }
         catch (Exception ex)
@@ -1484,7 +1484,7 @@ offline disk";
             }
             finally
             {
-                try { File.Delete(tempScriptPath); } catch { }
+                try { File.Delete(tempScriptPath); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Temp script cleanup failed: {ex.Message}"); }
             }
         }
         catch (Exception ex)
@@ -1553,7 +1553,7 @@ assign";
             }
             finally
             {
-                try { File.Delete(tempScriptPath); } catch { }
+                try { File.Delete(tempScriptPath); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Temp script cleanup failed: {ex.Message}"); }
             }
 
             // Wait for the volume to be recognized by Windows

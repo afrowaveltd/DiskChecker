@@ -93,7 +93,7 @@ public class DiskDetectionService : IDiskDetectionService
                                         name = !string.IsNullOrEmpty(di.VolumeLabel) ? di.VolumeLabel : driveLetter;
                                     }
                                 }
-                                catch { }
+                                catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
                             }
 
                             phys.Volumes.Add(new CoreDriveInfo
@@ -109,10 +109,10 @@ public class DiskDetectionService : IDiskDetectionService
                                 VolumeInfo = fs
                             });
                         }
-                        catch { }
+                        catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
                     }
                 }
-                catch { }
+                catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             }
         }
 
@@ -677,7 +677,7 @@ public class DiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (32000, "NVMe (až 32 000 Mbps, ~7 000 MB/s)");
         }
 
@@ -709,7 +709,7 @@ public class DiskDetectionService : IDiskDetectionService
                         return (12, "USB 1.1 Full-Speed (12 Mbps, ~1 MB/s)");
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
 
             // Fallback: try to detect via USB hub properties
             try
@@ -732,7 +732,7 @@ public class DiskDetectionService : IDiskDetectionService
                         return (5000, "USB 3.x SuperSpeed (až 5 000 Mbps)");
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
 
             // Default USB assumption: USB 2.0 (most common for external adapters)
             return (480, "USB 2.0 Hi-Speed (480 Mbps) – předpokládáno");
@@ -805,7 +805,7 @@ public class DiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (32000, "NVMe (až 32 000 Mbps)");
         }
 
@@ -881,9 +881,9 @@ public class DiskDetectionService : IDiskDetectionService
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (480, "USB 2.0 Hi-Speed (480 Mbps) – předpokládáno");
         }
 
@@ -905,7 +905,7 @@ public class DiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (6000, "SATA 6 Gb/s (6 000 Mbps)");
         }
 

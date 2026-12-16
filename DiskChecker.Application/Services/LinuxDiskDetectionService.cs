@@ -701,7 +701,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[LinuxDiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (32000, "NVMe (až 32 000 Mbps)");
         }
 
@@ -725,7 +725,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[LinuxDiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (480, "USB 2.0 Hi-Speed (480 Mbps) – předpokládáno");
         }
 
@@ -745,7 +745,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[LinuxDiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (6000, "SATA 6 Gb/s (6 000 Mbps)");
         }
 
