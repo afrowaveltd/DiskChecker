@@ -15,4 +15,10 @@ public interface ILocaleProvider
     /// Gets a localized string by key with fallback.
     /// </summary>
     string GetString(string key, string fallback);
+
+    /// <summary>
+    /// Gets a localized string for an explicit locale when the provider supports it.
+    /// Default providers fall back to the currently selected locale.
+    /// </summary>
+    string GetString(string locale, string key, string fallback) => GetString(key, fallback);
 }

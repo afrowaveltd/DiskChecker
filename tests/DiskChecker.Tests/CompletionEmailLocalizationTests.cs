@@ -61,6 +61,73 @@ public sealed class CompletionEmailLocalizationTests
     }
 
     [Fact]
+    public async Task ExplicitEnglishReportLanguageOverridesCzechUiWithoutChangingUiLocale()
+    {
+        var locale = new LocaleService();
+        locale.SetLocale("cs");
+        var settings = Substitute.For<ISettingsService>();
+        settings.GetReportLanguageAsync().Returns(Task.FromResult("en"));
+        var sender = Substitute.For<IEmailSender>();
+        EmailMessage? sent = null;
+        sender.SendAsync(Arg.Any<EmailMessage>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                sent = call.Arg<EmailMessage>();
+                return Task.CompletedTask;
+            });
+        var smtp = Substitute.For<IEmailSettingsService>();
+        smtp.GetAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(new EmailSettings()));
+        var service = new TestCompletionNotificationService(sender, smtp,
+            NullLogger<TestCompletionNotificationService>.Instance, locale, settings);
+
+        await service.SendTestCompletionNotificationAsync(
+            new SurfaceTestResult { Profile = SurfaceTestProfile.SsdQuick, ErrorCount = 0 },
+            "tech@example.net", diskName: "Synthetic Disk",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(sent);
+        Assert.Contains("Disk Test", sent!.Subject);
+        Assert.Contains("SUCCESS", sent.Subject);
+        Assert.Contains("Disk Test Report", sent.HtmlBody);
+        Assert.Contains("SUCCESSFUL", sent.HtmlBody);
+        Assert.DoesNotContain("Zpráva o Testu", sent.HtmlBody);
+        Assert.Equal("cs", locale.CurrentLocale);
+    }
+
+    [Fact]
+    public async Task ExplicitCzechReportLanguageOverridesEnglishUiWithoutChangingUiLocale()
+    {
+        var locale = new LocaleService();
+        locale.SetLocale("en");
+        var settings = Substitute.For<ISettingsService>();
+        settings.GetReportLanguageAsync().Returns(Task.FromResult("cs"));
+        var sender = Substitute.For<IEmailSender>();
+        EmailMessage? sent = null;
+        sender.SendAsync(Arg.Any<EmailMessage>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                sent = call.Arg<EmailMessage>();
+                return Task.CompletedTask;
+            });
+        var smtp = Substitute.For<IEmailSettingsService>();
+        smtp.GetAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(new EmailSettings()));
+        var service = new TestCompletionNotificationService(sender, smtp,
+            NullLogger<TestCompletionNotificationService>.Instance, locale, settings);
+
+        await service.SendTestCompletionNotificationAsync(
+            new SurfaceTestResult { Profile = SurfaceTestProfile.SsdQuick, ErrorCount = 0 },
+            "tech@example.net", diskName: "Synthetic Disk",
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(sent);
+        Assert.Contains("Test disku", sent!.Subject);
+        var body = sent.HtmlBody ?? string.Empty;
+        Assert.Contains("Zpráva o Testu Disku", body);
+        Assert.Contains("ÚSPĚŠNÝ", body);
+        Assert.Equal("en", locale.CurrentLocale);
+    }
+
+    [Fact]
     public void CzechLocaleStillUsesCzechNotificationStrings()
     {
         var locale = new LocaleService();
@@ -72,7 +139,7 @@ public sealed class CompletionEmailLocalizationTests
 
         var status = typeof(TestCompletionNotificationService)
             .GetMethod("GetResultStatus", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(service, new object[] { new SurfaceTestResult { ErrorCount = 1 } });
+            .Invoke(service, new object[] { new SurfaceTestResult { ErrorCount = 1 }, locale });
 
         Assert.Equal("⚠️ CHYBY (1)", status);
     }

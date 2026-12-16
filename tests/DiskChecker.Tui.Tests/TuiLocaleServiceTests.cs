@@ -66,6 +66,19 @@ public sealed class TuiLocaleServiceTests
     }
 
     [Fact]
+    public void ExplicitLocaleLookupDoesNotChangeActiveLocale()
+    {
+        var locale = new TuiLocaleService(TestPaths.LocalesDirectory);
+        locale.SetLocale("cs");
+        string english = locale.GetString("en", "Notification.Email.Title", "fallback");
+        string czech = locale.GetString("cs", "Notification.Email.Title", "fallback");
+
+        Assert.Contains("Disk Test Report", english);
+        Assert.Contains("Zpráva o Testu Disku", czech);
+        Assert.Equal("cs", locale.CurrentLocale);
+    }
+
+    [Fact]
     public void TerminalKeysUsedByTheShellExist()
     {
         var locale = new TuiLocaleService(TestPaths.LocalesDirectory);

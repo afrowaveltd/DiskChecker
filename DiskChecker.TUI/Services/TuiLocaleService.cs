@@ -111,6 +111,35 @@ public sealed class TuiLocaleService : ILocaleProvider
                 ? fallbackValue
                 : fallback;
 
+    private readonly Dictionary<string, Dictionary<string, string>> _localeCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Gets a localized string for an explicit locale without changing the active UI locale.
+    /// </summary>
+    public string GetString(string locale, string key, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(locale) || locale.Equals("follow", StringComparison.OrdinalIgnoreCase) ||
+            locale.Equals(_currentLocale, StringComparison.OrdinalIgnoreCase))
+        {
+            return GetString(key, fallback);
+        }
+
+        Dictionary<string, string> catalog;
+        lock (_localeCache)
+        {
+            if (!_localeCache.TryGetValue(locale, out catalog!))
+            {
+                catalog = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                LoadLocale(locale, catalog);
+                _localeCache[locale] = catalog;
+            }
+        }
+
+        if (catalog.TryGetValue(key, out string? value))
+            return value;
+        return _fallback.TryGetValue(key, out string? fb) ? fb : fallback;
+    }
+
     private void LoadLocale(string locale, Dictionary<string, string> target)
     {
         try
