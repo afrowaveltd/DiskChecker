@@ -62,11 +62,13 @@ Pravidla:
    single-flight `TuiDiskCache`, testy `TuiDashboardTests`. Vybraná obrazovka se otevře
    existujícím `TuiShell` (inkrementální migrace). **F2 detail panel:** výběr disku v seznamu
    zobrazí reálná metadata (název, cesta, kapacita, rozhraní, serial, firmware, SMART ano/ne,
-   svazky, příznaky) s `N/A` pro chybějící hodnoty; aktualizuje se při výběru i obnovení.
-   Zbývá: živý přehled vybraného disku se SMART teplotou/atributy a průběhem testu, živé grafy
-   v `GraphView`, nativní Terminal.Gui implementace jednotlivých obrazovek, command palette,
-   klávesové zkratky F5/Esc v dashboardu, návrat z klasické obrazovky zpět do dashboardu,
-   vizuální acceptance v SSH/Windows Terminal/Linux terminálech.
+   svazky, příznaky) s `N/A` pro chybějící hodnoty; pro disky s podporou SMART se asynchronně
+   načte reálné SMART shrnutí (teplota, zdraví přes sdílený `SafeDestructiveScoring`, hodiny
+   běhu) bez blokování UI; nedostupná data se zobrazí jako `SMART data: unavailable`.
+   Zbývá: živý přehled průběhu testu/rychlostí, živé grafy v `GraphView`, nativní Terminal.Gui
+   implementace jednotlivých obrazovek, command palette, klávesové zkratky F5/Esc v dashboardu,
+   návrat z klasické obrazovky zpět do dashboardu, vizuální acceptance v SSH/Windows
+   Terminal/Linux terminálech.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
