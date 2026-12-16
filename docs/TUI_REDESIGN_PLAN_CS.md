@@ -126,6 +126,13 @@ Pravidla:
    dokončeném čtení celé kapacity; destruktivní zápis+ověření a sanitizace zůstávají
    záměrně jen v klasickém režimu s potvrzeními (tlačítko Klasické akce). Testy
    `TuiSurfaceNativeTests` (4/4), `SurfaceTestScreenTests` (7/7), celá TUI sada 353/353.
+   **Nativní prohlížeč certifikátů:** `TuiGuiCertificates` asynchronně načítá reálné karty
+   a certifikáty z databáze, filtruje podle modelu/sériového čísla/čísla certifikátu/známky,
+   zobrazuje řádky (Unicode/ASCII oddělovače) a detail vybraného certifikátu (číslo, disk,
+   test/známka/skóre, vygenerováno, doba/chyby, doporučení, poznámky); PDF export,
+   technický posudek a otevření karty disku zůstávají přes tlačítko Klasické akce v
+   klasickém prohlížeči; Zpět/Esc vrací do dashboardu; `TuiCertificatesModel` čistě filtruje
+   a formátuje; testy `TuiCertificatesNativeTests` (4/4), celá TUI sada 357/357.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
