@@ -44,8 +44,13 @@ Pravidla:
 - Žádná fiktivní data: chybějící teplota/latence/atribut se zobrazí jako `N/A`/`—`.
 - Všechny destruktivní akce jdou přes stejné guardy a `SanitizationTargetIdentity`
   jako Avalonia/TUI dnes; helper/privilege separation řeší P0-08.
-- Lokalizace: všechny nové texty v `cs.json`/`en.json` (později RTL-ready klíče a
-  směrové layout API); fallback na klíč, nikdy na češtinu napevno.
+- Lokalizace: všechny nové texty v `cs.json`/`en.json` (a dalších slovnících v `Locales/`,
+  například budoucí `ar.json`); `Locales/languages.json` dodává nativní název a `rtl` příznak,
+  `LanguageCatalog` automaticky rozpozná dostupné slovníky (soubor s metadaty se jako jazyk
+  nenabízí), takže přidání slovníku stačí k jeho zobrazení v menu obou verzí. RTL jazyky
+  dostanou v TUI značku `(RTL)` a metadata; mirroring layoutu necháváme na terminálovém
+  emulátoru (bidi), viz plán Arabštiny AUD-P2-09 v `IMPLEMENTATION_PLAN.md`. Fallback na
+  klíč, nikdy na češtinu napevno.
 
 ## Fázovaný plán
 
@@ -149,7 +154,9 @@ Pravidla:
    včetně motivu/jazyka; dialogy a progress komponenty.
 5. **F4 — fallback & QA:** `NO_COLOR`, `TERM=dumb`, `DISKCHECKER_ASCII=1`, redirected
    stdin/stdout (stávající TUI testy), SSH, Windows Terminal, Linux terminály; screenshot
-   acceptance; lokalizace cs/en; klávesové zkratky a myš.
+   acceptance; lokalizace cs/en a dynamické jazyky z `Locales/*.json` + `languages.json`
+   (nativní názvy, RTL značka `(RTL)`); plán Arabštiny a RTL acceptance = AUD-P2-09;
+   klávesové zkratky a myš.
 
 ## Akceptační kritéria
 

@@ -7,7 +7,9 @@ rozhraní, pro vzdálené přístupy přes SSH a pro automatizaci. Používá st
 - čte a zapisuje **stejnou databázi** `DiskChecker.db` jako desktopová aplikace,
 - používá **stejná nastavení** (`settings.json`, `locked_disks.json`),
 - používá **stejné SMART providery**, sanitizaci, seek/surface executory a generátor certifikátů,
-- nabízí **stejné lokalizované texty** (`Locales/cs.json`, `Locales/en.json`).
+- nabízí **stejné lokalizované texty** (`Locales/cs.json`, `Locales/en.json`) a automaticky
+  rozpoznává další slovníky v `Locales/` podle metadat `Locales/languages.json` (nativní
+  názvy, příznak `rtl`); přidání `ar.json` stačí k zobrazení Arabštiny v menu.
 
 ## Spuštění
 
