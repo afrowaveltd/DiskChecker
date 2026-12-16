@@ -96,6 +96,11 @@ Pravidla:
    SMART obrazovce (žádná ztráta funkcí), Zpět/Esc vrací do dashboardu; dashboard
    synchronizuje vybraný disk do `context.Selection` (`SynchronizeSelection`, stejný disk
    zachová vybranou kartu). Testy `TuiSmartOverviewTests` (3/3), `TuiDashboardTests` (15/15).
+   **Nativní rychlé nastavení:** `TuiGuiSettings` umí měnit jazyk, motiv, jazyk certifikátů
+   a logování s okamžitým uložením a aplikací; pokročilá nastavení (databáze, zálohy,
+   e-maily) předává tlačítkem klasickému Settings (žádná ztráta funkcí); Zpět/Esc vrací
+   do dashboardu; `TuiSettingsOverviewModel` čistě cyklí a formátuje hodnoty; testy
+   `TuiSettingsNativeTests` (2/2).
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
