@@ -44,13 +44,14 @@ Pravidla:
 - Žádná fiktivní data: chybějící teplota/latence/atribut se zobrazí jako `N/A`/`—`.
 - Všechny destruktivní akce jdou přes stejné guardy a `SanitizationTargetIdentity`
   jako Avalonia/TUI dnes; helper/privilege separation řeší P0-08.
-- Lokalizace: všechny nové texty v `cs.json`/`en.json` (a dalších slovnících v `Locales/`,
-  například budoucí `ar.json`); `Locales/languages.json` dodává nativní název a `rtl` příznak,
-  `LanguageCatalog` automaticky rozpozná dostupné slovníky (soubor s metadaty se jako jazyk
-  nenabízí), takže přidání slovníku stačí k jeho zobrazení v menu obou verzí. RTL jazyky
-  dostanou v TUI značku `(RTL)` a metadata; mirroring layoutu necháváme na terminálovém
-  emulátoru (bidi), viz plán Arabštiny AUD-P2-09 v `IMPLEMENTATION_PLAN.md`. Fallback na
-  klíč, nikdy na češtinu napevno.
+- Lokalizace: všechny nové texty v `cs.json`/`en.json`/`ar.json` (a dalších slovnících v
+  `Locales/`, například budoucí další jazyk); `Locales/languages.json` dodává nativní název
+  a `rtl` příznak, `LanguageCatalog` automaticky rozpozná dostupné slovníky (soubor s
+  metadaty se jako jazyk nenabízí), takže přidání slovníku stačí k jeho zobrazení v menu
+  obou verzí. Arabština je dodána jako kompletní `ar.json`; RTL jazyky dostanou v TUI
+  značku `(RTL)` a metadata; mirroring layoutu necháváme na terminálovém emulátoru (bidi),
+  viz plán Arabštiny AUD-P2-09 v `IMPLEMENTATION_PLAN.md` a ruční checklist
+  `docs/LOCALIZATION_RTL_ACCEPTANCE_CS.md`. Fallback na klíč, nikdy na češtinu napevno.
 
 ## Fázovaný plán
 
