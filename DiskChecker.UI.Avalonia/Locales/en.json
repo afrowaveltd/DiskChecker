@@ -2811,7 +2811,7 @@
   "Tui.Dashboard.Empty": "No disks found",
   "Tui.Dashboard.Exit": "Exit",
   "Tui.Dashboard.Header": "{0} · {1} · theme {2}",
-  "Tui.Dashboard.Hint": "Select a screen on the left and press Open (mouse or Tab/Enter). F5 refreshes disks, Esc exits.",
+  "Tui.Dashboard.Hint": "Select a screen on the left and press Open (mouse or Tab/Enter). F5 refreshes disks, Esc exits, Ctrl+P searches screens.",
   "Tui.Dashboard.Loaded": "{0} disks loaded",
   "Tui.Dashboard.Navigation": "Navigation",
   "Tui.Dashboard.NoDiskSelected": "No disk available — refresh detection.",
@@ -3536,5 +3536,7 @@
   "Tui.Settings.Theme.Auto": "Automatic (environment)",
   "Tui.Settings.Theme.Dark": "Dark",
   "Tui.Settings.Theme.Light": "Light",
-  "Tui.Settings.Theme.HighContrast": "High contrast"
+  "Tui.Settings.Theme.HighContrast": "High contrast",
+  "Tui.Dashboard.Search": "Search screens (Ctrl+P)",
+  "Tui.Dashboard.NoMatch": "No matching screen"
 }

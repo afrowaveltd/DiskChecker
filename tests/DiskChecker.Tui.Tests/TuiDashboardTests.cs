@@ -150,6 +150,32 @@ public sealed class TuiDashboardTests
     }
 
     [Fact]
+    public void CommandPaletteFiltersScreensByLabelOrIdWithoutDiacritics()
+    {
+        var entries = new[]
+        {
+            new TuiCommandPaletteEntry("disks", "💾 Výběr disku"),
+            new TuiCommandPaletteEntry("safe", "🛡 Bezpečný destruktivní test"),
+            new TuiCommandPaletteEntry("settings", "⚙ Nastavení"),
+            new TuiCommandPaletteEntry("about", "ℹ O aplikaci")
+        };
+
+        Assert.Equal(4, TuiCommandPalette.Filter(entries, "  ").Count);
+        Assert.Single(TuiCommandPalette.Filter(entries, "nast"), e => e.Id == "settings");
+        Assert.Single(TuiCommandPalette.Filter(entries, "NASTAVENI"), e => e.Id == "settings");
+        Assert.Single(TuiCommandPalette.Filter(entries, "safe"), e => e.Id == "safe");
+        Assert.Single(TuiCommandPalette.Filter(entries, "bezpecny"), e => e.Id == "safe");
+        Assert.Empty(TuiCommandPalette.Filter(entries, "xyz"));
+    }
+
+    [Fact]
+    public void Shortcuts_MapCtrlPToCommandPalette()
+    {
+        var key = Terminal.Gui.Drivers.KeyCode.P | Terminal.Gui.Drivers.KeyCode.CtrlMask;
+        Assert.Equal(TuiDashboardShortcut.CommandPalette, TuiDashboardShortcuts.Map(key));
+    }
+
+    [Fact]
     public void Shortcuts_MapF5RefreshAndEscapeExit()
     {
         Assert.Equal(TuiDashboardShortcut.Refresh, TuiDashboardShortcuts.Map(Terminal.Gui.Drivers.KeyCode.F5));

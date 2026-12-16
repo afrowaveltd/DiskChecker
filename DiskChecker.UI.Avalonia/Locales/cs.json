@@ -2811,7 +2811,7 @@
   "Tui.Dashboard.Empty": "Žádné disky nenalezeny",
   "Tui.Dashboard.Exit": "Ukončit",
   "Tui.Dashboard.Header": "{0} · {1} · motiv {2}",
-  "Tui.Dashboard.Hint": "Vyberte obrazovku vlevo a stiskněte Otevřít (myš nebo Tab/Enter). F5 obnoví disky, Esc ukončí.",
+  "Tui.Dashboard.Hint": "Vyberte obrazovku vlevo a stiskněte Otevřít (myš nebo Tab/Enter). F5 obnoví disky, Esc ukončí, Ctrl+P hledá obrazovku.",
   "Tui.Dashboard.Loaded": "Načteno {0} disků",
   "Tui.Dashboard.Navigation": "Navigace",
   "Tui.Dashboard.NoDiskSelected": "Žádný disk k dispozici — obnovte detekci.",
@@ -3536,5 +3536,7 @@
   "Tui.Settings.Theme.Auto": "Automaticky (prostředí)",
   "Tui.Settings.Theme.Dark": "Tmavý",
   "Tui.Settings.Theme.Light": "Světlý",
-  "Tui.Settings.Theme.HighContrast": "Vysoký kontrast"
+  "Tui.Settings.Theme.HighContrast": "Vysoký kontrast",
+  "Tui.Dashboard.Search": "Hledat obrazovku (Ctrl+P)",
+  "Tui.Dashboard.NoMatch": "Žádná obrazovka neodpovídá"
 }

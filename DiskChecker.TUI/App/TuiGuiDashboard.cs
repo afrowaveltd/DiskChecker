@@ -48,18 +48,64 @@ public enum TuiDashboardShortcut
 {
     None,
     Refresh,
-    Exit
+    Exit,
+    CommandPalette
 }
 
-/// <summary>Maps terminal key codes to dashboard actions (F5 = refresh, Esc = exit).</summary>
+/// <summary>One screen entry shown by the dashboard command palette / navigation filter.</summary>
+public sealed record TuiCommandPaletteEntry(string Id, string Label);
+
+/// <summary>Pure accent-insensitive filtering for the dashboard command palette.</summary>
+public static class TuiCommandPalette
+{
+    public static IReadOnlyList<TuiCommandPaletteEntry> Filter(
+        IReadOnlyList<TuiCommandPaletteEntry> entries, string? query)
+    {
+        if (entries == null || entries.Count == 0) return Array.Empty<TuiCommandPaletteEntry>();
+        if (string.IsNullOrWhiteSpace(query)) return entries;
+
+        var needle = Normalize(query);
+        if (needle.Length == 0) return entries;
+
+        return entries
+            .Where(entry => Normalize(entry.Label).Contains(needle, StringComparison.Ordinal) ||
+                            Normalize(entry.Id).Contains(needle, StringComparison.Ordinal))
+            .ToArray();
+    }
+
+    private static string Normalize(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var decomposed = value.Trim().ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
+        var builder = new System.Text.StringBuilder(decomposed.Length);
+        foreach (var ch in decomposed)
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch) !=
+                System.Globalization.UnicodeCategory.NonSpacingMark)
+            {
+                builder.Append(ch);
+            }
+        }
+        return builder.ToString();
+    }
+}
+
+/// <summary>Maps terminal key codes to dashboard actions (F5 = refresh, Esc = exit, Ctrl+P = palette).</summary>
 public static class TuiDashboardShortcuts
 {
-    public static TuiDashboardShortcut Map(Terminal.Gui.Drivers.KeyCode keyCode) => keyCode switch
+    public static TuiDashboardShortcut Map(Terminal.Gui.Drivers.KeyCode keyCode)
     {
-        Terminal.Gui.Drivers.KeyCode.F5 => TuiDashboardShortcut.Refresh,
-        Terminal.Gui.Drivers.KeyCode.Esc => TuiDashboardShortcut.Exit,
-        _ => TuiDashboardShortcut.None
-    };
+        var ctrlMask = Terminal.Gui.Drivers.KeyCode.CtrlMask;
+        if ((keyCode & ctrlMask) != 0 && (keyCode & ~ctrlMask) == Terminal.Gui.Drivers.KeyCode.P)
+            return TuiDashboardShortcut.CommandPalette;
+
+        return keyCode switch
+        {
+            Terminal.Gui.Drivers.KeyCode.F5 => TuiDashboardShortcut.Refresh,
+            Terminal.Gui.Drivers.KeyCode.Esc => TuiDashboardShortcut.Exit,
+            _ => TuiDashboardShortcut.None
+        };
+    }
 }
 
 /// <summary>Mapping of semantic theme variants to Terminal.Gui's 16/TrueColor names.</summary>
@@ -293,17 +339,30 @@ public static class TuiGuiDashboard
         window.Add(header);
 
         var wide = TuiDashboardLayout.IsWide(Math.Max(TuiDashboardLayout.MinimumWidth, context.Io.Width));
+        var navWidth = wide ? Dim.Absolute(TuiDashboardLayout.ComputeColumns(context.Io.Width).NavigationColumns) : Dim.Fill();
+        var allNavigation = state.Navigation
+            .Select(item => new TuiCommandPaletteEntry(item.Id, item.Label))
+            .ToArray();
+        IReadOnlyList<TuiCommandPaletteEntry> currentNavigation = allNavigation;
+        var searchField = new TextField
+        {
+            Title = context.L("Tui.Dashboard.Search"),
+            X = 0, Y = 1,
+            Width = navWidth,
+            Height = 1,
+            CanFocus = true
+        };
         var navigation = new ListView
         {
             Title = context.L("Tui.Dashboard.Navigation"),
-            X = 0, Y = 1,
-            Width = wide ? Dim.Absolute(TuiDashboardLayout.ComputeColumns(context.Io.Width).NavigationColumns) : Dim.Fill(),
-            Height = wide ? Dim.Fill(2) : Dim.Percent(35),
+            X = 0, Y = 2,
+            Width = navWidth,
+            Height = wide ? Dim.Fill(3) : Dim.Percent(35),
             CanFocus = true
         };
-        navigation.SetSource(new ObservableCollection<string>(
-            state.Navigation.Select(item => item.Label)));
+        navigation.SetSource(new ObservableCollection<string>(allNavigation.Select(item => item.Label)));
         navigation.SelectedItem = 0;
+        window.Add(searchField);
         window.Add(navigation);
 
         var contentX = wide ? Pos.Right(navigation) : 0;
@@ -400,17 +459,33 @@ public static class TuiGuiDashboard
         };
         window.Add(actions);
 
+        void OpenSelected()
+        {
+            var index = navigation.SelectedItem ?? 0;
+            if (index >= 0 && index < currentNavigation.Count)
+                chooseScreen(currentNavigation[index].Id);
+        }
+
+        void UpdateNavigation()
+        {
+            currentNavigation = TuiCommandPalette.Filter(allNavigation, searchField.Text);
+            navigation.SetSource(new ObservableCollection<string>(currentNavigation.Count == 0
+                ? new[] { context.L("Tui.Dashboard.NoMatch") }
+                : currentNavigation.Select(item => item.Label)));
+            navigation.SelectedItem = currentNavigation.Count == 0 ? null : 0;
+            app.LayoutAndDraw();
+        }
+
+        searchField.ValueChanged += (_, _) => UpdateNavigation();
+        searchField.Accepted += (_, _) => OpenSelected();
+        navigation.Accepted += (_, _) => OpenSelected();
+
         var openButton = new Button
         {
             Text = context.L("Tui.Dashboard.Open"),
             X = 1, Y = 0, IsDefault = true
         };
-        openButton.Accepted += (_, _) =>
-        {
-            var index = navigation.SelectedItem ?? 0;
-            if (index >= 0 && index < state.Navigation.Count)
-                chooseScreen(state.Navigation[index].Id);
-        };
+        openButton.Accepted += (_, _) => OpenSelected();
         var refreshButton = new Button
         {
             Text = context.L("Tui.Dashboard.Refresh"),
@@ -470,6 +545,11 @@ public static class TuiGuiDashboard
                 case TuiDashboardShortcut.Exit:
                     key.Handled = true;
                     exit();
+                    break;
+                case TuiDashboardShortcut.CommandPalette:
+                    key.Handled = true;
+                    searchField.SetFocus();
+                    app.LayoutAndDraw();
                     break;
             }
         };
