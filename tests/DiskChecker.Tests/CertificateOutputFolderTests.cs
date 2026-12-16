@@ -57,6 +57,43 @@ public sealed class CertificateOutputFolderTests
     }
 
     [Fact]
+    public async Task ConstructorDoesNotBlockOnSettingsAndPdfAwaitsPathAsynchronously()
+    {
+        var root = Directory.CreateTempSubdirectory("diskchecker-cert-async-").FullName;
+        try
+        {
+            var settings = Substitute.For<ISettingsService>();
+            var pending = new TaskCompletionSource<string?>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            settings.GetCertificatePathAsync().Returns(_ => pending.Task);
+
+            // Construction must return immediately; the old sync-over-async lookup would block here.
+            var generator = new CertificateGenerator(settingsService: settings);
+            var certificate = new DiskCertificate
+            {
+                CertificateNumber = "ASYNC-CHECK",
+                SerialNumber = "SYNTH-ASYNC-1",
+                DiskModel = "Synthetic test drive",
+                Grade = "A",
+                Score = 100,
+                GeneratedAt = DateTime.UtcNow
+            };
+
+            var export = generator.GeneratePdfAsync(certificate);
+            Assert.False(export.IsCompleted);
+            pending.SetResult(root);
+
+            var pdf = await export;
+            Assert.Equal(Path.Combine(root, "Certificates"), Path.GetDirectoryName(pdf));
+            Assert.True(File.Exists(pdf));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task CustomCertificatePathSurvivesSettingsRestartAndReset()
     {
         var root = Directory.CreateTempSubdirectory("diskchecker-settings-cert-").FullName;

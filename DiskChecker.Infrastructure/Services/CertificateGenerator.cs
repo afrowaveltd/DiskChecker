@@ -26,8 +26,6 @@ public class CertificateGenerator : ICertificateGenerator
     private readonly ILogger<CertificateGenerator>? _logger;
     private readonly ISettingsService? _settingsService;
     private readonly ILocaleProvider? _locale;
-    private readonly string _labelsDirectory;
-    private readonly string _chartCacheDirectory;
 
     // Chart rendering constants
     private const int MaxChartPoints = 512;
@@ -49,23 +47,17 @@ public class CertificateGenerator : ICertificateGenerator
         _logger = logger;
         _settingsService = settingsService;
         _locale = locale;
-
-        var basePath = GetCertificateBasePath();
-        _labelsDirectory = Path.Combine(basePath, "Labels");
-        _chartCacheDirectory = Path.Combine(basePath, "ChartCache");
-
-        Directory.CreateDirectory(_labelsDirectory);
-        Directory.CreateDirectory(_chartCacheDirectory);
-
-        TryAssignOwnershipToSudoUser(_labelsDirectory);
-        TryAssignOwnershipToSudoUser(_chartCacheDirectory);
     }
 
-    private string GetCertificateBasePath()
+    /// <summary>
+    /// Resolves the persisted destination without blocking: called from async export paths
+    /// so a slow settings provider can never deadlock construction or UI threads.
+    /// </summary>
+    private async Task<string> ResolveCertificateBasePathAsync()
     {
         if (_settingsService != null)
         {
-            var customPath = _settingsService.GetCertificatePathAsync().GetAwaiter().GetResult();
+            var customPath = await _settingsService.GetCertificatePathAsync().ConfigureAwait(false);
             // Never silently fall back to the elevated account's profile when the configured
             // destination is temporarily missing or inaccessible. Export should fail explicitly.
             if (!string.IsNullOrWhiteSpace(customPath))
@@ -363,7 +355,7 @@ public class CertificateGenerator : ICertificateGenerator
 
         // Resolve per export: the user can change the folder while the application is running.
         // A singleton generator must not retain the old administrator-profile destination.
-        var certificateRoot = GetCertificateBasePath();
+        var certificateRoot = await ResolveCertificateBasePathAsync().ConfigureAwait(false);
         if (!Directory.Exists(certificateRoot))
             throw new DirectoryNotFoundException($"Certificate destination is unavailable: {certificateRoot}");
         var certificatesDirectory = Path.Combine(certificateRoot, "Certificates");
@@ -410,7 +402,7 @@ public class CertificateGenerator : ICertificateGenerator
     public async Task<string> GenerateCombinedPdfAsync(IReadOnlyList<DiskCertificate> certificates)
     {
         CombinedCertificatePolicy.Validate(certificates);
-        var root = GetCertificateBasePath();
+        var root = await ResolveCertificateBasePathAsync().ConfigureAwait(false);
         if (!Directory.Exists(root))
             throw new DirectoryNotFoundException($"Certificate destination is unavailable: {root}");
 
@@ -2219,17 +2211,24 @@ public class CertificateGenerator : ICertificateGenerator
         return raw.HasValue ? (int?)raw.Value : null;
     }
 
-    public Task<string?> GenerateAndStoreChartImageAsync(TestSession session, CancellationToken cancellationToken = default)
+    public async Task<string?> GenerateAndStoreChartImageAsync(TestSession session, CancellationToken cancellationToken = default)
     {
         if (session.WriteSamples.Count == 0 && session.ReadSamples.Count == 0)
-            return Task.FromResult<string?>(null);
+            return null;
 
-        return Task.Run(() =>
+        var basePath = await ResolveCertificateBasePathAsync().ConfigureAwait(false);
+        if (!Directory.Exists(basePath))
+            return null;
+        var chartCacheDirectory = Path.Combine(basePath, "ChartCache");
+        Directory.CreateDirectory(chartCacheDirectory);
+        TryAssignOwnershipToSudoUser(chartCacheDirectory);
+
+        return await Task.Run(() =>
         {
             try
             {
                 var fileName = $"chart_{session.SessionId:N}.png";
-                var filePath = Path.Combine(_chartCacheDirectory, fileName);
+                var filePath = Path.Combine(chartCacheDirectory, fileName);
 
                 RenderChartImage(session, filePath);
                 return filePath;
@@ -2239,7 +2238,7 @@ public class CertificateGenerator : ICertificateGenerator
                 _logger?.LogWarning(ex, "Failed to generate chart image for session {SessionId}", session.SessionId);
                 return null;
             }
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     private static void RenderChartImage(TestSession session, string filePath)
@@ -2322,11 +2321,17 @@ public class CertificateGenerator : ICertificateGenerator
         return GenerateAndStoreChartImageAsync(session, cancellationToken);
     }
 
-    public Task<string> GenerateLabelAsync(DiskCertificate certificate)
+    public async Task<string> GenerateLabelAsync(DiskCertificate certificate)
     {
         ArgumentNullException.ThrowIfNull(certificate);
+        var basePath = await ResolveCertificateBasePathAsync().ConfigureAwait(false);
+        if (!Directory.Exists(basePath))
+            throw new DirectoryNotFoundException($"Certificate destination is unavailable: {basePath}");
+        var labelsDirectory = Path.Combine(basePath, "Labels");
+        Directory.CreateDirectory(labelsDirectory);
+        TryAssignOwnershipToSudoUser(labelsDirectory);
 
-        return Task.Run(() =>
+        return await Task.Run(() =>
         {
             if (string.IsNullOrWhiteSpace(certificate.CertificateNumber))
                 certificate.CertificateNumber = $"TMP-{DateTime.UtcNow:yyyyMMddHHmmss}";
@@ -2334,7 +2339,7 @@ public class CertificateGenerator : ICertificateGenerator
             var safeSerial = SanitizeFileName(certificate.SerialNumber ?? "NOSN");
             var datePart = certificate.GeneratedAt.ToString("yyyyMMdd");
             var fileName = $"{safeSerial}_{datePart}_label.png";
-            var filePath = Path.Combine(_labelsDirectory, fileName);
+            var filePath = Path.Combine(labelsDirectory, fileName);
 
             const int labelWidth = 600;
             const int labelHeight = 300;

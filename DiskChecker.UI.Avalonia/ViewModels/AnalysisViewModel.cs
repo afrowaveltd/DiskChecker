@@ -75,7 +75,9 @@ public partial class AnalysisViewModel : ViewModelBase
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _smartTrendService = smartTrendService ?? throw new ArgumentNullException(nameof(smartTrendService));
 
-        RefreshWorkspaceCommand = new AsyncRelayCommand(LoadWorkspaceAsync, () => !IsLoadingAnalysis);
+        RefreshWorkspaceCommand = new AsyncRelayCommand(
+            cancellationToken => LoadWorkspaceAsync(cancellationToken),
+            () => !IsLoadingAnalysis);
         LoadSelectedAnalysisCommand = new AsyncRelayCommand(LoadSelectedAnalysisAsync, () => SelectedSummary != null && !IsLoadingAnalysis);
         SelectSummaryCommand = new RelayCommand<TestAnalysisSummary>(SelectSummary);
         SelectAnomalyCommand = new RelayCommand<AnalysisAnomalyListItem>(SelectAnomaly);
@@ -633,7 +635,9 @@ public partial class AnalysisViewModel : ViewModelBase
 
     private void UpdateAnalysisBusyState() => IsLoadingAnalysis = _isLoadingWorkspace || _isLoadingSelection;
 
-    private async Task LoadWorkspaceAsync()
+    private Task LoadWorkspaceAsync() => LoadWorkspaceAsync(CancellationToken.None);
+
+    private async Task LoadWorkspaceAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -644,7 +648,8 @@ public partial class AnalysisViewModel : ViewModelBase
             var all = new ObservableCollection<TestAnalysisSummary>();
             foreach (var card in cards.OrderBy(c => c.ModelName))
             {
-                var summaries = await _analysisDataService.GetDiskAnalysisSummariesAsync(card.Id);
+                cancellationToken.ThrowIfCancellationRequested();
+                var summaries = await _analysisDataService.GetDiskAnalysisSummariesAsync(card.Id, cancellationToken);
                 foreach (var summary in summaries)
                     all.Add(summary);
             }
