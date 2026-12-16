@@ -169,6 +169,15 @@ Pravidla:
    a výkonové porovnání; nativní režim je read-only, více disků (2–5) a klasický detailní
    výkon zůstávají přes tlačítko Klasické akce; `TuiComparisonModel` čistě filtruje a
    formátuje; testy `TuiComparisonNativeTests` (4/4), celá TUI sada 376/376.
+   **Nativní analýza měření:** `TuiGuiAnalysis` asynchronně načítá reálné uložené měření
+   (`ITestAnalysisDataService`), filtruje podle disku/sériového čísla/typu/známky,
+   zobrazuje řádky a detail: disk/sériové číslo, typ/známku/skóre/trvání, počty telemetrie/
+   anomálií/stallů/seek vzorků, SMART souhrn a trendy (`SmartTrendService`), top anomálie
+   (fáze, rozsah %, průměr/max rychlost, odchylka, závažnost, typ defektu) a top stally
+   (fáze, rozsah %, trvání, bajty); chybějící data jsou výslovně nedostupná/`N/A`; grafy,
+   zoom a detail událostí zůstávají v klasickém Analysis přes tlačítko Klasické akce;
+   `TuiAnalysisModel` čistě filtruje a formátuje; testy `TuiAnalysisNativeTests` (4/4),
+   celá TUI sada 380/380.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
