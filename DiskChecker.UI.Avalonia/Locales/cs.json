@@ -3718,5 +3718,22 @@
   "Quality.Ceiling.PendingOrMediaErrors": "Byly hlášeny čekající realokační sektory, neopravitelné chyby nebo chyby média (známka snížena na E).",
   "Quality.Ceiling.HddReallocated": "Počet realokovaných sektorů dosáhl {0} (známka snížena na E).",
   "Quality.Ceiling.HddAge": "Počet hodin běhu {0} překračuje 45 000 (známka snížena na D).",
-  "Quality.Ceiling.SsdWear": "Opotřebení SSD {0} % / dostupná rezerva {1} % (známka snížena na {2})."
+  "Quality.Ceiling.SsdWear": "Opotřebení SSD {0} % / dostupná rezerva {1} % (známka snížena na {2}).",
+  "Main.UnknownOs": "Neznámý OS",
+  "Main.Navigating.CertificateBrowser": "Naviguji na prohlížeč certifikátů...",
+  "Main.Navigating.Backup": "Naviguji na zálohování...",
+  "Main.Navigating.Restore": "Naviguji na obnovu záloh...",
+  "Main.Navigating.DiskSelection": "Naviguji na výběr disků...",
+  "Main.Navigating.DiskCards": "Naviguji na karty disků...",
+  "Main.Navigating.SurfaceTest": "Naviguji na test povrchu...",
+  "Main.Navigating.SmartCheck": "Naviguji na SMART kontrolu...",
+  "Main.Navigating.SeekTest": "Naviguji na seek test...",
+  "Main.Navigating.AbsoluteDestructiveTest": "Naviguji na absolutní destruktivní test...",
+  "Main.Navigating.SafeDestructiveTest": "Naviguji na bezpečný destruktivní test...",
+  "Main.Navigating.Analysis": "Naviguji na analýzu...",
+  "Main.Navigating.DiskComparison": "Naviguji na porovnání disků...",
+  "Main.Navigating.Report": "Naviguji na report...",
+  "Main.Navigating.History": "Naviguji na historii...",
+  "Main.Navigating.Settings": "Naviguji na nastavení...",
+  "Main.Navigating.ExportImport": "Naviguji na export/import dat..."
 }

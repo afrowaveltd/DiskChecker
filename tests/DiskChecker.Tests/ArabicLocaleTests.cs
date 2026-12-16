@@ -80,6 +80,31 @@ public sealed class ArabicLocaleTests
     }
 
     [Fact]
+    public void MainWindowNavigationAndUnknownOsKeysExistInAllLocales()
+    {
+        string[] required =
+        {
+            "Main.UnknownOs", "Main.Navigating.CertificateBrowser", "Main.Navigating.Backup",
+            "Main.Navigating.Restore", "Main.Navigating.DiskSelection", "Main.Navigating.DiskCards",
+            "Main.Navigating.SurfaceTest", "Main.Navigating.SmartCheck", "Main.Navigating.SeekTest",
+            "Main.Navigating.AbsoluteDestructiveTest", "Main.Navigating.SafeDestructiveTest",
+            "Main.Navigating.Analysis", "Main.Navigating.DiskComparison", "Main.Navigating.Report",
+            "Main.Navigating.History", "Main.Navigating.Settings", "Main.Navigating.ExportImport"
+        };
+        foreach (var language in new[] { "cs", "en", "ar" })
+        {
+            var locale = new LocaleService();
+            locale.SetLocale(language);
+            foreach (var key in required)
+            {
+                var value = locale.Get(key);
+                Assert.False(string.IsNullOrWhiteSpace(value), language + ":" + key);
+                Assert.DoesNotContain("[[", value, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
     public void LocaleServiceExposesRealArabicLocaleAndRtlFlow()
     {
         var locale = new LocaleService();

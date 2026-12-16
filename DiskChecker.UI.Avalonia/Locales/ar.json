@@ -3718,5 +3718,22 @@
   "Quality.Ceiling.PendingOrMediaErrors": "تم الإبلاغ عن قطاعات معاد تخصيصها معلّقة أو أخطاء غير قابلة للتصحيح أو أخطاء وسائط (تم تحديد التقدير عند E).",
   "Quality.Ceiling.HddReallocated": "بلغ عدد القطاعات المعاد تخصيصها {0} (تم تحديد التقدير عند E).",
   "Quality.Ceiling.HddAge": "ساعات التشغيل {0} تتجاوز 45,000 (تم تحديد التقدير عند D).",
-  "Quality.Ceiling.SsdWear": "استهلاك SSD {0} % / الاحتياطي المتاح {1} % (تم تحديد التقدير عند {2})."
+  "Quality.Ceiling.SsdWear": "استهلاك SSD {0} % / الاحتياطي المتاح {1} % (تم تحديد التقدير عند {2}).",
+  "Main.UnknownOs": "نظام تشغيل غير معروف",
+  "Main.Navigating.CertificateBrowser": "جارٍ الانتقال إلى متصفح الشهادات...",
+  "Main.Navigating.Backup": "جارٍ الانتقال إلى النسخ الاحتياطي...",
+  "Main.Navigating.Restore": "جارٍ الانتقال إلى الاستعادة...",
+  "Main.Navigating.DiskSelection": "جارٍ الانتقال إلى اختيار الأقراص...",
+  "Main.Navigating.DiskCards": "جارٍ الانتقال إلى بطاقات الأقراص...",
+  "Main.Navigating.SurfaceTest": "جارٍ الانتقال إلى اختبار السطح...",
+  "Main.Navigating.SmartCheck": "جارٍ الانتقال إلى فحص SMART...",
+  "Main.Navigating.SeekTest": "جارٍ الانتقال إلى اختبار البحث...",
+  "Main.Navigating.AbsoluteDestructiveTest": "جارٍ الانتقال إلى الاختبار التدميري المطلق...",
+  "Main.Navigating.SafeDestructiveTest": "جارٍ الانتقال إلى الاختبار التدميري الآمن...",
+  "Main.Navigating.Analysis": "جارٍ الانتقال إلى التحليل...",
+  "Main.Navigating.DiskComparison": "جارٍ الانتقال إلى مقارنة الأقراص...",
+  "Main.Navigating.Report": "جارٍ الانتقال إلى التقرير...",
+  "Main.Navigating.History": "جارٍ الانتقال إلى السجل...",
+  "Main.Navigating.Settings": "جارٍ الانتقال إلى الإعدادات...",
+  "Main.Navigating.ExportImport": "جارٍ الانتقال إلى تصدير/استيراد البيانات..."
 }

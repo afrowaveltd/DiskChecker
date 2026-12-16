@@ -3718,5 +3718,22 @@
   "Quality.Ceiling.PendingOrMediaErrors": "Pending reallocated sectors, uncorrectable errors or media errors were reported (grade capped at E).",
   "Quality.Ceiling.HddReallocated": "Reallocated sector count reached {0} (grade capped at E).",
   "Quality.Ceiling.HddAge": "Power-on hours {0} exceed 45,000 (grade capped at D).",
-  "Quality.Ceiling.SsdWear": "SSD wear {0} % / available spare {1} % (grade capped at {2})."
+  "Quality.Ceiling.SsdWear": "SSD wear {0} % / available spare {1} % (grade capped at {2}).",
+  "Main.UnknownOs": "Unknown OS",
+  "Main.Navigating.CertificateBrowser": "Navigating to certificate browser...",
+  "Main.Navigating.Backup": "Navigating to backup...",
+  "Main.Navigating.Restore": "Navigating to restore...",
+  "Main.Navigating.DiskSelection": "Navigating to disk selection...",
+  "Main.Navigating.DiskCards": "Navigating to disk cards...",
+  "Main.Navigating.SurfaceTest": "Navigating to surface test...",
+  "Main.Navigating.SmartCheck": "Navigating to SMART check...",
+  "Main.Navigating.SeekTest": "Navigating to seek test...",
+  "Main.Navigating.AbsoluteDestructiveTest": "Navigating to absolute destructive test...",
+  "Main.Navigating.SafeDestructiveTest": "Navigating to safe destructive test...",
+  "Main.Navigating.Analysis": "Navigating to analysis...",
+  "Main.Navigating.DiskComparison": "Navigating to disk comparison...",
+  "Main.Navigating.Report": "Navigating to report...",
+  "Main.Navigating.History": "Navigating to history...",
+  "Main.Navigating.Settings": "Navigating to settings...",
+  "Main.Navigating.ExportImport": "Navigating to data export/import..."
 }
