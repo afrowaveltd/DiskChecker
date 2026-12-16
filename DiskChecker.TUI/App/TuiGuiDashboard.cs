@@ -154,11 +154,19 @@ public static class TuiGuiTheme
     };
 }
 
+/// <summary>Unicode/ASCII glyphs used by dashboard rows and status lines.</summary>
+public static class TuiDashboardFormats
+{
+    public static string Separator(bool unicode) => unicode ? " · " : " | ";
+    public static string StatusDot(bool unicode) => unicode ? "●" : "*";
+    public static string TitleSeparator(bool unicode) => unicode ? " — " : " - ";
+}
+
 /// <summary>Builds dashboard state rows from real detection output (never synthetic measurements).</summary>
 public static class TuiDashboardModel
 {
     public static IReadOnlyList<TuiDashboardDisk> BuildRows(
-        IEnumerable<CoreDriveInfo> drives, string systemDiskFlag)
+        IEnumerable<CoreDriveInfo> drives, string systemDiskFlag, bool unicode = true)
     {
         var rows = new List<TuiDashboardDisk>();
         foreach (var drive in drives)
@@ -178,9 +186,9 @@ public static class TuiDashboardModel
     }
 
     public static TuiDashboardState Create(
-        TuiContext context, IReadOnlyList<CoreDriveInfo> drives, string status)
+        TuiContext context, IReadOnlyList<CoreDriveInfo> drives, string status, bool unicode = true)
     {
-        var rows = BuildRows(drives, context.L("Tui.Dashboard.SystemDisk"));
+        var rows = BuildRows(drives, context.L("Tui.Dashboard.SystemDisk"), unicode);
         var navigation = new List<(string Id, string Label)>
         {
             (ScreenIds.DiskSelection, context.L("Nav.DiskSelection")),
@@ -201,14 +209,14 @@ public static class TuiDashboardModel
             (ScreenIds.About, context.L("Nav.About"))
         };
         return new TuiDashboardState(drives, rows, navigation, status,
-            context.SystemInfo.OsName + " · " + context.SystemInfo.RuntimeInfo);
+            context.SystemInfo.OsName + TuiDashboardFormats.Separator(unicode) + context.SystemInfo.RuntimeInfo);
     }
 
     /// <summary>
     /// Formats the selected disk's real detected metadata. Unknown values are shown as N/A;
     /// no temperature, speed or SMART health is invented when unavailable.
     /// </summary>
-    public static string FormatDetail(CoreDriveInfo? drive, TuiContext context, SmartaData? smart = null)
+    public static string FormatDetail(CoreDriveInfo? drive, TuiContext context, SmartaData? smart = null, bool unicode = true)
     {
         if (drive == null)
         {
@@ -241,7 +249,7 @@ public static class TuiDashboardModel
             context.L("Tui.Dashboard.Detail.Bus", TuiFormats.BusTypeDisplay(drive)),
             context.L("Tui.Dashboard.Detail.Serial", serial),
             context.L("Tui.Dashboard.Detail.Firmware", firmware),
-            context.L("Tui.Dashboard.Detail.Smart", smartSupported) + " · " +
+            context.L("Tui.Dashboard.Detail.Smart", smartSupported) + TuiDashboardFormats.Separator(unicode) +
                 context.L("Tui.Dashboard.Detail.Volumes", drive.Volumes?.Count ?? 0),
             context.L("Tui.Dashboard.Detail.Flags", flagsText)
         };
@@ -259,7 +267,7 @@ public static class TuiDashboardModel
             var powerOn = smart.PowerOnHours.HasValue
                 ? smart.PowerOnHours.Value.ToString(CultureInfo.InvariantCulture)
                 : "N/A";
-            var smartSummary = string.Join(" · ",
+            var smartSummary = string.Join(TuiDashboardFormats.Separator(unicode),
                 context.L("Tui.Dashboard.Detail.Temperature", TuiFormats.Temperature(smart.Temperature)),
                 context.L("Tui.Dashboard.Detail.Health", health),
                 context.L("Tui.Dashboard.Detail.PowerOn", powerOn));
@@ -301,7 +309,7 @@ public static class TuiGuiDashboard
         string? chosenScreen = null;
         try
         {
-            var state = TuiDashboardModel.Create(context, drives, status);
+            var state = TuiDashboardModel.Create(context, drives, status, TuiThemeManager.SupportsUnicode);
             window = BuildWindow(context, state, app,
                 target => { chosenScreen = target; if (window != null) app.RequestStop(window); },
                 () => { if (window != null) app.RequestStop(window); });
@@ -325,7 +333,7 @@ public static class TuiGuiDashboard
         var scheme = TuiGuiTheme.ToTerminalScheme(palette);
         var window = new Window
         {
-            Title = $"DiskChecker {context.SystemInfo.AppVersion} — {context.L("Tui.Dashboard.Title")}",
+            Title = $"DiskChecker {context.SystemInfo.AppVersion}{TuiDashboardFormats.TitleSeparator(TuiThemeManager.SupportsUnicode)}{context.L("Tui.Dashboard.Title")}",
             X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill()
         };
         window.SetScheme(scheme);
@@ -389,7 +397,8 @@ public static class TuiGuiDashboard
         {
             X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(55),
             Text = TuiDashboardModel.FormatDetail(
-                state.Drives.Count == 0 ? null : state.Drives[0], context)
+                state.Drives.Count == 0 ? null : state.Drives[0], context,
+                unicode: TuiThemeManager.SupportsUnicode)
         };
         var smartGeneration = 0;
         CancellationTokenSource? smartCts = null;
@@ -402,7 +411,7 @@ public static class TuiGuiDashboard
             var generation = ++smartGeneration;
             smartCts?.Cancel();
             smartCts = null;
-            detail.Text = TuiDashboardModel.FormatDetail(drive, context);
+            detail.Text = TuiDashboardModel.FormatDetail(drive, context, unicode: TuiThemeManager.SupportsUnicode);
             app.LayoutAndDraw();
 
             if (drive == null || !drive.SupportsSmart ||
@@ -422,7 +431,7 @@ public static class TuiGuiDashboard
                     app.Invoke(() =>
                     {
                         if (generation != smartGeneration) return;
-                        detail.Text = TuiDashboardModel.FormatDetail(drive, context, smart);
+                        detail.Text = TuiDashboardModel.FormatDetail(drive, context, smart, TuiThemeManager.SupportsUnicode);
                         app.LayoutAndDraw();
                     });
                 }
@@ -438,11 +447,12 @@ public static class TuiGuiDashboard
         }
         void SetDiskRows(IReadOnlyList<TuiDashboardDisk> rows)
         {
+            var sep = TuiDashboardFormats.Separator(TuiThemeManager.SupportsUnicode);
             var items = rows.Count == 0
                 ? new ObservableCollection<string> { context.L("Tui.Dashboard.Empty") }
                 : new ObservableCollection<string>(rows.Select(row =>
-                    $"{row.Name} · {row.Path} · {row.Capacity} · {row.Serial}" +
-                    (string.IsNullOrEmpty(row.Flags) ? "" : $" · {row.Flags}")));
+                    $"{row.Name}{sep}{row.Path}{sep}{row.Capacity}{sep}{row.Serial}" +
+                    (string.IsNullOrEmpty(row.Flags) ? "" : $"{sep}{row.Flags}")));
             diskList.SetSource(items);
             diskList.SelectedItem = rows.Count == 0 ? null : 0;
         }
@@ -527,9 +537,11 @@ public static class TuiGuiDashboard
         exitButton.Accepted += (_, _) => exit();
         actions.Add(openButton, refreshButton, themeButton, exitButton);
 
+        var statusDot = TuiDashboardFormats.StatusDot(TuiThemeManager.SupportsUnicode);
+        var statusSep = TuiThemeManager.SupportsUnicode ? "   ·   " : "   |   ";
         var statusLabel = new Label
         {
-            Text = "● " + state.Status + "   ·   " + state.StatusDetail,
+            Text = statusDot + " " + state.Status + statusSep + state.StatusDetail,
             X = 1, Y = Pos.Bottom(actions), Width = Dim.Fill(1), Height = 1
         };
         window.Add(statusLabel);
@@ -568,11 +580,12 @@ public static class TuiGuiDashboard
                     {
                         var next = TuiDashboardModel.Create(context, refreshed,
                             refreshed.Count == 0 ? context.L("Tui.Dashboard.Empty")
-                                : context.L("Tui.Dashboard.Loaded", refreshed.Count));
+                                : context.L("Tui.Dashboard.Loaded", refreshed.Count),
+                            TuiThemeManager.SupportsUnicode);
                         currentDrives = next.Drives;
                         SetDiskRows(next.Rows);
                         UpdateDetail();
-                        statusLabel.Text = "● " + next.Status + "   ·   " + next.StatusDetail;
+                        statusLabel.Text = statusDot + " " + next.Status + statusSep + next.StatusDetail;
                         app.LayoutAndDraw();
                     });
                 }
@@ -580,7 +593,7 @@ public static class TuiGuiDashboard
                 {
                     app.Invoke(() =>
                     {
-                        statusLabel.Text = "● " + context.L("Tui.Dashboard.DetectFailed", ex.Message);
+                        statusLabel.Text = statusDot + " " + context.L("Tui.Dashboard.DetectFailed", ex.Message);
                         app.LayoutAndDraw();
                     });
                 }

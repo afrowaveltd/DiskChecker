@@ -184,6 +184,28 @@ public sealed class TuiDashboardTests
     }
 
     [Fact]
+    public void AsciiFallbackUsesPlainDashboardGlyphsAndSeparators()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var drive = new CoreDriveInfo
+        {
+            Name = "Synthetic SSD", Path = "/dev/synth0", TotalSize = 1024L * 1024 * 1024,
+            SupportsSmart = true, IsSystemDisk = true, IsRemovable = true, IsSolidState = true
+        };
+
+        Assert.Equal(" | ", TuiDashboardFormats.Separator(unicode: false));
+        Assert.Equal("*", TuiDashboardFormats.StatusDot(unicode: false));
+        Assert.Equal(" - ", TuiDashboardFormats.TitleSeparator(unicode: false));
+        Assert.Equal(" · ", TuiDashboardFormats.Separator(unicode: true));
+
+        var asciiDetail = TuiDashboardModel.FormatDetail(drive, harness.Context, smart: null, unicode: false);
+        var unicodeDetail = TuiDashboardModel.FormatDetail(drive, harness.Context, smart: null, unicode: true);
+        Assert.Contains(" | ", asciiDetail);
+        Assert.DoesNotContain(" · ", asciiDetail);
+        Assert.Contains(" · ", unicodeDetail);
+    }
+
+    [Fact]
     public void Options_ParseClassicFlag()
     {
         var options = TuiOptions.Parse(new[] { "--classic" });
