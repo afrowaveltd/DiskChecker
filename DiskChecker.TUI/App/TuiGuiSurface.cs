@@ -253,6 +253,7 @@ public static class TuiGuiSurface
 
         void FinishRun(CancellationTokenSource cts)
         {
+            TuiMeasurementActivityTracker.Complete();
             if (ReferenceEquals(runningCts, cts))
                 runningCts = null;
             cts.Dispose();
@@ -319,6 +320,7 @@ public static class TuiGuiSurface
             var options = new TuiSurfaceTestOptions(TuiSurfaceOperation.ReadScan, Megabyte, maxBytes);
             var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runningCts = runCts;
+            TuiMeasurementActivityTracker.Start(context.L("Tui.Surface.Title"), disk.Name);
             series.Clear();
             progressState.Reset();
             lastReport = null;
@@ -335,6 +337,8 @@ public static class TuiGuiSurface
                     var reporter = new Progress<SurfaceTestProgress>(update =>
                     {
                         progressState.Update(update);
+                        TuiMeasurementActivityTracker.Report(
+                            update.PercentComplete, update.Phase, update.CurrentThroughputMbps);
                         series.Add(update.CurrentThroughputMbps > 0 ? update.CurrentThroughputMbps : null);
                     });
                     var report = await runner.RunAsync(disk.Path, disk.TotalSize, options, reporter, runCts.Token)

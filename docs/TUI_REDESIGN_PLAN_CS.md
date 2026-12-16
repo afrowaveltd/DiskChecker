@@ -186,6 +186,13 @@ Pravidla:
    s výběrem složek, potvrzení a průběhu) zůstává v klasickém Backup přes tlačítko
    Klasické akce; `TuiBackupModel` čistě formátuje; testy `TuiBackupNativeTests` (4/4),
    celá TUI sada 384/384.
+   **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
+   mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
+   Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`
+   formátuje `Živé měření: …` s `N/A` pro chybějící hodnoty a `žádné aktivní měření` bez
+   běhu; dashboard panel 1× za sekundu aktualizuje přes `Application.AddTimeout`; tracker se
+   čistí při dokončení/zrušení/chybě; testy `TuiMeasurementActivityTests` (3/3), celá TUI
+   sada 388/388.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.

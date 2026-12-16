@@ -303,6 +303,7 @@ public static class TuiGuiSeek
 
         void FinishRun(CancellationTokenSource cts)
         {
+            TuiMeasurementActivityTracker.Complete();
             if (ReferenceEquals(runningCts, cts))
                 runningCts = null;
             cts.Dispose();
@@ -396,6 +397,7 @@ public static class TuiGuiSeek
             var request = TuiSeekModel.BuildRequest(disk, recommendation);
             var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runningCts = runCts;
+            TuiMeasurementActivityTracker.Start(context.L("Tui.Seek.Title"), disk.Name);
             series.Clear();
             progressState.Reset();
             lastResult = null;
@@ -412,6 +414,8 @@ public static class TuiGuiSeek
                     var result = await seekService.RunAsync(request, progress =>
                     {
                         progressState.Update(progress);
+                        TuiMeasurementActivityTracker.Report(
+                            progress.PercentComplete, latencyMs: progress.CurrentAverageLatencyMs);
                         if (progress.LatestSample is { } sample)
                             series.Add(sample.HasError ? null : sample.LatencyMs);
                     }, runCts.Token).ConfigureAwait(false);

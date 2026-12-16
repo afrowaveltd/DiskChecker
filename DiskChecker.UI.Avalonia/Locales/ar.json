@@ -3706,5 +3706,10 @@
   "Tui.Backup.Native.CycleMode": "تغيير الوضع",
   "Tui.Backup.Native.Loading": "جارٍ تحميل وحدات التخزين الهدف...",
   "Tui.Backup.Native.NoTargets": "لم يُعثر على وحدات تخزين هدف قابلة للكتابة.",
-  "Tui.Backup.Native.LoadFailed": "فشل تحميل الأهداف: {0}"
+  "Tui.Backup.Native.LoadFailed": "فشل تحميل الأهداف: {0}",
+  "Tui.Dashboard.Activity.Label": "القياس المباشر: {0}",
+  "Tui.Dashboard.Activity.Idle": "لا يوجد قياس نشط",
+  "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · الاستجابة {5} · الوقت المتبقي {6}",
+  "Tui.Seek.Title": "اختبار البحث",
+  "Tui.Surface.Title": "اختبار السطح"
 }

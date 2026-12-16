@@ -2042,9 +2042,9 @@
   "SafeDestructive.Error.BackupNotVerified": "The backup was not verified; the destructive test will not be started.",
   "SafeDestructive.Error.DeviceDisappearedDuringSanitize": "❌ The device disappeared during sanitization. Check the disk connection and repeat the operation.",
   "SafeDestructive.Error.DeviceDisappearedDuringSanitizeAt": "❌ The device disappeared during sanitization (phase {0}, {1}, block {2}). Check the disk connection and repeat the operation.",
-  "SafeDestructive.Error.SourceDisappearedDuringBackup": "❌ The source device disappeared during backup. Check the disk connection and repeat the operation.",
+  "SafeDestructive.Error.SourceDisappearedDuringBackup": "❌ Source device disappeared during backup (position {0}). Check the disk connection and repeat the operation.",
   "SafeDestructive.Error.SourceDisappearedDuringBackupAt": "❌ The source device disappeared during backup (position {0}). Check the disk connection and repeat the operation.",
-  "SafeDestructive.Error.SourceDisappearedDuringVhdxBackup": "❌ The source device disappeared during VHDx backup. Check the disk connection and repeat the operation.",
+  "SafeDestructive.Error.SourceDisappearedDuringVhdxBackup": "❌ Source device disappeared during VHDx backup (position {0}). Check the disk connection and repeat the operation.",
   "SafeDestructive.Error.SourceDisappearedDuringVhdxBackupAt": "❌ The source device disappeared during VHDx backup (position {0}). Check the disk connection and repeat the operation.",
   "SafeDestructive.Error.TooManyUnreadableSectors": "Too many unreadable sectors in a row ({0}) — the disk is probably seriously damaged. Backup interrupted.",
   "SafeDestructive.Error.VhdxNotEnoughSpace": "The target disk does not have enough space for a valid VHDx file. Required {0}, available {1}.",
@@ -3473,8 +3473,6 @@
   "SafeDestructive.Phase.VerifiedRescueBackup": "Verified rescue backup",
   "SafeDestructive.Status.BackupVerifiedSourceUntouched": "Backup created and verified. The source disk was not overwritten.",
   "SafeDestructive.Log.BackupOnlyVerified": "Disk image verified; no destructive test or restore to the source was performed.",
-  "SafeDestructive.Error.SourceDisappearedDuringBackup": "❌ Source device disappeared during backup (position {0}). Check the disk connection and repeat the operation.",
-  "SafeDestructive.Error.SourceDisappearedDuringVhdxBackup": "❌ Source device disappeared during VHDx backup (position {0}). Check the disk connection and repeat the operation.",
   "SafeDestructive.Error.BackupContainsPadding": "The backup contains {0} padding zeros for unreadable blocks. The image was preserved for data rescue, but destructive testing is prohibited: original data cannot be safely restored.",
   "SafeDestructive.Error.BackupNotFound": "Backup was not found.",
   "SafeDestructive.Error.SourceDisappearedDuringRestore": "❌ Source device disappeared during restore (position {0}). Check the disk connection and repeat the operation.",
@@ -3708,5 +3706,10 @@
   "Tui.Backup.Native.CycleMode": "Change mode",
   "Tui.Backup.Native.Loading": "Loading target volumes...",
   "Tui.Backup.Native.NoTargets": "No writable target volumes found.",
-  "Tui.Backup.Native.LoadFailed": "Loading targets failed: {0}"
+  "Tui.Backup.Native.LoadFailed": "Loading targets failed: {0}",
+  "Tui.Dashboard.Activity.Label": "Live measurement: {0}",
+  "Tui.Dashboard.Activity.Idle": "no active measurement",
+  "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · latency {5} · ETA {6}",
+  "Tui.Seek.Title": "Seek test",
+  "Tui.Surface.Title": "Surface test"
 }

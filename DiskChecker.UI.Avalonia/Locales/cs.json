@@ -2042,9 +2042,9 @@
   "SafeDestructive.Error.BackupNotVerified": "Záloha nebyla ověřena; destruktivní test nebude spuštěn.",
   "SafeDestructive.Error.DeviceDisappearedDuringSanitize": "❌ Zařízení zmizelo během sanitizace. Zkontrolujte připojení disku a opakujte operaci.",
   "SafeDestructive.Error.DeviceDisappearedDuringSanitizeAt": "❌ Zařízení zmizelo během sanitizace (fáze {0}, {1}, blok {2}). Zkontrolujte připojení disku a opakujte operaci.",
-  "SafeDestructive.Error.SourceDisappearedDuringBackup": "❌ Zdrojové zařízení zmizelo během zálohování. Zkontrolujte připojení disku a opakujte operaci.",
+  "SafeDestructive.Error.SourceDisappearedDuringBackup": "❌ Zdrojové zařízení zmizelo během zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
   "SafeDestructive.Error.SourceDisappearedDuringBackupAt": "❌ Zdrojové zařízení zmizelo během zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
-  "SafeDestructive.Error.SourceDisappearedDuringVhdxBackup": "❌ Zdrojové zařízení zmizelo během VHDx zálohování. Zkontrolujte připojení disku a opakujte operaci.",
+  "SafeDestructive.Error.SourceDisappearedDuringVhdxBackup": "❌ Zdrojové zařízení zmizelo během VHDx zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
   "SafeDestructive.Error.SourceDisappearedDuringVhdxBackupAt": "❌ Zdrojové zařízení zmizelo během VHDx zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
   "SafeDestructive.Error.TooManyUnreadableSectors": "Příliš mnoho nečitelných sektorů za sebou ({0}) — disk je pravděpodobně vážně poškozen. Záloha přerušena.",
   "SafeDestructive.Error.VhdxNotEnoughSpace": "Cílový disk nemá dost místa pro platný VHDx soubor. Potřeba {0}, dostupné {1}.",
@@ -3473,8 +3473,6 @@
   "SafeDestructive.Phase.VerifiedRescueBackup": "Ověřená záchranná záloha",
   "SafeDestructive.Status.BackupVerifiedSourceUntouched": "Záloha vytvořena a ověřena. Zdrojový disk nebyl přepsán.",
   "SafeDestructive.Log.BackupOnlyVerified": "Ověřen obraz disku; destruktivní test ani obnova na zdroj nebyly spuštěny.",
-  "SafeDestructive.Error.SourceDisappearedDuringBackup": "❌ Zdrojové zařízení zmizelo během zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
-  "SafeDestructive.Error.SourceDisappearedDuringVhdxBackup": "❌ Zdrojové zařízení zmizelo během VHDx zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
   "SafeDestructive.Error.BackupContainsPadding": "Záloha obsahuje {0} náhradních nul za nečitelné bloky. Obraz byl zachován pro záchranu dat, ale destruktivní test je zakázán: původní data nelze bezpečně obnovit.",
   "SafeDestructive.Error.BackupNotFound": "Záloha nebyla nalezena.",
   "SafeDestructive.Error.SourceDisappearedDuringRestore": "❌ Zdrojové zařízení zmizelo během obnovy (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
@@ -3708,5 +3706,10 @@
   "Tui.Backup.Native.CycleMode": "Změnit režim",
   "Tui.Backup.Native.Loading": "Načítám cílové disky...",
   "Tui.Backup.Native.NoTargets": "Nebyly nalezeny žádné zapisovatelné cílové svazky.",
-  "Tui.Backup.Native.LoadFailed": "Načtení cílů selhalo: {0}"
+  "Tui.Backup.Native.LoadFailed": "Načtení cílů selhalo: {0}",
+  "Tui.Dashboard.Activity.Label": "Živé měření: {0}",
+  "Tui.Dashboard.Activity.Idle": "žádné aktivní měření",
+  "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · latence {5} · ETA {6}",
+  "Tui.Seek.Title": "Seek test",
+  "Tui.Surface.Title": "Test povrchu"
 }

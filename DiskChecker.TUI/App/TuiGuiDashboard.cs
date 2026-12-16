@@ -223,6 +223,28 @@ public static class TuiDashboardModel
     }
 
     /// <summary>
+    /// Formats the live measurement activity panel without inventing missing values.
+    /// </summary>
+    public static string FormatActivity(TuiMeasurementActivitySnapshot? activity, TuiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (activity == null)
+            return context.L("Tui.Dashboard.Activity.Label", context.L("Tui.Dashboard.Activity.Idle"));
+
+        var na = context.L("Report.Label.NA");
+        var progress = activity.ProgressPercent.HasValue
+            ? activity.ProgressPercent.Value.ToString("F1", CultureInfo.InvariantCulture)
+            : na;
+        var speed = activity.ThroughputMbps.HasValue ? TuiFormats.Speed(activity.ThroughputMbps.Value) : na;
+        var latency = activity.LatencyMs.HasValue ? TuiFormats.Latency(activity.LatencyMs.Value) : na;
+        var eta = activity.Eta.HasValue ? TuiFormats.Duration(activity.Eta.Value) : na;
+        var phase = string.IsNullOrWhiteSpace(activity.Phase) ? na : activity.Phase!;
+        return context.L("Tui.Dashboard.Activity.Label",
+            context.L("Tui.Dashboard.Activity.Running",
+                activity.TestType, activity.DiskModel, phase, progress, speed, latency, eta));
+    }
+
+    /// <summary>
     /// Formats the selected disk's real detected metadata. Unknown values are shown as N/A;
     /// no temperature, speed or SMART health is invented when unavailable.
     /// </summary>
@@ -405,10 +427,15 @@ public static class TuiGuiDashboard
         var currentDrives = state.Drives;
         var detail = new Label
         {
-            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(55),
+            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(46),
             Text = TuiDashboardModel.FormatDetail(
                 state.Drives.Count == 0 ? null : state.Drives[0], context,
                 unicode: TuiThemeManager.SupportsUnicode)
+        };
+        var activityLabel = new Label
+        {
+            X = 0, Y = Pos.Bottom(detail), Width = Dim.Fill(), Height = 1,
+            Text = TuiDashboardModel.FormatActivity(TuiMeasurementActivityTracker.Current, context)
         };
         var smartGeneration = 0;
         CancellationTokenSource? smartCts = null;
@@ -472,6 +499,12 @@ public static class TuiGuiDashboard
         UpdateDetail();
         content.Add(diskList);
         content.Add(detail);
+        content.Add(activityLabel);
+        app.AddTimeout(TimeSpan.FromSeconds(1), () =>
+        {
+            activityLabel.Text = TuiDashboardModel.FormatActivity(TuiMeasurementActivityTracker.Current, context);
+            return true;
+        });
 
         var actions = new FrameView
         {
