@@ -62,90 +62,140 @@ public partial class App : global::Avalonia.Application
             ConfigureServices(services);
             _serviceProvider = services.BuildServiceProvider();
             
-            // Initialize database
-            InitializeDatabase();
-            
-            // Create main window with DI
+            // Create main window with DI; database initialization runs asynchronously after
+            // the window is shown and reports a visible error instead of blocking startup.
             var mainWindow = new MainWindow();
-            mainWindow.DataContext = _serviceProvider.GetRequiredService<MainWindowViewModel>();
-            
             desktop.MainWindow = mainWindow;
 
-            // Read-only inventory at startup. Import and discard are explicit
-            // user decisions; neither can reopen a disk or restart raw I/O.
-            mainWindow.Opened += async (_, _) =>
-            {
-                try
-                {
-                    using var recoveryScope = _serviceProvider.CreateScope();
-                    var provider = recoveryScope.ServiceProvider;
-                    var dialogs = provider.GetRequiredService<IDialogService>();
-                    var locale = provider.GetRequiredService<LocaleService>();
-                    var inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
-                    if (inventory.RecordCount == 0 && inventory.PendingBinaryCount == 0) return;
-                    var canImport = inventory.GetUnchangedEntries().Any(e =>
-                        e.ValidationError == null && e.Snapshot != null &&
-                        LongTestRecoveryReconciler.IsExclusiveStartupImportCandidate(e.Snapshot));
-                    var choice = canImport
-                        ? await dialogs.ShowRecoveryChoiceAsync(locale.Get("PendingRecovery.Title"),
-                            locale.Get("PendingRecovery.Message", inventory.RecordCount, inventory.PendingBinaryCount))
-                        : await dialogs.ShowRecoveryArchiveChoiceAsync(locale.Get("PendingRecovery.Title"),
-                            locale.Get("PendingRecovery.Unimportable", inventory.RecordCount + inventory.PendingBinaryCount));
-
-                    if (choice == RecoveryChoice.Import)
-                    {
-                        var reconciler = provider.GetRequiredService<LongTestRecoveryReconciler>();
-                        var recovered = await reconciler.ReconcileSelectedAsync(inventory);
-                        inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
-                        var message = locale.Get("PendingRecovery.Imported", recovered.Imported,
-                            recovered.AlreadyInDatabase, inventory.RecordCount + inventory.PendingBinaryCount);
-                        if (!string.IsNullOrWhiteSpace(recovered.LastIssue))
-                            message += Environment.NewLine + recovered.LastIssue;
-                        if (inventory.RecordCount + inventory.PendingBinaryCount == 0)
-                        {
-                            await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), message);
-                            return;
-                        }
-                        choice = await dialogs.ShowRecoveryArchiveChoiceAsync(locale.Get("PendingRecovery.Title"),
-                            message + Environment.NewLine + Environment.NewLine +
-                            locale.Get("PendingRecovery.Unimportable", inventory.RecordCount + inventory.PendingBinaryCount));
-                    }
-
-                    if (choice == RecoveryChoice.Archive)
-                    {
-                        var folders = await dialogs.PickFoldersAsync(locale.Get("PendingRecovery.ChooseFolder"), false);
-                        if (folders.Count == 0) return;
-                        var archived = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Archive(inventory, folders[0]));
-                        await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"),
-                            locale.Get("PendingRecovery.Archived", archived.Saved, archived.Skipped, archived.DirectoryPath));
-                    }
-                    else if (choice == RecoveryChoice.Delete)
-                    {
-                        if (inventory.DeletableCount == 0)
-                        {
-                            await dialogs.ShowWarningAsync(locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.NothingDeletable"));
-                            return;
-                        }
-                        if (!await dialogs.ShowDangerConfirmationAsync(locale.Get("PendingRecovery.Title"),
-                                locale.Get("PendingRecovery.ConfirmDelete", inventory.DeletableCount))) return;
-                        var discarded = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Discard(inventory));
-                        var remaining = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
-                        await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.Deleted",
-                            discarded.Deleted, discarded.Skipped, remaining.RecordCount + remaining.PendingBinaryCount));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // Recovery must never prevent startup or erase evidence
-                    // after an exception.
-                    System.Diagnostics.Trace.TraceWarning("Recovery action failed: " + ex.Message);
-                    await _serviceProvider.GetRequiredService<IDialogService>()
-                        .ShowWarningAsync("DiskChecker – recovery", ex.Message);
-                }
-            };
+            mainWindow.Opened += async (_, _) => await InitializeAndStartAsync(mainWindow);
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private async Task InitializeAndStartAsync(MainWindow mainWindow)
+    {
+        var provider = _serviceProvider!;
+        try
+        {
+            var startup = provider.GetRequiredService<DatabaseStartupService>();
+            var result = await startup.InitializeAsync();
+            if (!result.Success)
+            {
+                var dialogs = provider.GetRequiredService<IDialogService>();
+                var locale = provider.GetRequiredService<LocaleService>();
+                await dialogs.ShowErrorAsync(locale.Get("Common.Error"),
+                    locale.Get("Startup.DatabaseError", result.ErrorDetail ?? string.Empty));
+                if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                {
+                    desktop.Shutdown(1);
+                }
+                return;
+            }
+
+            mainWindow.DataContext = provider.GetRequiredService<MainWindowViewModel>();
+
+            // Read-only inventory at startup. Import and discard are explicit
+            // user decisions; neither can reopen a disk or restart raw I/O.
+            await HandleRecoveryInspectionAsync();
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                var dialogs = provider.GetRequiredService<IDialogService>();
+                var locale = provider.GetRequiredService<LocaleService>();
+                await dialogs.ShowErrorAsync(locale.Get("Common.Error"),
+                    locale.Get("Startup.DatabaseError", ex.Message));
+            }
+            catch
+            {
+                System.Diagnostics.Trace.TraceError("Startup initialization failed: " + ex.Message);
+            }
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.Shutdown(1);
+            }
+        }
+    }
+
+    private async Task HandleRecoveryInspectionAsync()
+    {
+        var provider0 = _serviceProvider!;
+            try
+            {
+                using var recoveryScope = provider0.CreateScope();
+                var provider = recoveryScope.ServiceProvider;
+                var dialogs = provider.GetRequiredService<IDialogService>();
+                var locale = provider.GetRequiredService<LocaleService>();
+                var inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
+                if (inventory.RecordCount == 0 && inventory.PendingBinaryCount == 0) return;
+                var canImport = inventory.GetUnchangedEntries().Any(e =>
+                    e.ValidationError == null && e.Snapshot != null &&
+                    LongTestRecoveryReconciler.IsExclusiveStartupImportCandidate(e.Snapshot));
+                var choice = canImport
+                    ? await dialogs.ShowRecoveryChoiceAsync(locale.Get("PendingRecovery.Title"),
+                        locale.Get("PendingRecovery.Message", inventory.RecordCount, inventory.PendingBinaryCount))
+                    : await dialogs.ShowRecoveryArchiveChoiceAsync(locale.Get("PendingRecovery.Title"),
+                        locale.Get("PendingRecovery.Unimportable", inventory.RecordCount + inventory.PendingBinaryCount));
+
+                if (choice == RecoveryChoice.Import)
+                {
+                    var reconciler = provider.GetRequiredService<LongTestRecoveryReconciler>();
+                    var recovered = await reconciler.ReconcileSelectedAsync(inventory);
+                    inventory = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
+                    var message = locale.Get("PendingRecovery.Imported", recovered.Imported,
+                        recovered.AlreadyInDatabase, inventory.RecordCount + inventory.PendingBinaryCount);
+                    if (!string.IsNullOrWhiteSpace(recovered.LastIssue))
+                        message += Environment.NewLine + recovered.LastIssue;
+                    if (inventory.RecordCount + inventory.PendingBinaryCount == 0)
+                    {
+                        await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), message);
+                        return;
+                    }
+                    choice = await dialogs.ShowRecoveryArchiveChoiceAsync(locale.Get("PendingRecovery.Title"),
+                        message + Environment.NewLine + Environment.NewLine +
+                        locale.Get("PendingRecovery.Unimportable", inventory.RecordCount + inventory.PendingBinaryCount));
+                }
+
+                if (choice == RecoveryChoice.Archive)
+                {
+                    var folders = await dialogs.PickFoldersAsync(locale.Get("PendingRecovery.ChooseFolder"), false);
+                    if (folders.Count == 0) return;
+                    var archived = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Archive(inventory, folders[0]));
+                    await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"),
+                        locale.Get("PendingRecovery.Archived", archived.Saved, archived.Skipped, archived.DirectoryPath));
+                }
+                else if (choice == RecoveryChoice.Delete)
+                {
+                    if (inventory.DeletableCount == 0)
+                    {
+                        await dialogs.ShowWarningAsync(locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.NothingDeletable"));
+                        return;
+                    }
+                    if (!await dialogs.ShowDangerConfirmationAsync(locale.Get("PendingRecovery.Title"),
+                            locale.Get("PendingRecovery.ConfirmDelete", inventory.DeletableCount))) return;
+                    var discarded = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Discard(inventory));
+                    var remaining = await Task.Run(() => DiskChecker.Core.Services.RecoveryPendingActions.Inspect());
+                    await dialogs.ShowInfoAsync(locale.Get("PendingRecovery.Title"), locale.Get("PendingRecovery.Deleted",
+                        discarded.Deleted, discarded.Skipped, remaining.RecordCount + remaining.PendingBinaryCount));
+                }
+            }
+            catch (Exception ex)
+            {
+                // Recovery must never prevent startup or erase evidence
+                // after an exception.
+                System.Diagnostics.Trace.TraceWarning("Recovery action failed: " + ex.Message);
+                try
+                {
+                    await provider0.GetRequiredService<IDialogService>()
+                        .ShowWarningAsync("DiskChecker – recovery", ex.Message);
+                }
+                catch
+                {
+                    // Startup error dialog was already unavailable; keep evidence intact.
+                }
+            }
     }
 
     /// <summary>
@@ -181,14 +231,6 @@ public partial class App : global::Avalonia.Application
     {
     }
     
-    private void InitializeDatabase()
-    {
-        using var scope = _serviceProvider!.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<DiskCheckerDbContext>();
-        dbContext.Database.EnsureCreated();
-        SchemaCompatibilityPatcher.Apply(dbContext);
-    }
-    
     private void ConfigureServices(IServiceCollection services)
     {
         // Logging
@@ -199,6 +241,7 @@ public partial class App : global::Avalonia.Application
 
         // Core services
         services.AddCoreServices();
+        services.AddSingleton<DatabaseStartupService>();
         services.AddSingleton<DiskChecker.Core.Interfaces.ISecretProtector,
             DiskChecker.Infrastructure.Security.SystemSecretProtector>();
 

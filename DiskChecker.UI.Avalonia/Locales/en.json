@@ -739,6 +739,7 @@
   "Common.TargetDiskSlightlySmaller": "Target disk is slightly smaller",
   "Common.TargetDiskSmall": "Target disk is too small",
   "Common.TestFailedWith": "Test failed with error: {0}",
+  "Startup.DatabaseError": "Database initialization failed: {0}",
   "Common.TestRunning": "Test Running",
   "Common.Unknown": "Unknown",
   "Common.Unsupported": "Unsupported",

@@ -739,6 +739,7 @@
   "Common.TargetDiskSlightlySmaller": "Cílový disk je mírně menší",
   "Common.TargetDiskSmall": "Cílový disk je malý",
   "Common.TestFailedWith": "Test selhal s chybou: {0}",
+  "Startup.DatabaseError": "Databázi se nepodařilo inicializovat: {0}",
   "Common.TestRunning": "Test běží",
   "Common.Unknown": "Neznámý",
   "Common.Unsupported": "Nepodporováno",
