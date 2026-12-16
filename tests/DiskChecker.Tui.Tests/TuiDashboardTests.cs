@@ -206,6 +206,24 @@ public sealed class TuiDashboardTests
     }
 
     [Fact]
+    public void SelectionSyncKeepsCardWhenSameDiskAndSwitchesOnDifferentDisk()
+    {
+        using var harness = TestHarness.Create();
+        var first = new CoreDriveInfo { Name = "First", Path = "/dev/synth0", TotalSize = 1000 };
+        var second = new CoreDriveInfo { Name = "Second", Path = "/dev/synth1", TotalSize = 2000 };
+
+        TuiDashboardModel.SynchronizeSelection(harness.Context, first);
+        harness.Context.Selection.SelectedDiskCardId = 42;
+        TuiDashboardModel.SynchronizeSelection(harness.Context, first);
+        Assert.Equal(42, harness.Context.Selection.SelectedDiskCardId);
+
+        TuiDashboardModel.SynchronizeSelection(harness.Context, second);
+        Assert.Same(second, harness.Context.Selection.SelectedDisk);
+        Assert.Equal("Second", harness.Context.Selection.SelectedDiskDisplayName);
+        Assert.Null(harness.Context.Selection.SelectedDiskCardId);
+    }
+
+    [Fact]
     public void Options_ParseClassicFlag()
     {
         var options = TuiOptions.Parse(new[] { "--classic" });

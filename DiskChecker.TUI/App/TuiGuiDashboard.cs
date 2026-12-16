@@ -185,6 +185,16 @@ public static class TuiDashboardModel
         return rows;
     }
 
+    public static void SynchronizeSelection(TuiContext context, CoreDriveInfo? drive)
+    {
+        if (drive == null) return;
+        if (string.Equals(context.Selection.SelectedDisk?.Path, drive.Path, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        context.Selection.SelectedDisk = drive;
+        context.Selection.SelectedDiskDisplayName = drive.Name;
+    }
+
     public static TuiDashboardState Create(
         TuiContext context, IReadOnlyList<CoreDriveInfo> drives, string status, bool unicode = true)
     {
@@ -411,6 +421,7 @@ public static class TuiGuiDashboard
             var generation = ++smartGeneration;
             smartCts?.Cancel();
             smartCts = null;
+            TuiDashboardModel.SynchronizeSelection(context, drive);
             detail.Text = TuiDashboardModel.FormatDetail(drive, context, unicode: TuiThemeManager.SupportsUnicode);
             app.LayoutAndDraw();
 
