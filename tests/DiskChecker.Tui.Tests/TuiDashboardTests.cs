@@ -150,6 +150,14 @@ public sealed class TuiDashboardTests
     }
 
     [Fact]
+    public void Shortcuts_MapF5RefreshAndEscapeExit()
+    {
+        Assert.Equal(TuiDashboardShortcut.Refresh, TuiDashboardShortcuts.Map(Terminal.Gui.Drivers.KeyCode.F5));
+        Assert.Equal(TuiDashboardShortcut.Exit, TuiDashboardShortcuts.Map(Terminal.Gui.Drivers.KeyCode.Esc));
+        Assert.Equal(TuiDashboardShortcut.None, TuiDashboardShortcuts.Map(Terminal.Gui.Drivers.KeyCode.Enter));
+    }
+
+    [Fact]
     public void Options_ParseClassicFlag()
     {
         var options = TuiOptions.Parse(new[] { "--classic" });

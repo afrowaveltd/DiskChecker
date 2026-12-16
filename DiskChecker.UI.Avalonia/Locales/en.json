@@ -2704,7 +2704,7 @@
   "Tui.Dashboard.Empty": "No disks found",
   "Tui.Dashboard.Exit": "Exit",
   "Tui.Dashboard.Header": "{0} · {1} · theme {2}",
-  "Tui.Dashboard.Hint": "Select a screen on the left and press Open (mouse or Tab/Enter).",
+  "Tui.Dashboard.Hint": "Select a screen on the left and press Open (mouse or Tab/Enter). F5 refreshes disks, Esc exits.",
   "Tui.Dashboard.Loaded": "{0} disks loaded",
   "Tui.Dashboard.Navigation": "Navigation",
   "Tui.Dashboard.NoDiskSelected": "No disk available — refresh detection.",

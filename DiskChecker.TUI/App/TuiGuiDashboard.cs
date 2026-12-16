@@ -43,6 +43,25 @@ public static class TuiDashboardLayout
     }
 }
 
+/// <summary>Keyboard shortcuts handled by the Terminal.Gui dashboard.</summary>
+public enum TuiDashboardShortcut
+{
+    None,
+    Refresh,
+    Exit
+}
+
+/// <summary>Maps terminal key codes to dashboard actions (F5 = refresh, Esc = exit).</summary>
+public static class TuiDashboardShortcuts
+{
+    public static TuiDashboardShortcut Map(Terminal.Gui.Drivers.KeyCode keyCode) => keyCode switch
+    {
+        Terminal.Gui.Drivers.KeyCode.F5 => TuiDashboardShortcut.Refresh,
+        Terminal.Gui.Drivers.KeyCode.Esc => TuiDashboardShortcut.Exit,
+        _ => TuiDashboardShortcut.None
+    };
+}
+
 /// <summary>Mapping of semantic theme variants to Terminal.Gui's 16/TrueColor names.</summary>
 public sealed record TuiGuiColorScheme(
     ColorName16 Background,
@@ -432,6 +451,20 @@ public static class TuiGuiDashboard
         };
         window.Add(statusLabel);
         refreshButton.Accepted += (_, _) => RefreshAsync();
+        window.KeyDown += (_, key) =>
+        {
+            switch (TuiDashboardShortcuts.Map(key.KeyCode))
+            {
+                case TuiDashboardShortcut.Refresh:
+                    key.Handled = true;
+                    RefreshAsync();
+                    break;
+                case TuiDashboardShortcut.Exit:
+                    key.Handled = true;
+                    exit();
+                    break;
+            }
+        };
 
         void RefreshAsync()
         {
