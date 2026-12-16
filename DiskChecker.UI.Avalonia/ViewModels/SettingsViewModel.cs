@@ -1,4 +1,6 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+﻿using Avalonia.Collections;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DiskChecker.UI.Avalonia.Services.Interfaces;
 using DiskChecker.UI.Avalonia.Services;
@@ -7,6 +9,7 @@ using DiskChecker.Core.Models;
 using DiskChecker.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -51,11 +54,38 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         private string _databaseConnectionString = DatabaseStorageSettings.Default.ConnectionString!;
         
         // Nastavení aplikace
+        public sealed record ChartPaletteColor(string Hex, IBrush Brush);
+
         public partial class ChartStyleEditor : ObservableObject
         {
+            private static readonly string[] PaletteHexes =
+            {
+                "#FF5A5A", "#8A3A3A", "#45D97B", "#2F6B47", "#329BEB",
+                "#FFB300", "#AB47BC", "#26C6DA", "#9E9E9E", "#111111"
+            };
+
+            public IReadOnlyList<ChartPaletteColor> PaletteColors { get; } =
+                PaletteHexes.Select(hex => new ChartPaletteColor(hex, new SolidColorBrush(ParseColor(hex)))).ToList();
+
             [ObservableProperty] private string _color = "#000000";
             [ObservableProperty] private string _width = "2";
             [ObservableProperty] private int _patternIndex;
+            [ObservableProperty] private ChartPaletteColor? _selectedPaletteColor;
+
+            public IBrush PreviewBrush => new SolidColorBrush(ParseColor(Color));
+            public double PreviewThickness =>
+                (double.TryParse(Width, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.CurrentCulture, out var width) ||
+                 double.TryParse(Width, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out width)) && double.IsFinite(width)
+                ? Math.Clamp(width, 1d, 8d)
+                : 2d;
+            public AvaloniaList<double> PreviewDashArray => PatternIndex switch
+            {
+                1 => new AvaloniaList<double> { 6, 4 },
+                2 => new AvaloniaList<double> { 1, 3 },
+                _ => new AvaloniaList<double>()
+            };
 
             public void Load(ChartLineStyle style)
             {
@@ -70,6 +100,33 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     System.Globalization.CultureInfo.CurrentCulture, out var width))
                     width = double.NaN;
                 return new ChartLineStyle(Color?.Trim() ?? "", width, (ChartLinePattern)PatternIndex);
+            }
+
+            partial void OnColorChanged(string value)
+            {
+                var match = PaletteColors.FirstOrDefault(option => string.Equals(
+                    option.Hex, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (!ReferenceEquals(_selectedPaletteColor, match))
+                {
+                    _selectedPaletteColor = match;
+                    OnPropertyChanged(nameof(SelectedPaletteColor));
+                }
+                OnPropertyChanged(nameof(PreviewBrush));
+            }
+
+            partial void OnSelectedPaletteColorChanged(ChartPaletteColor? value)
+            {
+                if (value != null && !string.Equals(Color, value.Hex, StringComparison.OrdinalIgnoreCase))
+                    Color = value.Hex;
+            }
+
+            partial void OnWidthChanged(string value) => OnPropertyChanged(nameof(PreviewThickness));
+            partial void OnPatternIndexChanged(int value) => OnPropertyChanged(nameof(PreviewDashArray));
+
+            private static Color ParseColor(string? hex)
+            {
+                try { return global::Avalonia.Media.Color.Parse(string.IsNullOrWhiteSpace(hex) ? "#808080" : hex.Trim()); }
+                catch { return global::Avalonia.Media.Color.Parse("#808080"); }
             }
         }
 

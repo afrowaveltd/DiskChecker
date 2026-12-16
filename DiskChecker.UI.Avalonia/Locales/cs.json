@@ -4172,5 +4172,6 @@
   "Gauge.DefaultTitle": "Výkon disku",
   "Gauge.DefaultSubtitle": "Aktuální telemetrie testu",
   "Gauge.DefaultStatus": "Připraveno",
-  "Report.Status.DeletedUi": "Test úspěšně odstraněn"
+  "Report.Status.DeletedUi": "Test úspěšně odstraněn",
+  "Settings.ChartPreview": "Živý náhled stylu"
 }

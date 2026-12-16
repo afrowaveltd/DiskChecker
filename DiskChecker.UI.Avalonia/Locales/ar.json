@@ -4172,5 +4172,6 @@
   "Gauge.DefaultTitle": "أداء القرص",
   "Gauge.DefaultSubtitle": "قياسات الاختبار الحالية",
   "Gauge.DefaultStatus": "جاهز",
-  "Report.Status.DeletedUi": "تم حذف الاختبار بنجاح"
+  "Report.Status.DeletedUi": "تم حذف الاختبار بنجاح",
+  "Settings.ChartPreview": "معاينة حية للنمط"
 }

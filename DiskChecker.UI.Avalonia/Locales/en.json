@@ -4172,5 +4172,6 @@
   "Gauge.DefaultTitle": "Disk performance",
   "Gauge.DefaultSubtitle": "Current test telemetry",
   "Gauge.DefaultStatus": "Ready",
-  "Report.Status.DeletedUi": "Test deleted successfully"
+  "Report.Status.DeletedUi": "Test deleted successfully",
+  "Settings.ChartPreview": "Live style preview"
 }
