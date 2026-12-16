@@ -53,17 +53,20 @@ Pravidla:
    + Unicode/ASCII fallback (`TuiThemeManager`, `TuiTheme` dynamické barvy, testy
    `TuiThemeTests`); dokumentace a průzkum knihoven. Zbývá: napojení přepínání motivu
    do Settings, kompletní RTL hooky.
-2. **F1 — shell & navigace (první slice hotový):** Terminal.Gui 2.2.2 (MIT, net10.0;
+2. **F1 — shell & navigace (první slice hotový; F2 první slice hotový):** Terminal.Gui 2.2.2 (MIT, net10.0;
    2.6.0 zamítnuto kvůli zranitelnému `System.Text.Json 11.0.0`) přidán jako výchozí
    interaktivní dashboard (`TuiGuiDashboard`): reálný seznam disků z `ITuiDiskCache`,
    levé navigační menu všech existujících obrazovek, tlačítka Otevřít/Obnovit/Motiv/Ukončit,
    status řádek, dvousloupcový/úzký layout breakpoint (100 sloupců), barevné schéma
    z `TuiThemeManager` (včetně high-contrast/monochrome), `--classic` a `--screen` fallback,
    single-flight `TuiDiskCache`, testy `TuiDashboardTests`. Vybraná obrazovka se otevře
-   existujícím `TuiShell` (inkrementální migrace). Zbývá: nativní Terminal.Gui implementace
-   jednotlivých obrazovek, živé grafy v `GraphView`, command palette, klávesové zkratky
-   F5/Esc v dashboardu, návrat z klasické obrazovky zpět do dashboardu, vizuální acceptance
-   v SSH/Windows Terminal/Linux terminálech.
+   existujícím `TuiShell` (inkrementální migrace). **F2 detail panel:** výběr disku v seznamu
+   zobrazí reálná metadata (název, cesta, kapacita, rozhraní, serial, firmware, SMART ano/ne,
+   svazky, příznaky) s `N/A` pro chybějící hodnoty; aktualizuje se při výběru i obnovení.
+   Zbývá: živý přehled vybraného disku se SMART teplotou/atributy a průběhem testu, živé grafy
+   v `GraphView`, nativní Terminal.Gui implementace jednotlivých obrazovek, command palette,
+   klávesové zkratky F5/Esc v dashboardu, návrat z klasické obrazovky zpět do dashboardu,
+   vizuální acceptance v SSH/Windows Terminal/Linux terminálech.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
