@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using DiskChecker.Core.Services;
+using DiskChecker.UI.Avalonia.Services;
 using DiskChecker.UI.Avalonia.Services.Interfaces;
 using System;
 using System.Collections.Generic;
@@ -279,7 +280,7 @@ public partial class AnalysisViewModel : ViewModelBase
 
     public string SmartTrendSummary
     {
-        get => SmartTrendReport?.Summary ?? "SMART trendy nejsou k dispozici.";
+        get => SmartTrendReport?.Summary ?? L.Get("Analysis.Smart.NoTrends");
         set => SetProperty(ref _smartTrendSummary, value);
     }
 
@@ -292,7 +293,7 @@ public partial class AnalysisViewModel : ViewModelBase
     public bool HasSmartWearAssessment => SmartTrendReport?.WearAssessment != null;
 
     public string SmartTrendSnapshotCount => SmartTrendReport != null
-        ? $"{SmartTrendReport.SnapshotCount} snapshotů"
+        ? L.Get("Analysis.Smart.SnapshotCount", SmartTrendReport.SnapshotCount)
         : "0";
 
     public string SmartTrendDateRange => SmartTrendReport?.FirstSnapshot != null && SmartTrendReport?.LastSnapshot != null
@@ -354,13 +355,13 @@ public partial class AnalysisViewModel : ViewModelBase
     public bool HasSmartSnapshotText =>
         AnalysisData?.SmartReport?.Before != null || AnalysisData?.SmartReport?.After != null;
 
-    private static string BuildSmartSnapshotText(SmartAnalysisSnapshot? s)
+    private string BuildSmartSnapshotText(SmartAnalysisSnapshot? s)
     {
         if (s == null) return string.Empty;
 
         var lines = new List<string>
         {
-            $"Stav: {(s.IsFailing ? "⚠ SELHÁNÍ" : s.IsHealthy ? "✅ Zdravý" : "⚠ Pozor")}",
+            L.Get("Analysis.Smart.SnapshotStatus", s.IsFailing ? L.Get("Analysis.Smart.Status.Failing") : s.IsHealthy ? L.Get("Analysis.Smart.Status.Healthy") : L.Get("Analysis.Smart.Status.Warning")),
             $"Teplota: {FormatNullable(s.Temperature)} °C",
             $"Power-on hours: {FormatNullable(s.PowerOnHours)} h",
             $"Power cycles: {s.PowerCycleCount:N0}",
@@ -376,7 +377,7 @@ public partial class AnalysisViewModel : ViewModelBase
 
         if (!string.IsNullOrWhiteSpace(s.FailurePrediction))
         {
-            lines.Add($"Predikce: {s.FailurePrediction}");
+            lines.Add(L.Get("Analysis.Smart.Prediction", s.FailurePrediction));
         }
 
         return string.Join(Environment.NewLine, lines);
@@ -454,11 +455,11 @@ public partial class AnalysisViewModel : ViewModelBase
         TopAnomalies = new ObservableCollection<AnalysisAnomalyListItem>(AnalysisData.AnomalyEvents
             .OrderByDescending(a => a.SeverityScore)
             .Take(8)
-            .Select(a => new AnalysisAnomalyListItem(a)));
+            .Select(a => new AnalysisAnomalyListItem(a, L)));
         TopStalls = new ObservableCollection<AnalysisStallListItem>(AnalysisData.StallEvents
             .OrderByDescending(s => s.DurationMs)
             .Take(8)
-            .Select(s => new AnalysisStallListItem(s)));
+            .Select(s => new AnalysisStallListItem(s, L)));
         SelectedAnomaly = TopAnomalies.FirstOrDefault();
         SelectedStall = TopStalls.FirstOrDefault();
         NotifyChartFlags();
@@ -600,7 +601,7 @@ public partial class AnalysisViewModel : ViewModelBase
         catch (Exception ex)
         {
             if (request == _zoomRequestVersion)
-                StatusMessage = $"Zoom: nepodařilo se načíst detailní vzorky: {ex.Message}";
+                StatusMessage = L.Get("Analysis.Status.ZoomDetailFailed", ex.Message);
         }
     }
 
@@ -658,7 +659,7 @@ public partial class AnalysisViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba načítání analýzy: {ex.Message}";
+            StatusMessage = L.Get("Analysis.Status.LoadFailed", ex.Message);
             await _dialogService.ShowErrorAsync(L.Get("Common.Error"), StatusMessage);
         }
         finally
@@ -697,7 +698,7 @@ public partial class AnalysisViewModel : ViewModelBase
 
             AnalysisData = result;
             StatusMessage = result == null ? L.Get("Analysis.Status.MeasurementNotFound") :
-                $"Načten detail testu {summary.TestSessionId}.";
+                L.Get("Analysis.Status.DetailLoaded", summary.TestSessionId);
 
             await LoadSmartTrendsAsync(summary.DiskCardId, request);
         }
@@ -705,7 +706,7 @@ public partial class AnalysisViewModel : ViewModelBase
         {
             if (request == Volatile.Read(ref _selectedAnalysisRequestVersion))
             {
-                StatusMessage = $"Chyba detailu analýzy: {ex.Message}";
+                StatusMessage = L.Get("Analysis.Status.DetailFailed", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), StatusMessage);
             }
         }
@@ -783,17 +784,41 @@ public sealed record AnalysisChartOverlayRegion(double X, double Width, string L
 
 public sealed class AnalysisAnomalyListItem
 {
-    public AnalysisAnomalyListItem(TestAnomalyEvent anomaly) => Anomaly = anomaly;
+    private readonly LocaleService _locale;
+    public AnalysisAnomalyListItem(TestAnomalyEvent anomaly, LocaleService locale)
+    {
+        Anomaly = anomaly;
+        _locale = locale;
+    }
     public TestAnomalyEvent Anomaly { get; }
     public string DisplayText => $"Severity {Anomaly.SeverityScore:F0} | @{Anomaly.StartProgressPercent:F1}-{Anomaly.EndProgressPercent:F1}% | {Anomaly.MinSpeedMBps:F1}-{Anomaly.MaxSpeedMBps:F1} MB/s";
-    public string DetailText => $"Anomálie ({Anomaly.Phase})\nProgress: {Anomaly.StartProgressPercent:F2}-{Anomaly.EndProgressPercent:F2}%\nTrvání: {Anomaly.DurationMs / 1000:F2} s\nRychlost min/avg/max: {Anomaly.MinSpeedMBps:F1}/{Anomaly.AvgSpeedMBps:F1}/{Anomaly.MaxSpeedMBps:F1} MB/s\nOdchylka: {Anomaly.MaxDeviationPercent:F1}% | Severity: {Anomaly.SeverityScore:F0}\nLBA512: {Anomaly.StartLba512:N0}-{Anomaly.EndLba512:N0}\nBytes: {Anomaly.StartBytesProcessed:N0}-{Anomaly.EndBytesProcessed:N0}\nTyp defektu: {Anomaly.DefectType ?? "n/a"}";
+    public string DetailText => _locale.Get("Analysis.Anomaly.Detail",
+        Anomaly.Phase,
+        Anomaly.StartProgressPercent, Anomaly.EndProgressPercent,
+        Anomaly.DurationMs / 1000d,
+        Anomaly.MinSpeedMBps, Anomaly.AvgSpeedMBps, Anomaly.MaxSpeedMBps,
+        Anomaly.MaxDeviationPercent, Anomaly.SeverityScore,
+        Anomaly.StartLba512, Anomaly.EndLba512,
+        Anomaly.StartBytesProcessed, Anomaly.EndBytesProcessed,
+        Anomaly.DefectType ?? "n/a");
 }
 
 public sealed class AnalysisStallListItem
 {
-    public AnalysisStallListItem(TestStallEvent stall) => Stall = stall;
+    private readonly LocaleService _locale;
+    public AnalysisStallListItem(TestStallEvent stall, LocaleService locale)
+    {
+        Stall = stall;
+        _locale = locale;
+    }
     public TestStallEvent Stall { get; }
     public string DisplayText => $"{Stall.DurationMs / 1000:F2}s | @{Stall.StartProgressPercent:F1}-{Stall.EndProgressPercent:F1}% | {FormatSpeed(Stall.LastSpeedBeforeStallMBps)} -> {FormatSpeed(Stall.FirstSpeedAfterStallMBps)}";
-    public string DetailText => $"Stall ({Stall.Phase})\nČas: {Stall.StartedAtUtc:HH:mm:ss.fff} - {Stall.EndedAtUtc:HH:mm:ss.fff} UTC\nTrvání: {Stall.DurationMs / 1000:F3} s\nProgress: {Stall.StartProgressPercent:F2}-{Stall.EndProgressPercent:F2}%\nBytes: {Stall.BytesProcessed:N0}\nRychlost před/po: {FormatSpeed(Stall.LastSpeedBeforeStallMBps)} -> {FormatSpeed(Stall.FirstSpeedAfterStallMBps)}";
+    public string DetailText => _locale.Get("Analysis.Stall.Detail",
+        Stall.Phase,
+        Stall.StartedAtUtc, Stall.EndedAtUtc,
+        Stall.DurationMs / 1000d,
+        Stall.StartProgressPercent, Stall.EndProgressPercent,
+        Stall.BytesProcessed,
+        FormatSpeed(Stall.LastSpeedBeforeStallMBps), FormatSpeed(Stall.FirstSpeedAfterStallMBps));
     private static string FormatSpeed(double? value) => value.HasValue ? $"{value.Value:F1} MB/s" : "n/a";
 }

@@ -302,6 +302,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private const double VhdxTestWeight = 30d;
    private const double VhdxRestoreWeight = 30d;
 
+   private string T(string key, string fallback) => L.GetString(key, fallback);
+   private string Tf(string key, string fallback, params object?[] args) =>
+      string.Format(System.Globalization.CultureInfo.CurrentCulture, T(key, fallback), args);
+
    // ──────────────────────────────────────────────
    //  Constructor
    // ──────────────────────────────────────────────
@@ -392,10 +396,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          _smartBefore = null;
       }
 
-      Log($"Disk: {DiskDisplayName} ({DiskTotalSizeText})");
-      Log($"Režim: {SelectedMode}");
-      Log($"Cesta: {DiskPath}");
-      Log($"SMART před testem: {(_smartBefore != null ? "dostupný" : "nedostupný")}");
+      Log(Tf("SafeDestructive.Results.Disk", "Disk: {0}", $"{DiskDisplayName} ({DiskTotalSizeText})"));
+      Log(Tf("SafeDestructive.Log.Mode", "Režim: {0}", SelectedMode));
+      Log(Tf("SafeDestructive.Log.Path", "Cesta: {0}", DiskPath));
+      Log(Tf("SafeDestructive.Log.SmartBefore", "SMART před testem: {0}", _smartBefore != null ? T("SafeDestructive.Smart.Available", "dostupný") : T("SafeDestructive.Smart.Unavailable", "nedostupný")));
 
       if(HasEnoughBackupSpace)
          StatusMessage = L.Get("SafeDestructive.Status.Ready");
@@ -715,12 +719,12 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          if(SelectedMode == SafeDestructiveMode.ImageRoundTrip)
          {
             Phase = SafeDestructivePhase.Completed;
-            CurrentPhaseName = "Ověřená záchranná záloha";
+            CurrentPhaseName = T("SafeDestructive.Phase.VerifiedRescueBackup", "Ověřená záchranná záloha");
             CurrentPhaseIcon = "✅";
             OverallProgress = 100;
-            OverallProgressText = "Celkem 100%";
-            StatusMessage = "Záloha vytvořena a ověřena. Zdrojový disk nebyl přepsán.";
-            Log("Ověřen obraz disku; destruktivní test ani obnova na zdroj nebyly spuštěny.");
+            OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", 100);
+            StatusMessage = T("SafeDestructive.Status.BackupVerifiedSourceUntouched", "Záloha vytvořena a ověřena. Zdrojový disk nebyl přepsán.");
+            Log(T("SafeDestructive.Log.BackupOnlyVerified", "Ověřen obraz disku; destruktivní test ani obnova na zdroj nebyly spuštěny."));
             TryRecoveryUpdate(j => j.FinishWorkflow(
                "Image backup and full SHA-256 verification completed; original disk was not overwritten."));
             // Intentionally retained: there is no DB test session in this mode
@@ -747,7 +751,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          CurrentPhaseName = L.Get("SafeDestructive.Phase.Done");
          CurrentPhaseIcon = "✅";
          OverallProgress = 100;
-         OverallProgressText = "Celkem 100%";
+         OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", 100);
          StatusMessage = L.Get("SafeDestructive.Status.Done");
          HasResults = true;
 
@@ -871,7 +875,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       CurrentPhaseIcon = "💾";
       StatusMessage = L.Get("SafeDestructive.Status.CreatingImage");
       OverallProgress = 0;
-      OverallProgressText = "Celkem 0%";
+      OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", 0);
 
       var destinationRoot = _verifiedBackupRoot ?? throw new IOException("Backup destination has not been verified.");
       var backupRoot = Path.Combine(destinationRoot, $"DiskChecker_SafeBackup_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}");
@@ -920,8 +924,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             catch(IOException ex) when(IsDeviceDisappearedError(ex))
             {
                throw new InvalidOperationException(
-                   $"❌ Zdrojové zařízení zmizelo během zálohování (pozice {FormatBytesLong(bytesRead)}). " +
-                   "Zkontrolujte připojení disku a opakujte operaci.", ex);
+                   Tf("SafeDestructive.Error.SourceDisappearedDuringBackup",
+                      "❌ Zdrojové zařízení zmizelo během zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
+                      FormatBytesLong(bytesRead)), ex);
             }
             catch(IOException)
             {
@@ -958,13 +963,13 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
             BackupBytesWritten = bytesRead;
             BackupBytesWrittenText = FormatBytesLong(bytesRead);
-            BackupCurrentSectorText = $"Blok {bytesRead / blockSize:N0} / {totalSize / blockSize:N0}";
+            BackupCurrentSectorText = Tf("SafeDestructive.Progress.Block", "Blok {0:N0} / {1:N0}", bytesRead / blockSize, totalSize / blockSize);
 
             double backupProgress = totalSize > 0 ? (double)bytesRead / totalSize * 100 : 0;
             BackupProgress = backupProgress;
             BackupProgressText = $"{backupProgress:F0}%";
             OverallProgress = ScaleWorkflowProgress(0, GetBackupWeight(), backupProgress);
-            OverallProgressText = $"Celkem {OverallProgress:F0}%";
+            OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", $"{OverallProgress:F0}");
 
             UpdatePhaseSpeedAndEta(ref _phaseStartTime, ref _phaseBytesProcessed,
                 out var speed, out var elapsed, out var eta);
@@ -1010,7 +1015,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       // A readable image with zero-filled source failures is NOT a lossless backup.
       // Never start an automatic destructive test when any source bytes were unreadable.
       if (unreadableBytes > 0)
-         throw new InvalidOperationException($"Záloha obsahuje {FormatBytesLong(unreadableBytes)} náhradních nul za nečitelné bloky. Obraz byl zachován pro záchranu dat, ale destruktivní test je zakázán: původní data nelze bezpečně obnovit.");
+         throw new InvalidOperationException(Tf("SafeDestructive.Error.BackupContainsPadding",
+            "Záloha obsahuje {0} náhradních nul za nečitelné bloky. Obraz byl zachován pro záchranu dat, ale destruktivní test je zakázán: původní data nelze bezpečně obnovit.",
+            FormatBytesLong(unreadableBytes)));
 
 
       await VerifyBackupImageAsync(_backupImagePath, _backupDataStartOffset, _backupTotalBytes, _backupSha256, ct);
@@ -1187,7 +1194,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             SanitizeBytesWrittenText = FormatBytesLong(counters.Written);
             SanitizeBytesReadText = FormatBytesLong(counters.Read);
             OverallProgress = (baseProgress + phaseWeight * ((reading ? 1 : 0) + percent / 100)) * 100;
-            OverallProgressText = $"Celkem {OverallProgress:F0}%";
+            OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", $"{OverallProgress:F0}");
             TryRecoveryUpdate(j => j.Checkpoint("Sanitize_" + phaseIndex + (reading ? "_read" : "_write"),
                 bytes, capacity, percent, p.Errors));
 
@@ -1225,7 +1232,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          writePhase.Status = readPhase.Status = TestPhaseStatus.Completed;
          writePhase.ProgressPercent = readPhase.ProgressPercent = TestPhaseProgress = 100;
          OverallProgress = (baseProgress + 2 * phaseWeight) * 100;
-         OverallProgressText = $"Celkem {OverallProgress:F0}%";
+         OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", $"{OverallProgress:F0}");
          TryRecoveryUpdate(j => j.Checkpoint("Sanitize_" + (writeIndex + 1) + "_read", capacity, capacity, 100));
          RebuildSanitizeChart();
          Log(string.Format(L.Get("SafeDestructive.Log.SanitizeCompleted"), writeIndex + 1, "write / verify", FormatBytesLong(capacity)));
@@ -1285,7 +1292,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
              TestElapsedText = $"{(int)(DateTime.UtcNow - _phaseStartTime).TotalHours:D2}:{(DateTime.UtcNow - _phaseStartTime).Minutes:D2}:{(DateTime.UtcNow - _phaseStartTime).Seconds:D2}";
 
              OverallProgress = baseProgress * 100 + (phaseProgress / 100 * phaseWeight) * 100;
-             OverallProgressText = $"Celkem {OverallProgress:F0}%";
+             OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", $"{OverallProgress:F0}");
           },
           cancellationToken: ct);
 
@@ -1308,7 +1315,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       CurrentPhaseIcon = "💾";
       StatusMessage = L.Get("SafeDestructive.Status.CreatingVhdx");
       OverallProgress = 0;
-      OverallProgressText = "Celkem 0%";
+      OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", 0);
 
       if(SelectedDrive == null) return;
 
@@ -1371,8 +1378,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             catch(IOException ex) when(IsDeviceDisappearedError(ex))
             {
                throw new InvalidOperationException(
-                   $"❌ Zdrojové zařízení zmizelo během VHDx zálohování (pozice {FormatBytesLong(bytesRead)}). " +
-                   "Zkontrolujte připojení disku a opakujte operaci.", ex);
+                   Tf("SafeDestructive.Error.SourceDisappearedDuringVhdxBackup",
+                      "❌ Zdrojové zařízení zmizelo během VHDx zálohování (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
+                      FormatBytesLong(bytesRead)), ex);
             }
             catch(IOException)
             {
@@ -1411,13 +1419,13 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
             BackupBytesWritten = bytesRead;
             BackupBytesWrittenText = FormatBytesLong(bytesRead);
-            BackupCurrentSectorText = $"Blok {bytesRead / blockSize:N0} / {totalSize / blockSize:N0}";
+            BackupCurrentSectorText = Tf("SafeDestructive.Progress.Block", "Blok {0:N0} / {1:N0}", bytesRead / blockSize, totalSize / blockSize);
 
             double backupProgress = totalSize > 0 ? (double)bytesRead / totalSize * 100 : 0;
             BackupProgress = backupProgress;
             BackupProgressText = $"{backupProgress:F0}%";
             OverallProgress = ScaleWorkflowProgress(0, GetBackupWeight(), backupProgress);
-            OverallProgressText = $"Celkem {OverallProgress:F0}%";
+            OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", $"{OverallProgress:F0}");
 
             UpdatePhaseSpeedAndEta(ref _phaseStartTime, ref _phaseBytesProcessed,
                 out var speed, out var elapsed, out var eta);
@@ -1472,7 +1480,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       // A readable image with zero-filled source failures is NOT a lossless backup.
       // Never start an automatic destructive test when any source bytes were unreadable.
       if (unreadableBytes > 0)
-         throw new InvalidOperationException($"Záloha obsahuje {FormatBytesLong(unreadableBytes)} náhradních nul za nečitelné bloky. Obraz byl zachován pro záchranu dat, ale destruktivní test je zakázán: původní data nelze bezpečně obnovit.");
+         throw new InvalidOperationException(Tf("SafeDestructive.Error.BackupContainsPadding",
+            "Záloha obsahuje {0} náhradních nul za nečitelné bloky. Obraz byl zachován pro záchranu dat, ale destruktivní test je zakázán: původní data nelze bezpečně obnovit.",
+            FormatBytesLong(unreadableBytes)));
 
 
       await VerifyBackupImageAsync(_backupImagePath, _backupDataStartOffset, _backupTotalBytes, _backupSha256, ct);
@@ -1495,10 +1505,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       StatusMessage = L.Get("SafeDestructive.Status.Restoring");
 
       if(_backupImagePath == null || !File.Exists(_backupImagePath))
-         throw new InvalidOperationException("Záloha nebyla nalezena.");
+         throw new InvalidOperationException(T("SafeDestructive.Error.BackupNotFound", "Záloha nebyla nalezena."));
 
       RestoreImagePath = _backupImagePath;
-      Log($"Obnova ← {_backupImagePath}");
+      Log(Tf("SafeDestructive.Log.RestoreSource", "Obnova ← {0}", _backupImagePath));
 
       // Use 1 MiB blocks for speed (was 4 KiB)
       const int blockSize = 1024 * 1024;
@@ -1536,8 +1546,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             catch(IOException ex) when(IsDeviceDisappearedError(ex))
             {
                throw new InvalidOperationException(
-                   $"❌ Zdrojové zařízení zmizelo během obnovy (pozice {FormatBytesLong(bytesWritten)}). " +
-                   "Zkontrolujte připojení disku a opakujte operaci.", ex);
+                   Tf("SafeDestructive.Error.SourceDisappearedDuringRestore",
+                      "❌ Zdrojové zařízení zmizelo během obnovy (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
+                      FormatBytesLong(bytesWritten)), ex);
             }
 
             if(bytesReadNow == 0) break;
@@ -1553,8 +1564,9 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             catch(IOException ex) when(IsDeviceDisappearedError(ex))
             {
                throw new InvalidOperationException(
-                   $"❌ Cílové zařízení zmizelo během obnovy (pozice {FormatBytesLong(bytesWritten)}). " +
-                   "Zkontrolujte připojení disku a opakujte operaci.", ex);
+                   Tf("SafeDestructive.Error.TargetDisappearedDuringRestore",
+                      "❌ Cílové zařízení zmizelo během obnovy (pozice {0}). Zkontrolujte připojení disku a opakujte operaci.",
+                      FormatBytesLong(bytesWritten)), ex);
             }
             bytesWritten += bytesReadNow;
             _phaseBytesProcessed += bytesReadNow;
@@ -1569,13 +1581,13 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
             RestoreBytesWritten = bytesWritten;
             RestoreBytesWrittenText = FormatBytesLong(bytesWritten);
-            RestoreCurrentSectorText = $"Blok {bytesWritten / blockSize:N0} / {totalSize / blockSize:N0}";
+            RestoreCurrentSectorText = Tf("SafeDestructive.Progress.Block", "Blok {0:N0} / {1:N0}", bytesWritten / blockSize, totalSize / blockSize);
 
             double restoreProgress = totalSize > 0 ? (double)bytesWritten / totalSize * 100 : 0;
             RestoreProgress = restoreProgress;
             RestoreProgressText = $"{restoreProgress:F0}%";
             OverallProgress = ScaleWorkflowProgress(GetBackupWeight() + GetTestWeight(), GetRestoreWeight(), restoreProgress);
-            OverallProgressText = $"Celkem {OverallProgress:F0}%";
+            OverallProgressText = Tf("SafeDestructive.Progress.Total", "Celkem {0}%", $"{OverallProgress:F0}");
 
             UpdatePhaseSpeedAndEta(ref _phaseStartTime, ref _phaseBytesProcessed,
                 out var speed, out var elapsed, out var eta);
@@ -1593,11 +1605,11 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       catch(IOException ex) when(IsDeviceDisappearedError(ex))
       {
          throw new InvalidOperationException(
-             $"❌ Zařízení zmizelo během obnovy. Zkontrolujte připojení disku a opakujte operaci.", ex);
+             T("SafeDestructive.Error.DeviceDisappearedDuringRestore", "❌ Zařízení zmizelo během obnovy. Zkontrolujte připojení disku a opakujte operaci."), ex);
       }
 
       if(bytesWritten != totalSize)
-         throw new IOException($"Obnova zapsala jen {FormatBytesLong(bytesWritten)} z {FormatBytesLong(totalSize)}.");
+         throw new IOException(Tf("SafeDestructive.Error.RestoreIncomplete", "Obnova zapsala jen {0} z {1}.", FormatBytesLong(bytesWritten), FormatBytesLong(totalSize)));
 
       // Flush and close the writer before independent raw readback.
       await DiskStreamIoWatchdog.RunAsync(() =>
@@ -1612,7 +1624,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       TryRecoveryUpdate(j => j.SetPhaseMetadata("RestorationVerified", "true"));
       TryRecoveryUpdate(j => j.Checkpoint("RestoreVerified", totalSize, totalSize, 100));
 
-      Log($"Obnova dokončena a ověřena: {FormatBytesLong(bytesWritten)}");
+      Log(Tf("SafeDestructive.Log.RestoreCompletedVerified", "Obnova dokončena a ověřena: {0}", FormatBytesLong(bytesWritten)));
       StatusMessage = L.Get("SafeDestructive.Status.RestoreDone");
    }
 
@@ -1625,11 +1637,11 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       Phase = SafeDestructivePhase.Partition;
       CurrentPhaseName = L.Get("DestructiveTest.Phase.Partition");
       CurrentPhaseIcon = "📋";
-      StatusMessage = "Vytvářím oddíl na disku...";
+      StatusMessage = T("SafeDestructive.Status.CreatingPartition", "Vytvářím oddíl na disku...");
 
       if(SelectedDrive == null) return;
 
-      Log($"Vytvářím oddíl na {DiskPath}...");
+      Log(Tf("SafeDestructive.Log.CreatingPartitionOn", "Vytvářím oddíl na {0}...", DiskPath));
 
       try
       {
@@ -1653,16 +1665,16 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
 
          if(!partitionResult.Success)
          {
-            Log($"❌ Vytvoření oddílu selhalo: {partitionResult.ErrorMessage}");
+            Log(Tf("SafeDestructive.Log.PartitionFailed", "❌ Vytvoření oddílu selhalo: {0}", partitionResult.ErrorMessage));
          }
          else
          {
-            Log($"✅ Oddíl vytvořen: {(partitionResult.Formatted ? partitionResult.FileSystem + " formátován" : "neformátován")}");
+            Log(Tf("SafeDestructive.Log.PartitionCreated", "✅ Oddíl vytvořen: {0}", partitionResult.Formatted ? Tf("SafeDestructive.Partition.Formatted", "{0} formátován", partitionResult.FileSystem) : T("SafeDestructive.Partition.NotFormatted", "neformátován")));
          }
       }
       catch(Exception ex)
       {
-         Log($"❌ Vytvoření oddílu selhalo: {ex.Message}");
+         Log(Tf("SafeDestructive.Log.PartitionFailed", "❌ Vytvoření oddílu selhalo: {0}", ex.Message));
       }
    }
 
@@ -1673,10 +1685,11 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private async Task BuildResultsAsync()
    {
       var sb = new System.Text.StringBuilder();
-      sb.AppendLine($"═══ BEZPEČNÝ DESTRUKTIVNÍ TEST — VÝSLEDKY ({(SelectedMode == SafeDestructiveMode.VhdxOnly ? "VHDx" : SelectedMode == SafeDestructiveMode.ImageRoundTrip ? "Šetrný image round-trip" : "Záloha+Obnova")}) ═══");
-      sb.AppendLine($"Disk: {DiskDisplayName}");
-      sb.AppendLine($"Cesta: {DiskPath}");
-      sb.AppendLine($"Velikost: {DiskTotalSizeText}");
+      var modeLabel = SelectedMode == SafeDestructiveMode.VhdxOnly ? "VHDx" : SelectedMode == SafeDestructiveMode.ImageRoundTrip ? T("SafeDestructive.Results.Mode.ImageRoundTrip", "Šetrný image round-trip") : T("SafeDestructive.Results.Mode.BackupRestore", "Záloha+Obnova");
+      sb.AppendLine(Tf("SafeDestructive.Results.Header", "═══ BEZPEČNÝ DESTRUKTIVNÍ TEST — VÝSLEDKY ({0}) ═══", modeLabel));
+      sb.AppendLine(Tf("SafeDestructive.Results.Disk", "Disk: {0}", DiskDisplayName));
+      sb.AppendLine(Tf("SafeDestructive.Results.Path", "Cesta: {0}", DiskPath));
+      sb.AppendLine(Tf("SafeDestructive.Results.Size", "Velikost: {0}", DiskTotalSizeText));
       sb.AppendLine();
 
       // Sanitize stats
@@ -1684,13 +1697,13 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       {
          double avgWrite1 = SanitizePass1WritePoints.Average(p => p.Y ?? 0);
          double avgRead1 = SanitizePass1ReadPoints.Count > 0 ? SanitizePass1ReadPoints.Average(p => p.Y ?? 0) : 0;
-         sb.AppendLine($"🧹 Sanitizace 1: Write {avgWrite1:F1} MB/s | Read {avgRead1:F1} MB/s");
+         sb.AppendLine(Tf("SafeDestructive.Results.SanitizePass", "🧹 Sanitizace {0}: Write {1:F1} MB/s | Read {2:F1} MB/s", 1, avgWrite1, avgRead1));
       }
       if(SanitizePass2WritePoints.Count > 0)
       {
          double avgWrite2 = SanitizePass2WritePoints.Average(p => p.Y ?? 0);
          double avgRead2 = SanitizePass2ReadPoints.Count > 0 ? SanitizePass2ReadPoints.Average(p => p.Y ?? 0) : 0;
-         sb.AppendLine($"🧹 Sanitizace 2: Write {avgWrite2:F1} MB/s | Read {avgRead2:F1} MB/s");
+         sb.AppendLine(Tf("SafeDestructive.Results.SanitizePass", "🧹 Sanitizace {0}: Write {1:F1} MB/s | Read {2:F1} MB/s", 2, avgWrite2, avgRead2));
       }
 
       // Seek stats
@@ -1707,10 +1720,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       if(_smartBefore != null && _smartAfter != null)
       {
          var deltaSb = new System.Text.StringBuilder();
-         deltaSb.AppendLine("═══ SMART ZMĚNY ═══");
+         deltaSb.AppendLine(T("SafeDestructive.Results.SmartChanges", "═══ SMART ZMĚNY ═══"));
 
          if(_smartBefore.Temperature != _smartAfter.Temperature)
-            deltaSb.AppendLine($"🌡 Teplota: {_smartBefore.Temperature}°C → {_smartAfter.Temperature}°C (Δ {_smartAfter.Temperature - _smartBefore.Temperature:+0;-0}°C)");
+            deltaSb.AppendLine(Tf("SafeDestructive.Results.SmartTemperature", "🌡 Teplota: {0}°C → {1}°C (Δ {2:+0;-0}°C)", _smartBefore.Temperature, _smartAfter.Temperature, _smartAfter.Temperature - _smartBefore.Temperature));
          if(_smartBefore.ReallocatedSectorCount != _smartAfter.ReallocatedSectorCount)
             deltaSb.AppendLine($"⚠️ Reallocated sectors: {_smartBefore.ReallocatedSectorCount} → {_smartAfter.ReallocatedSectorCount} (Δ {_smartAfter.ReallocatedSectorCount - _smartBefore.ReallocatedSectorCount:+0;-0})");
          if(_smartBefore.PendingSectorCount != _smartAfter.PendingSectorCount)
@@ -1734,7 +1747,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       if(SelectedDrive == null) return;
 
       IsGeneratingCertificate = true;
-      CertificateProgressText = "Připravuji data certifikátu...";
+      CertificateProgressText = T("SafeDestructive.Certificate.PreparingData", "Připravuji data certifikátu...");
 
       var card = await _diskCardRepository.GetByDevicePathAsync(SelectedDrive.Path);
       if(card == null)
@@ -1759,10 +1772,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       var capturedCapacity = DiskTotalSizeText;
       var capturedDiskType = _smartBefore?.DeviceType ?? "HDD";
       var capturedTestType = SelectedMode == SafeDestructiveMode.VhdxOnly
-          ? "Bezpečný destruktivní test (VHDx záloha → test → obnova)"
+          ? T("SafeDestructive.Certificate.TestType.Vhdx", "Bezpečný destruktivní test (VHDx záloha → test → obnova)")
           : SelectedMode == SafeDestructiveMode.ImageRoundTrip
-              ? "Šetrný image round-trip test (RAW záloha → obnova → ověření)"
-              : "Bezpečný destruktivní test (záloha → test → obnova)";
+              ? T("SafeDestructive.Certificate.TestType.ImageRoundTrip", "Šetrný image round-trip test (RAW záloha → obnova → ověření)")
+              : T("SafeDestructive.Certificate.TestType.BackupRestore", "Bezpečný destruktivní test (záloha → test → obnova)");
       var capturedTestDuration = DateTime.UtcNow - _workflowStartedAtUtc;
       var capturedSmartAfter = _smartAfter;
       var capturedSmartBefore = _smartBefore;
@@ -1779,7 +1792,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       var capturedSanitizePass2Write = SanitizePass2WritePoints.ToList();
       var capturedSanitizePass2Read = SanitizePass2ReadPoints.ToList();
 
-      CertificateProgressText = "Počítám metriky a známky...";
+      CertificateProgressText = T("SafeDestructive.Certificate.CalculatingMetrics", "Počítám metriky a známky...");
 
       // Run heavy computations on background thread to keep UI responsive
       var cert = await Task.Run(() =>
@@ -1802,10 +1815,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             Status = CertificateStatus.Active,
             Recommended = true,
             Notes = capturedSelectedMode == SafeDestructiveMode.VhdxOnly
-                   ? $"Bezpečný destruktivní test: VHDx záloha → test → obnova.\n{capturedResultsSummary}"
+                   ? Tf("SafeDestructive.Notes.Vhdx", "Bezpečný destruktivní test: VHDx záloha → test → obnova.\n{0}", capturedResultsSummary)
                    : capturedSelectedMode == SafeDestructiveMode.ImageRoundTrip
-                       ? $"Šetrný image round-trip: RAW záloha → ověření → obnova → ověření bez opakované sanitizace.\n{capturedResultsSummary}"
-                       : $"Bezpečný destruktivní test: záloha → test → obnova.\n{capturedResultsSummary}",
+                       ? Tf("SafeDestructive.Notes.ImageRoundTrip", "Šetrný image round-trip: RAW záloha → ověření → obnova → ověření bez opakované sanitizace.\n{0}", capturedResultsSummary)
+                       : Tf("SafeDestructive.Notes.BackupRestore", "Bezpečný destruktivní test: záloha → test → obnova.\n{0}", capturedResultsSummary),
             SmartPassed = capturedSmartAfter?.ReallocatedSectorCount == 0 && capturedSmartAfter?.PendingSectorCount == 0,
             PowerOnHours = capturedSmartAfter?.PowerOnHours ?? capturedSmartBefore?.PowerOnHours ?? 0,
             ReallocatedSectors = capturedSmartAfter?.ReallocatedSectorCount ?? capturedSmartBefore?.ReallocatedSectorCount ?? 0,
@@ -1990,15 +2003,15 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
          }
          catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidOperationException)
          {
-            Log($"⚠ Certifikát uložen, ale export PDF selhal: {ex.Message}");
+            Log(Tf("SafeDestructive.Log.CertificateSavedPdfFailed", "⚠ Certifikát uložen, ale export PDF selhal: {0}", ex.Message));
          }
 
-         Log($"Certifikát uložen: {Certificate.CertificateNumber}");
+         Log(Tf("SafeDestructive.Log.CertificateSaved", "Certifikát uložen: {0}", Certificate.CertificateNumber));
          return true;
       }
       catch(Exception ex)
       {
-         Log($"❌ Uložení session/certifikátu selhalo: {ex.Message}");
+         Log(Tf("SafeDestructive.Log.SessionSaveFailed", "❌ Uložení session/certifikátu selhalo: {0}", ex.Message));
          return false;
       }
    }
@@ -2090,7 +2103,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       var name = ActiveSeekChartIndex switch
       {
          0 => "Full Stroke",
-         1 => "Náhodný",
+         1 => T("SafeDestructive.SeekPattern.Random", "Náhodný"),
          2 => "Skip",
          _ => "Full Stroke"
       };
@@ -2142,41 +2155,41 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    private async Task VerifyBackupImageAsync(string imagePath, long dataOffset, long dataBytes, string expectedSha256, CancellationToken ct)
    {
       if(string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
-         throw new InvalidOperationException("Ověření zálohy selhalo — soubor zálohy neexistuje.");
+         throw new InvalidOperationException(T("SafeDestructive.BackupVerify.FileMissing", "Ověření zálohy selhalo — soubor zálohy neexistuje."));
 
       var fi = new FileInfo(imagePath);
       if(fi.Length < dataOffset + dataBytes)
-         throw new InvalidOperationException($"Ověření zálohy selhalo — soubor je kratší ({FormatBytesLong(fi.Length)}) než očekávaná data ({FormatBytesLong(dataOffset + dataBytes)}).");
+         throw new InvalidOperationException(Tf("SafeDestructive.BackupVerify.FileTooShort", "Ověření zálohy selhalo — soubor je kratší ({0}) než očekávaná data ({1}).", FormatBytesLong(fi.Length), FormatBytesLong(dataOffset + dataBytes)));
 
-      BackupVerificationText = "Ověřuji zálohu čtením...";
+      BackupVerificationText = T("SafeDestructive.BackupVerify.Verifying", "Ověřuji zálohu čtením...");
       StatusMessage = BackupVerificationText;
-      Log("Ověřuji vytvořenou zálohu plným čtením a SHA-256...");
+      Log(T("SafeDestructive.BackupVerify.LogVerifying", "Ověřuji vytvořenou zálohu plným čtením a SHA-256..."));
 
       var actual = await ComputeFileRegionSha256Async(imagePath, dataOffset, dataBytes, ct);
       if(!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
-         throw new InvalidOperationException("Ověření zálohy selhalo — kontrolní součet nesouhlasí. Destruktivní test nebude spuštěn.");
+         throw new InvalidOperationException(T("SafeDestructive.BackupVerify.ChecksumMismatch", "Ověření zálohy selhalo — kontrolní součet nesouhlasí. Destruktivní test nebude spuštěn."));
 
       _backupVerified = true;
-      BackupVerificationText = "✅ Záloha ověřena";
-      Log($"✅ Záloha ověřena SHA-256: {actual}");
+      BackupVerificationText = T("SafeDestructive.BackupVerify.Verified", "✅ Záloha ověřena");
+      Log(Tf("SafeDestructive.BackupVerify.LogVerified", "✅ Záloha ověřena SHA-256: {0}", actual));
    }
 
    private async Task VerifyRestoredDiskAsync(CancellationToken ct)
    {
       if(string.IsNullOrWhiteSpace(_backupSha256))
-         throw new InvalidOperationException("Nelze ověřit obnovu — chybí kontrolní součet zálohy.");
+         throw new InvalidOperationException(T("SafeDestructive.RestoreVerify.MissingChecksum", "Nelze ověřit obnovu — chybí kontrolní součet zálohy."));
 
-      StatusMessage = "Ověřuji obnovená data na disku...";
-      Log("Ověřuji obnovený disk plným čtením a SHA-256...");
+      StatusMessage = T("SafeDestructive.RestoreVerify.Verifying", "Ověřuji obnovená data na disku...");
+      Log(T("SafeDestructive.RestoreVerify.LogVerifying", "Ověřuji obnovený disk plným čtením a SHA-256..."));
 
       var actual = await ComputeFileRegionSha256Async(DiskPath, 0, _backupTotalBytes, ct, ReportRestoreWait);
       if(!string.Equals(actual, _backupSha256, StringComparison.OrdinalIgnoreCase))
-         throw new InvalidOperationException("Ověření obnovy selhalo — data na disku neodpovídají ověřené záloze.");
+         throw new InvalidOperationException(T("SafeDestructive.RestoreVerify.Failed", "Ověření obnovy selhalo — data na disku neodpovídají ověřené záloze."));
 
-      Log($"✅ Obnova ověřena SHA-256: {actual}");
+      Log(Tf("SafeDestructive.RestoreVerify.LogVerified", "✅ Obnova ověřena SHA-256: {0}", actual));
    }
 
-   private static async Task<string> ComputeFileRegionSha256Async(string path, long offset, long bytesToHash, CancellationToken ct, Action<string>? onWait = null)
+   private async Task<string> ComputeFileRegionSha256Async(string path, long offset, long bytesToHash, CancellationToken ct, Action<string>? onWait = null)
    {
       const int bufferSize = 1024 * 1024;
       var buffer = new byte[bufferSize];
@@ -2195,7 +2208,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
             : await DiskStreamIoWatchdog.RunAsync(() => stream.Read(buffer, 0, toRead),
                 "Restore verification", offset + bytesToHash - remaining, onWait, ct);
          if(read == 0)
-            throw new EndOfStreamException("Neočekávaný konec souboru při výpočtu kontrolního součtu.");
+            throw new EndOfStreamException(T("SafeDestructive.Hash.UnexpectedEnd", "Neočekávaný konec souboru při výpočtu kontrolního součtu."));
          hash.AppendData(buffer, 0, read);
          remaining -= read;
       }
@@ -2215,19 +2228,19 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    {
       if(!_backupVerified || string.IsNullOrWhiteSpace(_backupImagePath) || !File.Exists(_backupImagePath))
       {
-         Log($"⚠️ Nouzová obnova nelze spustit: {reason}; záloha není ověřená nebo není dostupná.");
+         Log(Tf("SafeDestructive.Emergency.CannotStart", "⚠️ Nouzová obnova nelze spustit: {0}; záloha není ověřená nebo není dostupná.", reason));
          return;
       }
 
       try
       {
-         Log($"⚠️ {reason}. Spouštím nouzovou obnovu ověřené zálohy...");
+         Log(Tf("SafeDestructive.Emergency.Starting", "⚠️ {0}. Spouštím nouzovou obnovu ověřené zálohy...", reason));
          await RunRestorePhaseAsync(CancellationToken.None);
-         Log("✅ Nouzová obnova dokončena.");
+         Log(T("SafeDestructive.Emergency.Done", "✅ Nouzová obnova dokončena."));
       }
       catch(Exception restoreEx)
       {
-         Log($"❌ NOUZOVÁ OBNOVA SELHALA: {restoreEx.Message}");
+         Log(Tf("SafeDestructive.Emergency.Failed", "❌ NOUZOVÁ OBNOVA SELHALA: {0}", restoreEx.Message));
       }
    }
 
@@ -2579,7 +2592,7 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
    {
       StatusMessage = L.Get("DestructiveTest.Status.Interrupting");
       _cts?.Cancel();
-      Log("⏹ Zrušení požadováno...");
+      Log(T("SafeDestructive.Log.CancellationRequested", "⏹ Zrušení požadováno..."));
    }
 
    private void GoBack()
