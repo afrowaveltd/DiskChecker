@@ -154,6 +154,15 @@ public static class Program
                         target = seekAction;
                     }
 
+                    if (target == ScreenIds.SurfaceTest)
+                    {
+                        var surfaceAction = await TuiGuiSurface.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (surfaceAction == null)
+                            continue;
+                        target = surfaceAction;
+                    }
+
                     var result = await shell.RunAsync(
                         target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
                     if (result != TuiShell.ReturnToDashboardExitCode)
