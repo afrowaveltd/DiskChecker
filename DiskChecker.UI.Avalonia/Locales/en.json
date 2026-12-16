@@ -3620,5 +3620,22 @@
   "Tui.Certificates.Detail.Recommended": "Recommended: {0}",
   "Tui.Certificates.Detail.Yes": "yes",
   "Tui.Certificates.Detail.No": "no",
-  "Tui.Certificates.Detail.Notes": "Notes: {0}"
+  "Tui.Certificates.Detail.Notes": "Notes: {0}",
+  "Tui.Cards.Filter": "Filter (model, serial, notes, grade)",
+  "Tui.Cards.Loading": "Loading disk cards...",
+  "Tui.Cards.NoMatch": "No card matches the filter",
+  "Tui.Cards.LoadFailed": "Load failed: {0}",
+  "Tui.Cards.Classic": "Classic actions (archive, card, certificate)",
+  "Tui.Cards.Back": "Back to dashboard",
+  "Tui.Cards.ArchivedTag": "archived",
+  "Tui.Cards.LockedTag": "locked",
+  "Tui.Cards.Detail.Path": "Path: {0}",
+  "Tui.Cards.Detail.Type": "Type / interface: {0} / {1}",
+  "Tui.Cards.Detail.Grade": "Grade: {0} · score {1}",
+  "Tui.Cards.Detail.Tests": "Test count: {0}",
+  "Tui.Cards.Detail.Created": "Created: {0}",
+  "Tui.Cards.Detail.LastTested": "Last tested: {0}",
+  "Tui.Cards.Detail.Archived": "Archived: {0}",
+  "Tui.Cards.Detail.ArchiveReason": "Archive reason: {0}",
+  "Tui.Cards.Detail.Notes": "Notes: {0}"
 }

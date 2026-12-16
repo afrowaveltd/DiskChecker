@@ -3620,5 +3620,22 @@
   "Tui.Certificates.Detail.Recommended": "Doporučeno: {0}",
   "Tui.Certificates.Detail.Yes": "ano",
   "Tui.Certificates.Detail.No": "ne",
-  "Tui.Certificates.Detail.Notes": "Poznámky: {0}"
+  "Tui.Certificates.Detail.Notes": "Poznámky: {0}",
+  "Tui.Cards.Filter": "Filtr (model, sériové číslo, poznámky, známka)",
+  "Tui.Cards.Loading": "Načítám karty disků...",
+  "Tui.Cards.NoMatch": "Žádná karta neodpovídá filtru",
+  "Tui.Cards.LoadFailed": "Načtení selhalo: {0}",
+  "Tui.Cards.Classic": "Klasické akce (archivace, karta, certifikát)",
+  "Tui.Cards.Back": "Zpět do dashboardu",
+  "Tui.Cards.ArchivedTag": "archivovaná",
+  "Tui.Cards.LockedTag": "zamčená",
+  "Tui.Cards.Detail.Path": "Cesta: {0}",
+  "Tui.Cards.Detail.Type": "Typ / rozhraní: {0} / {1}",
+  "Tui.Cards.Detail.Grade": "Známka: {0} · skóre {1}",
+  "Tui.Cards.Detail.Tests": "Počet testů: {0}",
+  "Tui.Cards.Detail.Created": "Vytvořeno: {0}",
+  "Tui.Cards.Detail.LastTested": "Poslední test: {0}",
+  "Tui.Cards.Detail.Archived": "Archivovaná: {0}",
+  "Tui.Cards.Detail.ArchiveReason": "Důvod archivace: {0}",
+  "Tui.Cards.Detail.Notes": "Poznámky: {0}"
 }
