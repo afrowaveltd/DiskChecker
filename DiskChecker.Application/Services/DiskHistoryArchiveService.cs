@@ -227,6 +227,7 @@ public class DiskHistoryArchiveService
                ThroughputMbps = s.ThroughputMbps,
                TimestampUtc = s.TimestampUtc,
                ErrorCount = s.ErrorCount,
+               Temperature = s.TemperatureCelsius,
                Test = testRecord
             });
          }
@@ -280,7 +281,8 @@ public class DiskHistoryArchiveService
                   BlockSizeBytes = (int)s.BlockSizeBytes,
                   ThroughputMbps = s.ThroughputMbps,
                   TimestampUtc = s.TimestampUtc ?? DateTime.MinValue,
-                  ErrorCount = s.ErrorCount
+                  ErrorCount = s.ErrorCount,
+                  TemperatureCelsius = s.Temperature
                })
                .ToList()
        };
@@ -342,5 +344,6 @@ public class DiskHistoryArchiveService
       public double ThroughputMbps { get; set; }
       public DateTime TimestampUtc { get; set; }
       public int ErrorCount { get; set; }
+      public int? TemperatureCelsius { get; set; }
    }
 }

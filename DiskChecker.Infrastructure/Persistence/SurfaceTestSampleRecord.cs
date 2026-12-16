@@ -8,7 +8,8 @@ public class SurfaceTestSampleRecord
     public Guid Id { get; set; }
     public Guid TestId { get; set; }
     public double ThroughputMbps { get; set; }
-    public int Temperature { get; set; }
+    /// <summary>Nullable measured temperature; null means unavailable, never a fake 0°C.</summary>
+    public int? Temperature { get; set; }
     public int ErrorCount { get; set; }
     public long BytesProcessed { get; set; }
     public long OffsetBytes { get; set; }
