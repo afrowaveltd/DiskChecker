@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Threading;
+using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using DiskChecker.TUI.Screens;
 using DiskChecker.TUI.Services;
@@ -141,7 +143,7 @@ public static class TuiDashboardModel
     /// Formats the selected disk's real detected metadata. Unknown values are shown as N/A;
     /// no temperature, speed or SMART health is invented when unavailable.
     /// </summary>
-    public static string FormatDetail(CoreDriveInfo? drive, TuiContext context)
+    public static string FormatDetail(CoreDriveInfo? drive, TuiContext context, SmartaData? smart = null)
     {
         if (drive == null)
         {
@@ -161,11 +163,12 @@ public static class TuiDashboardModel
         var flagsText = flags.Count == 0
             ? context.L("Tui.Dashboard.Detail.NoFlags")
             : string.Join(", ", flags);
-        var smart = drive.SupportsSmart
+        var smartSupported = drive.SupportsSmart
             ? context.L("Tui.Dashboard.Detail.Yes")
             : context.L("Tui.Dashboard.Detail.No");
 
-        return string.Join(Environment.NewLine,
+        var lines = new List<string>
+        {
             context.L("Tui.Dashboard.Detail.Name", name),
             context.L("Tui.Dashboard.Detail.Path",
                 string.IsNullOrWhiteSpace(drive.Path) ? "?" : drive.Path),
@@ -173,9 +176,36 @@ public static class TuiDashboardModel
             context.L("Tui.Dashboard.Detail.Bus", TuiFormats.BusTypeDisplay(drive)),
             context.L("Tui.Dashboard.Detail.Serial", serial),
             context.L("Tui.Dashboard.Detail.Firmware", firmware),
-            context.L("Tui.Dashboard.Detail.Smart", smart) + " · " +
+            context.L("Tui.Dashboard.Detail.Smart", smartSupported) + " · " +
                 context.L("Tui.Dashboard.Detail.Volumes", drive.Volumes?.Count ?? 0),
-            context.L("Tui.Dashboard.Detail.Flags", flagsText));
+            context.L("Tui.Dashboard.Detail.Flags", flagsText)
+        };
+
+        if (smart != null)
+        {
+            var health = DiskChecker.Core.Scoring.SafeDestructiveScoring.EvaluateHealth(smart) switch
+            {
+                DiskChecker.Core.Scoring.SafeDestructiveHealth.Warning =>
+                    context.L("Tui.Dashboard.Health.Warning"),
+                DiskChecker.Core.Scoring.SafeDestructiveHealth.Critical =>
+                    context.L("Tui.Dashboard.Health.Critical"),
+                _ => context.L("Tui.Dashboard.Health.Healthy")
+            };
+            var powerOn = smart.PowerOnHours.HasValue
+                ? smart.PowerOnHours.Value.ToString(CultureInfo.InvariantCulture)
+                : "N/A";
+            var smartSummary = string.Join(" · ",
+                context.L("Tui.Dashboard.Detail.Temperature", TuiFormats.Temperature(smart.Temperature)),
+                context.L("Tui.Dashboard.Detail.Health", health),
+                context.L("Tui.Dashboard.Detail.PowerOn", powerOn));
+            lines.Add(smartSummary);
+        }
+        else if (drive.SupportsSmart)
+        {
+            lines.Add(context.L("Tui.Dashboard.Detail.SmartDataUnavailable"));
+        }
+
+        return string.Join(Environment.NewLine, lines);
     }
 }
 
@@ -273,23 +303,60 @@ public static class TuiGuiDashboard
         {
             X = 0, Y = 0,
             Width = Dim.Fill(),
-            Height = Dim.Percent(60),
+            Height = Dim.Percent(45),
             CanFocus = true
         };
         var currentDrives = state.Drives;
         var detail = new Label
         {
-            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(40),
+            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(55),
             Text = TuiDashboardModel.FormatDetail(
                 state.Drives.Count == 0 ? null : state.Drives[0], context)
         };
+        var smartGeneration = 0;
+        CancellationTokenSource? smartCts = null;
         void UpdateDetail()
         {
             var index = diskList.SelectedItem;
-            detail.Text = index is >= 0 && index < currentDrives.Count
-                ? TuiDashboardModel.FormatDetail(currentDrives[index.Value], context)
-                : TuiDashboardModel.FormatDetail(null, context);
+            var drive = index is >= 0 && index < currentDrives.Count
+                ? currentDrives[index.Value]
+                : null;
+            var generation = ++smartGeneration;
+            smartCts?.Cancel();
+            smartCts = null;
+            detail.Text = TuiDashboardModel.FormatDetail(drive, context);
             app.LayoutAndDraw();
+
+            if (drive == null || !drive.SupportsSmart ||
+                context.GetService<ISmartaProvider>() is not { } smartProvider)
+            {
+                return;
+            }
+
+            var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            smartCts = cts;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var smart = await smartProvider.GetSmartaDataAsync(drive.Path, cts.Token)
+                        .ConfigureAwait(false);
+                    app.Invoke(() =>
+                    {
+                        if (generation != smartGeneration) return;
+                        detail.Text = TuiDashboardModel.FormatDetail(drive, context, smart);
+                        app.LayoutAndDraw();
+                    });
+                }
+                catch (OperationCanceledException)
+                {
+                    // Selection changed or SMART query timed out; keep real metadata without fake values.
+                }
+                catch (Exception)
+                {
+                    // SMART unavailable; the detail already shows the unavailable state.
+                }
+            });
         }
         void SetDiskRows(IReadOnlyList<TuiDashboardDisk> rows)
         {

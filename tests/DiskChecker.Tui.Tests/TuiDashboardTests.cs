@@ -115,6 +115,41 @@ public sealed class TuiDashboardTests
     }
 
     [Fact]
+    public void Detail_IncludesRealSmartDataAndUsesNAWhenValuesAreMissing()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var drive = new CoreDriveInfo
+        {
+            Name = "Synthetic SSD",
+            Path = "/dev/synth0",
+            TotalSize = 1024L * 1024 * 1024,
+            SupportsSmart = true
+        };
+        var smart = new SmartaData
+        {
+            Temperature = 37,
+            PowerOnHours = 1234,
+            IsHealthy = true,
+            IsFailing = false
+        };
+
+        var detail = TuiDashboardModel.FormatDetail(drive, harness.Context, smart);
+        var missing = TuiDashboardModel.FormatDetail(drive, harness.Context,
+            new SmartaData { Temperature = null, PowerOnHours = null, IsHealthy = true });
+        var unavailable = TuiDashboardModel.FormatDetail(drive, harness.Context, null);
+
+        Assert.Contains("SMART: yes", detail);
+        Assert.Contains("Temperature: 37°C", detail);
+        Assert.Contains("Health: healthy", detail);
+        Assert.Contains("Power-on: 1234 h", detail);
+        Assert.Contains("Temperature: N/A", missing);
+        Assert.Contains("Power-on: N/A", missing);
+        Assert.DoesNotContain("0°C", missing);
+        Assert.Contains("SMART data: unavailable", unavailable);
+        Assert.DoesNotContain("Temperature:", unavailable);
+    }
+
+    [Fact]
     public void Options_ParseClassicFlag()
     {
         var options = TuiOptions.Parse(new[] { "--classic" });
