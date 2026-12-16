@@ -3557,5 +3557,11 @@
   "Tui.Settings.Overview.Off": "vypnuto",
   "Tui.Settings.Overview.Saved": "Uloženo.",
   "Tui.Settings.Overview.SaveFailed": "Uložení se nezdařilo: {0}",
-  "Tui.Settings.Overview.NoSettings": "Nastavení nejsou dostupná."
+  "Tui.Settings.Overview.NoSettings": "Nastavení nejsou dostupná.",
+  "Tui.Reports.Filter": "Filtr (model, sériové číslo, typ, známka)",
+  "Tui.Reports.Loading": "Načítám uložené testy...",
+  "Tui.Reports.NoMatch": "Žádný test neodpovídá filtru",
+  "Tui.Reports.LoadFailed": "Načtení selhalo: {0}",
+  "Tui.Reports.Classic": "Klasické akce (report, certifikát, smazání)",
+  "Tui.Reports.Back": "Zpět do dashboardu"
 }

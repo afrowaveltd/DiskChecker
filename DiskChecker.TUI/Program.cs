@@ -136,6 +136,15 @@ public static class Program
                         target = settingsAction;
                     }
 
+                    if (target == ScreenIds.Report)
+                    {
+                        var reportAction = await TuiGuiReports.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (reportAction == null)
+                            continue;
+                        target = reportAction;
+                    }
+
                     var result = await shell.RunAsync(
                         target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
                     if (result != TuiShell.ReturnToDashboardExitCode)

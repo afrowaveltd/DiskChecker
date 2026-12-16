@@ -3557,5 +3557,11 @@
   "Tui.Settings.Overview.Off": "off",
   "Tui.Settings.Overview.Saved": "Saved.",
   "Tui.Settings.Overview.SaveFailed": "Save failed: {0}",
-  "Tui.Settings.Overview.NoSettings": "Settings are unavailable."
+  "Tui.Settings.Overview.NoSettings": "Settings are unavailable.",
+  "Tui.Reports.Filter": "Filter (model, serial, type, grade)",
+  "Tui.Reports.Loading": "Loading stored tests...",
+  "Tui.Reports.NoMatch": "No test matches the filter",
+  "Tui.Reports.LoadFailed": "Load failed: {0}",
+  "Tui.Reports.Classic": "Classic actions (report, certificate, delete)",
+  "Tui.Reports.Back": "Back to dashboard"
 }
