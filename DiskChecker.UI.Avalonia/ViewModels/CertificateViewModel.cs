@@ -925,9 +925,9 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
    private async Task<DiskCertificate> BuildCombinedPartAsync(int sessionId, DiskCard card)
    {
       var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId)
-         ?? throw new InvalidOperationException($"Test {sessionId} nebyl nalezen.");
+         ?? throw new InvalidOperationException(L.Get("CertificateView.TestNotFound", sessionId));
       if(session.DiskCardId != card.Id)
-         throw new InvalidOperationException("Combined PDF: odlišná identita disku.");
+         throw new InvalidOperationException(L.Get("CertificateView.CombinedDifferentDisk"));
 
       if(session.TestType == DiskChecker.Core.Models.TestType.Seek)
       {
@@ -949,7 +949,7 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
                cert.SeekMaxLatencyMs ??= sorted[^1];
                cert.SeekP95LatencyMs ??= sorted[(int)Math.Floor(0.95 * (sorted.Length - 1))];
                cert.SeekP99LatencyMs ??= sorted[(int)Math.Floor(0.99 * (sorted.Length - 1))];
-               cert.SeekTestSummary ??= "Odhad latencí z omezeného vzorku; detailní hodnoty zůstávají v historii.";
+               cert.SeekTestSummary ??= L.Get("CertificateView.SeekEstimatedSummary");
             }
          }
          await CopyTechnicianCommentAsync(cert, sessionId);
@@ -1852,7 +1852,7 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
        ChartXAxisEndLabel = graphData.ChartXAxisEndLabel;
        if(IsSeekChart &&
           !HasThroughputChart && !HasTemperatureProfile)
-          ChartSourceNote = "Seek: naměřené latence podle pořadí operací, fáze jsou oddělené.";
+          ChartSourceNote = L.Get("CertificateChart.Source.Seek");
     }
 
     private void ResetGraphToDefaults()

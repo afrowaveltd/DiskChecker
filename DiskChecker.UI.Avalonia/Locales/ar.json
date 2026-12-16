@@ -3767,5 +3767,17 @@
   "Settings.BackupCreateFailedDetail": "تعذر إنشاء النسخة الاحتياطية: {0}",
   "Settings.BackupRestoredStatus": "تمت استعادة البيانات بنجاح",
   "Settings.BackupRestoreFailedStatus": "خطأ في استعادة النسخة الاحتياطية: {0}",
-  "Settings.BackupRestoreFailedDetail": "تعذر استعادة النسخة الاحتياطية: {0}"
+  "Settings.BackupRestoreFailedDetail": "تعذر استعادة النسخة الاحتياطية: {0}",
+  "DiskCardDetail.Status.Title": "تفاصيل بطاقة القرص",
+  "CertificateBrowser.Error.MissingCard": "الشهادة المحددة ليس لها بطاقة قرص متاحة.",
+  "CertificateBrowser.Error.OpenDisk": "تعذر فتح القرص المحدد.",
+  "CertificateChart.Source.Seek": "البحث: زمن استجابة مقاس حسب ترتيب العمليات، المراحل منفصلة.",
+  "CertificateChart.Source.SampledTo": "تنبيه: العينات المحفوظة تصل فقط إلى {0} % من الاختبار.",
+  "CertificateChart.Source.Measured": "تُعرض عينات مقاسة فعلية.",
+  "CertificateChart.Source.ArchiveProfile": "ملف أرشيفي: تُشتق مواضع النقاط من ترتيبها.",
+  "CertificateChart.Source.TemperatureOnly": "يتوفر فقط منحنى درجة الحرارة المقاس.",
+  "CertificateGraph.NoSamples": "عينات الرسم البياني الفردية غير متاحة لهذا الاختبار.",
+  "CertificateView.SeekEstimatedSummary": "تقدير الاستجابة من عينة محدودة؛ تبقى القيم التفصيلية في السجل.",
+  "CertificateView.TestNotFound": "لم يتم العثور على الاختبار {0}.",
+  "CertificateView.CombinedDifferentDisk": "PDF المدمج: هوية قرص مختلفة."
 }

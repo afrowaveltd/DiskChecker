@@ -3767,5 +3767,17 @@
   "Settings.BackupCreateFailedDetail": "Failed to create backup: {0}",
   "Settings.BackupRestoredStatus": "Data restored successfully",
   "Settings.BackupRestoreFailedStatus": "Error restoring backup: {0}",
-  "Settings.BackupRestoreFailedDetail": "Failed to restore backup: {0}"
+  "Settings.BackupRestoreFailedDetail": "Failed to restore backup: {0}",
+  "DiskCardDetail.Status.Title": "Disk card detail",
+  "CertificateBrowser.Error.MissingCard": "The selected certificate has no available disk card.",
+  "CertificateBrowser.Error.OpenDisk": "The selected disk cannot be opened.",
+  "CertificateChart.Source.Seek": "Seek: measured latencies by operation order, phases are separated.",
+  "CertificateChart.Source.SampledTo": "Note: stored samples reach only {0} % of the test.",
+  "CertificateChart.Source.Measured": "Real measured samples are shown.",
+  "CertificateChart.Source.ArchiveProfile": "Archive profile: point positions are derived from their order.",
+  "CertificateChart.Source.TemperatureOnly": "Only a measured temperature profile is available.",
+  "CertificateGraph.NoSamples": "Individual graph samples are not available for this test.",
+  "CertificateView.SeekEstimatedSummary": "Latency estimate from a limited sample; detailed values remain in history.",
+  "CertificateView.TestNotFound": "Test {0} was not found.",
+  "CertificateView.CombinedDifferentDisk": "Combined PDF: different disk identity."
 }

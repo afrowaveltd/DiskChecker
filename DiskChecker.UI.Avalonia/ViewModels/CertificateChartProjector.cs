@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using DiskChecker.Core.Models;
+using DiskChecker.UI.Avalonia.Services;
 
 namespace DiskChecker.UI.Avalonia.ViewModels;
 
@@ -13,6 +14,9 @@ namespace DiskChecker.UI.Avalonia.ViewModels;
 /// </summary>
 public static class CertificateChartProjector
 {
+    private static string Loc(string key, string fallback) =>
+        App.GetService<LocaleService>()?.GetString(key, fallback) ?? fallback;
+
     public const int MaxSamplesPerPhase = 1024;
     private const double Left = 56;
     private const double Right = 886;
@@ -72,16 +76,16 @@ public static class CertificateChartProjector
             double lastProgress = writeData.Concat(readData)
                 .Select(v => v.ProgressPercent).DefaultIfEmpty(0).Max();
             sourceNote = lastProgress < 98
-                ? $"Pozor: uložené vzorky sahají jen do {lastProgress:F0} % testu."
-                : "Zobrazeny skutečné naměřené vzorky.";
+                ? Loc("CertificateChart.Source.SampledTo", "Pozor: uložené vzorky sahají jen do {0} % testu.".Replace("{0}", lastProgress.ToString("F0", CultureInfo.InvariantCulture)))
+                : Loc("CertificateChart.Source.Measured", "Zobrazeny skutečné naměřené vzorky.");
         }
         else if (hasSpeed)
         {
-            sourceNote = "Archivní profil: poloha bodů je odvozena z jejich pořadí.";
+            sourceNote = Loc("CertificateChart.Source.ArchiveProfile", "Archivní profil: poloha bodů je odvozena z jejich pořadí.");
         }
         else
         {
-            sourceNote = "K dispozici je pouze naměřený průběh teploty.";
+            sourceNote = Loc("CertificateChart.Source.TemperatureOnly", "K dispozici je pouze naměřený průběh teploty.");
         }
 
         return new CertificateGraphData(

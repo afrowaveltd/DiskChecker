@@ -3767,5 +3767,17 @@
   "Settings.BackupCreateFailedDetail": "Nepodařilo se vytvořit zálohu: {0}",
   "Settings.BackupRestoredStatus": "Data byla úspěšně obnovena",
   "Settings.BackupRestoreFailedStatus": "Chyba při obnovování zálohy: {0}",
-  "Settings.BackupRestoreFailedDetail": "Nepodařilo se obnovit zálohu: {0}"
+  "Settings.BackupRestoreFailedDetail": "Nepodařilo se obnovit zálohu: {0}",
+  "DiskCardDetail.Status.Title": "Detail karty disku",
+  "CertificateBrowser.Error.MissingCard": "Vybraný certifikát nemá dostupnou kartu disku.",
+  "CertificateBrowser.Error.OpenDisk": "Vybraný disk nelze otevřít.",
+  "CertificateChart.Source.Seek": "Seek: naměřené latence podle pořadí operací, fáze jsou oddělené.",
+  "CertificateChart.Source.SampledTo": "Pozor: uložené vzorky sahají jen do {0} % testu.",
+  "CertificateChart.Source.Measured": "Zobrazeny skutečné naměřené vzorky.",
+  "CertificateChart.Source.ArchiveProfile": "Archivní profil: poloha bodů je odvozena z jejich pořadí.",
+  "CertificateChart.Source.TemperatureOnly": "K dispozici je pouze naměřený průběh teploty.",
+  "CertificateGraph.NoSamples": "Pro tento test nejsou dostupné jednotlivé grafové vzorky.",
+  "CertificateView.SeekEstimatedSummary": "Odhad latencí z omezeného vzorku; detailní hodnoty zůstávají v historii.",
+  "CertificateView.TestNotFound": "Test {0} nebyl nalezen.",
+  "CertificateView.CombinedDifferentDisk": "Combined PDF: odlišná identita disku."
 }
