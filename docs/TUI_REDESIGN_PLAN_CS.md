@@ -107,6 +107,16 @@ Pravidla:
    náhrady); tlačítko „Klasické akce" předá řízení klasickému Report (plný report,
    certifikát PDF, smazání), Zpět/Esc vrací do dashboardu; `TuiReportsModel` čistě filtruje
    a formátuje; testy `TuiReportsNativeTests` (3/3), celá TUI sada 345/345.
+   **Nativní seek test s živým měřením:** `TuiGuiSeek` spouští reálný `SeekTestService`
+   s doporučením podle SMART (příliš opotřebený disk se v nativním režimu nespustí, jen
+   klasický s potvrzením), měřicí callback pouze zapisuje do thread-safe
+   `TuiSeekProgressState` a bounded `TuiLiveSeries`, UI čte snapshot přes Terminal.Gui
+   timeout (žádné UI volání z měřicího vlákna), živý sparkline `TuiSparkline` (ASCII/Unicode,
+   mezery pro chyby), průběh/ETA a výsledkové metriky; Stop/Esc za běhu měření bezpečně
+   zruší, dokončený výsledek se uloží a vystaví certifikát přes sdílenou
+   `SeekResultPersistenceService` (používá i klasická SeekTestScreen), tlačítko
+   „Klasické akce" předá vlastní vzory/detail klasickému Seek; testy `TuiSeekNativeTests`
+   (4/4), `SeekTestScreenTests` (11/11), celá TUI sada 349/349.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
