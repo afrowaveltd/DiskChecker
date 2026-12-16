@@ -277,7 +277,8 @@ public partial class App : global::Avalonia.Application
         services.AddScoped<SurfaceTestPersistenceService>();
         services.AddScoped<ISurfaceTestService, SurfaceTestService>();
         // Register analysis/reporting components
-        services.AddSingleton<TestReportAnalysisService>();
+        services.AddSingleton<TestReportAnalysisService>(sp =>
+            new TestReportAnalysisService(sp.GetService<ILocaleProvider>()));
         services.AddScoped<ITestAnalysisDataService, TestAnalysisDataService>();
 
 

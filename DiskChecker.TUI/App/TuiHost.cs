@@ -78,7 +78,8 @@ public static class TuiHost
         services.AddSingleton<ITuiSurfaceTestRunner, TuiSurfaceTestRunnerAdapter>();
         services.AddSingleton<ISeekTestExecutor, SeekTestExecutor>();
         services.AddSingleton<SeekTestService>();
-        services.AddSingleton<TestReportAnalysisService>();
+        services.AddSingleton<TestReportAnalysisService>(sp =>
+            new TestReportAnalysisService(sp.GetService<ILocaleProvider>()));
 
         // Containers wiring
         services.AddScoped<DiskCardRepository>();
