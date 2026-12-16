@@ -394,7 +394,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             var smtpSecretWarning = string.Empty;
             try
             {
-                StatusMessage = "Načítám nastavení...";
+                StatusMessage = L.Get("Status.LoadingSettings");
                 
                 // Načteme nastavení ze služby
                 AutoCheckForUpdates = await _settingsService.GetAutoCheckForUpdatesAsync();
@@ -463,15 +463,15 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 DatabaseSize = GetActiveDatabaseSize(active);
                 // Never display non-SQLite connection strings here: they may include credentials.
                 var activeDescription = active.Provider == DatabaseProviderKind.Sqlite
-                    ? active.ConnectionString ?? "(bez cesty)"
+                    ? active.ConnectionString ?? L.Get("Settings.NoDatabasePath")
                     : active.Provider.ToString();
                 var pendingChanges = active.Provider != dbSettings.Provider ||
                     !string.Equals(active.ConnectionString, dbSettings.ConnectionString, StringComparison.Ordinal);
-                var databaseMessage = $"Aktivní DB: {activeDescription}" +
-                    (pendingChanges ? ". Nastavení nové databáze se použije až po restartu." : "");
+                var databaseMessage = L.Get("Settings.DatabaseActive", activeDescription) +
+                    (pendingChanges ? L.Get("Settings.DatabaseRestartRequired") : "");
                 var secretWarning = concreteSettings?.SecretStorageWarning;
                 StatusMessage = (dbLocationWarning is { Count: > 0 }
-                    ? $"{databaseMessage}. Pozor: nalezeny i další databáze: {string.Join("; ", dbLocationWarning)}. Nebyly změněny."
+                    ? L.Get("Settings.DatabaseOtherFound", databaseMessage, string.Join("; ", dbLocationWarning))
                     : databaseMessage) +
                     (string.IsNullOrEmpty(secretWarning) ? "" : " " + secretWarning) +
                     (string.IsNullOrEmpty(smtpSecretWarning) ? "" : " " + smtpSecretWarning) +
@@ -479,7 +479,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při načítání nastavení: {ex.Message}";
+                StatusMessage = L.Get("Settings.LoadErrorStatus", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.SettingsLoadFailed"), ex.Message));
             }
         }
@@ -491,7 +491,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             try
             {
                 IsSaving = true;
-                StatusMessage = "Ukládám nastavení...";
+                StatusMessage = L.Get("Settings.Saving");
                 
                 var chartAppearance = ReadChartAppearance();
                 if (!chartAppearance.IsValid)
@@ -591,7 +591,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při ukládání nastavení: {ex.Message}";
+                StatusMessage = L.Get("Settings.SaveErrorStatus", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.SettingsSaveFailed"), ex.Message));
                 return false;
             }
@@ -657,8 +657,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při resetování nastavení: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se resetovat nastavení: {ex.Message}");
+                StatusMessage = L.Get("Settings.ResetErrorStatus", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.ResetFailedDetail", ex.Message));
             }
             finally
             {
@@ -670,7 +670,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         {
             try
             {
-                StatusMessage = "Vyberte složku pro export...";
+                StatusMessage = L.Get("Settings.SelectExportFolder");
                 var folders = await _dialogService.PickFoldersAsync(L.Get("Settings.SelectExportFolder"), false);
                 if (folders.Count == 0)
                 {
@@ -682,8 +682,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při výběru složky: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se vybrat složku: {ex.Message}");
+                StatusMessage = L.Get("Settings.FolderPickError", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.FolderPickFailed", ex.Message));
             }
         }
 
@@ -706,7 +706,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             try
             {
                 IsSaving = true;
-                StatusMessage = "Testuji připojení k databázi...";
+                StatusMessage = L.Get("Settings.TestingDatabase");
 
                 var providerKind = Enum.TryParse<DatabaseProviderKind>(DatabaseProvider, ignoreCase: true, out var parsedProvider)
                     ? parsedProvider
@@ -722,12 +722,12 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 await using var context = new DiskCheckerDbContext(optionsBuilder.Options);
                 var canConnect = await context.Database.CanConnectAsync();
                 StatusMessage = canConnect
-                    ? "Připojení k databázi je v pořádku. Změna backendu se plně projeví po restartu aplikace."
-                    : "Připojení k databázi selhalo.";
+                    ? L.Get("Settings.DatabaseConnectionOk")
+                    : L.Get("Tui.Settings.ConnectionFailed");
             }
             catch(Exception ex)
             {
-                StatusMessage = $"Test DB selhal: {ex.Message}";
+                StatusMessage = L.Get("Settings.DatabaseTestFailed", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Database"), StatusMessage);
             }
             finally
@@ -741,20 +741,19 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             try
             {
                 IsSaving = true;
-                StatusMessage = "Vytvářím zálohu...";
+                StatusMessage = L.Get("Settings.CreatingBackup");
                 
                 var backupPath = await _backupService.CreateBackupAsync(string.Empty);
                 
-                StatusMessage = $"Záloha vytvořena: {Path.GetFileName(backupPath)}";
-                await _dialogService.ShowMessageAsync(L.Get("Common.BackupCreated"), 
-                    $"Záloha byla úspěšně vytvořena.\n\nUmístění: {backupPath}");
+                StatusMessage = L.Get("Settings.BackupCreatedStatus", Path.GetFileName(backupPath));
+                await _dialogService.ShowMessageAsync(L.Get("Common.BackupCreated"), L.Get("Settings.BackupCreatedMsg", backupPath));
                 
                 await RefreshBackupsAsync();
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při vytváření zálohy: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se vytvořit zálohu: {ex.Message}");
+                StatusMessage = L.Get("Settings.BackupCreateFailed", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.BackupCreateFailedDetail", ex.Message));
             }
             finally
             {
@@ -775,19 +774,18 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 if (confirmation)
                 {
                     IsSaving = true;
-                    StatusMessage = "Obnovuji ze zálohy...";
+                    StatusMessage = L.Get("Settings.RestoringBackup");
                     
                     await _backupService.RestoreBackupAsync(SelectedBackup.FilePath);
                     
-                    StatusMessage = "Data byla úspěšně obnovena";
-                    await _dialogService.ShowMessageAsync(L.Get("Common.RestoreCompleted"), 
-                        "Data byla úspěšně obnovena ze zálohy.\n\nRestartujte aplikaci pro načtení obnovených dat.");
+                    StatusMessage = L.Get("Settings.BackupRestoredStatus");
+                    await _dialogService.ShowMessageAsync(L.Get("Common.RestoreCompleted"), L.Get("Settings.RestoreCompletedMsg"));
                 }
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při obnovování zálohy: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se obnovit zálohu: {ex.Message}");
+                StatusMessage = L.Get("Settings.BackupRestoreFailedStatus", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.BackupRestoreFailedDetail", ex.Message));
             }
             finally
             {
@@ -811,7 +809,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při načítání seznamu záloh: {ex.Message}";
+                StatusMessage = L.Get("Settings.LoadBackupsError", ex.Message);
             }
             finally
             {
@@ -884,7 +882,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             if (string.IsNullOrWhiteSpace(locale)) return;
             _localizationService.SetLocale(locale);
             Language = locale;
-            StatusMessage = $"Jazyk změněn na: {locale}";
+            StatusMessage = L.Get("Settings.LanguageChanged", locale);
         }
     }
 }
