@@ -224,15 +224,47 @@ public partial class TestCompletionNotificationService
 
     private string GetResultStatus(SurfaceTestResult result)
     {
-        return result.ErrorCount == 0 ? "✅ ÚSPĚŠNO" : $"⚠️ CHYBY ({result.ErrorCount})";
+        return result.ErrorCount == 0
+            ? _locale.GetString("Notification.Status.Success", "✅ ÚSPĚŠNO")
+            : string.Format(CultureInfo.InvariantCulture,
+                _locale.GetString("Notification.Status.Errors", "⚠️ CHYBY ({0})"),
+                result.ErrorCount);
     }
 
     private string BuildEmailBody(SurfaceTestResult result, string? diskName, bool includeReport = false)
     {
-        var status = result.ErrorCount == 0 ? "ÚSPĚŠNÝ" : "S CHYBAMI";
+        var success = result.ErrorCount == 0;
+        var status = success
+            ? _locale.GetString("Notification.Email.ResultStatus.Success", "ÚSPĚŠNÝ")
+            : _locale.GetString("Notification.Email.ResultStatus.WithErrors", "S CHYBAMI");
         var testDuration = result.CompletedAtUtc != default && result.StartedAtUtc != default
             ? (result.CompletedAtUtc - result.StartedAtUtc).TotalMinutes
             : 0;
+        var title = _locale.GetString("Notification.Email.Title", "🔍 Zpráva o Testu Disku");
+        var infoHeading = _locale.GetString("Notification.Email.SectionInfo", "Informace o Testu");
+        var resultsHeading = _locale.GetString("Notification.Email.SectionResults", "Výsledky");
+        var diskLabel = _locale.GetString("Notification.Email.LabelDisk", "Disk");
+        var profileLabel = _locale.GetString("Notification.Email.LabelProfile", "Profil");
+        var durationLabel = _locale.GetString("Notification.Email.LabelDuration", "Trvání");
+        var durationValue = string.Format(CultureInfo.InvariantCulture,
+            _locale.GetString("Notification.Email.DurationValue", "{0} minut"), testDuration);
+        var startLabel = _locale.GetString("Notification.Email.LabelStartTime", "Čas začátku");
+        var testedLabel = _locale.GetString("Notification.Email.LabelTested", "Testováno");
+        var avgSpeedLabel = _locale.GetString("Notification.Email.LabelAvgSpeed", "Průměrná Rychlost");
+        var peakSpeedLabel = _locale.GetString("Notification.Email.LabelPeakSpeed", "Max. Rychlost");
+        var minSpeedLabel = _locale.GetString("Notification.Email.LabelMinSpeed", "Min. Rychlost");
+        var errorsLabel = _locale.GetString("Notification.Email.LabelErrors", "Chyby");
+        var samplesLabel = _locale.GetString("Notification.Email.LabelSamples", "Vzorky");
+        var notesLabel = _locale.GetString("Notification.Email.LabelNotes", "Poznámky");
+        var reportAttached = _locale.GetString("Notification.Email.ReportAttached",
+            "Podrobnější zpráva je v příloze PDF.");
+        var footerGenerated = _locale.GetString("Notification.Email.FooterGenerated",
+            "Tato zpráva byla automaticky vygenerována aplikací DiskChecker.");
+        var footerContact = _locale.GetString("Notification.Email.FooterContact",
+            "Pokud máte dotazy, kontaktujte svého správce.");
+        var encodedDisk = WebUtility.HtmlEncode(diskName ?? string.Empty);
+        var encodedProfile = WebUtility.HtmlEncode(result.Profile.ToString());
+        var encodedNotes = WebUtility.HtmlEncode(result.Notes ?? string.Empty);
 
         var body = $@"
 <!DOCTYPE html>
@@ -255,35 +287,35 @@ public partial class TestCompletionNotificationService
 <body>
     <div class='container'>
         <div class='header'>
-            <h1>🔍 Zpráva o Testu Disku</h1>
-            <div class='status {(result.ErrorCount == 0 ? "success" : "error")}'>
-                {status}
+            <h1>{WebUtility.HtmlEncode(title)}</h1>
+            <div class='status {(success ? "success" : "error")}'>
+                {WebUtility.HtmlEncode(status)}
             </div>
         </div>
 
         <div class='content'>
-            <h2>Informace o Testu</h2>
-            {(!string.IsNullOrEmpty(diskName) ? $"<div class='stat-row'><div class='stat-label'>Disk:</div><div>{diskName}</div></div>" : "")}
-            <div class='stat-row'><div class='stat-label'>Profil:</div><div>{result.Profile}</div></div>
-            <div class='stat-row'><div class='stat-label'>Trvání:</div><div>{testDuration:F0} minut</div></div>
-            <div class='stat-row'><div class='stat-label'>Čas začátku:</div><div>{result.StartedAtUtc:dd.MM.yyyy HH:mm:ss}</div></div>
+            <h2>{WebUtility.HtmlEncode(infoHeading)}</h2>
+            {(!string.IsNullOrEmpty(diskName) ? $"<div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(diskLabel)}:</div><div>{encodedDisk}</div></div>" : "")}
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(profileLabel)}:</div><div>{encodedProfile}</div></div>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(durationLabel)}:</div><div>{WebUtility.HtmlEncode(durationValue)}</div></div>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(startLabel)}:</div><div>{result.StartedAtUtc:dd.MM.yyyy HH:mm:ss}</div></div>
 
-            <h2>Výsledky</h2>
-            <div class='stat-row'><div class='stat-label'>Testováno:</div><div>{FormatBytes(result.TotalBytesTested)}</div></div>
-            <div class='stat-row'><div class='stat-label'>Průměrná Rychlost:</div><div>{result.AverageSpeedMbps:F1} MB/s</div></div>
-            <div class='stat-row'><div class='stat-label'>Max. Rychlost:</div><div>{result.PeakSpeedMbps:F1} MB/s</div></div>
-            <div class='stat-row'><div class='stat-label'>Min. Rychlost:</div><div>{result.MinSpeedMbps:F1} MB/s</div></div>
-            <div class='stat-row'><div class='stat-label'>Chyby:</div><div {(result.ErrorCount > 0 ? "class='error'" : "")}>{result.ErrorCount}</div></div>
-            <div class='stat-row'><div class='stat-label'>Vzorky:</div><div>{result.Samples.Count}</div></div>
+            <h2>{WebUtility.HtmlEncode(resultsHeading)}</h2>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(testedLabel)}:</div><div>{FormatBytes(result.TotalBytesTested)}</div></div>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(avgSpeedLabel)}:</div><div>{result.AverageSpeedMbps:F1} MB/s</div></div>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(peakSpeedLabel)}:</div><div>{result.PeakSpeedMbps:F1} MB/s</div></div>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(minSpeedLabel)}:</div><div>{result.MinSpeedMbps:F1} MB/s</div></div>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(errorsLabel)}:</div><div {(result.ErrorCount > 0 ? "class='error'" : "")}>{result.ErrorCount}</div></div>
+            <div class='stat-row'><div class='stat-label'>{WebUtility.HtmlEncode(samplesLabel)}:</div><div>{result.Samples.Count}</div></div>
 
-            {(!string.IsNullOrEmpty(result.Notes) ? $"<h2>Poznámky</h2><p>{result.Notes}</p>" : "")}
+            {(!string.IsNullOrEmpty(result.Notes) ? $"<h2>{WebUtility.HtmlEncode(notesLabel)}</h2><p>{encodedNotes}</p>" : "")}
 
-            {(includeReport ? "<p><strong>Podrobnější zpráva je v příloze PDF.</strong></p>" : "")}
+            {(includeReport ? $"<p><strong>{WebUtility.HtmlEncode(reportAttached)}</strong></p>" : "")}
         </div>
 
         <div class='footer'>
-            <p>Tato zpráva byla automaticky vygenerována aplikací DiskChecker.</p>
-            <p>Pokud máte dotazy, kontaktujte svého správce.</p>
+            <p>{WebUtility.HtmlEncode(footerGenerated)}</p>
+            <p>{WebUtility.HtmlEncode(footerContact)}</p>
         </div>
     </div>
 </body>
@@ -367,11 +399,12 @@ public partial class TestCompletionNotificationService
         return sb.ToString();
     }
 
-    private static void AppendRow(StringBuilder sb, string label, string? value)
+    private void AppendRow(StringBuilder sb, string label, string? value)
     {
         sb.Append("<div class='row'>");
         sb.Append($"<div class='label'>{WebUtility.HtmlEncode(label)}:</div>");
-        sb.Append($"<div class='value'>{WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(value) ? "N/A" : value)}</div>");
+        var missing = _locale.GetString("Notification.Label.NA", "N/A");
+        sb.Append($"<div class='value'>{WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(value) ? missing : value)}</div>");
         sb.Append("</div>");
     }
 
