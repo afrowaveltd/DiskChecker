@@ -146,6 +146,13 @@ Pravidla:
    archivace/obnovení, poznámky, detail karty, certifikát a slučování duplicit zůstávají
    v klasickém režimu přes tlačítko Klasické akce; `TuiCardsModel` čistě filtruje a
    formátuje; testy `TuiCardsNativeTests` (4/4), celá TUI sada 361/361.
+   **Nativní historie testů:** `TuiGuiHistory` asynchronně načítá reálné reporty z
+   `TestHistoryService` (při absenci reportů legacy historii z `HistoryService`), filtruje
+   podle disku/sériového čísla/typu/známky/data, zobrazuje řádky a detail (datum, disk, typ,
+   hodnocení, stav, chyby, trvání, sériové číslo, poznámky); chybějící hodnoty jsou `N/A`;
+   detail/certifikát, mazání a vymazání historie zůstávají v klasickém režimu přes tlačítko
+   Klasické akce; `TuiHistoryModel` čistě filtruje a formátuje; testy `TuiHistoryNativeTests`
+   (4/4), celá TUI sada 368/368.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
