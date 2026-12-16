@@ -66,9 +66,15 @@ Pravidla:
    načte reálné SMART shrnutí (teplota, zdraví přes sdílený `SafeDestructiveScoring`, hodiny
    běhu) bez blokování UI; nedostupná data se zobrazí jako `SMART data: unavailable`.
    Zbývá: živý přehled průběhu testu/rychlostí, živé grafy v `GraphView`, nativní Terminal.Gui
-   implementace jednotlivých obrazovek, command palette, návrat z klasické obrazovky zpět
-   do dashboardu, vizuální acceptance v SSH/Windows Terminal/Linux terminálech. **Klávesové
-   zkratky:** F5 obnoví disky, Esc ukončí dashboard (mapování testováno v `TuiDashboardTests`).
+   implementace jednotlivých obrazovek, command palette, vizuální acceptance v SSH/Windows
+   Terminal/Linux terminálech. **Klávesové zkratky:** F5 obnoví disky, Esc ukončí dashboard
+   (mapování testováno v `TuiDashboardTests`). **Návrat do dashboardu:** při spuštění z
+   dashboardu vrací `Back` na kořenové klasické obrazovce zpět do dashboardu (sentinelový
+   exit kód `TuiShell.ReturnToDashboardExitCode`, `Program` smyčka dashboard ↔ shell);
+   klasické spuštění `--classic`/`--screen` beze změny. **Live data foundation:** bounded
+   `TuiLiveSeries` (thread-safe ring buffer, `null` chybějící vzorky, downsampling) a
+   `TuiSparkline` (Unicode/ASCII, mezery pro chybějící data, `N/A` bez reálného vzorku)
+   připravené pro živé grafy F2/F3; testy `TuiLiveChartTests`.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
