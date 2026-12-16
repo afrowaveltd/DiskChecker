@@ -153,6 +153,14 @@ Pravidla:
    detail/certifikát, mazání a vymazání historie zůstávají v klasickém režimu přes tlačítko
    Klasické akce; `TuiHistoryModel` čistě filtruje a formátuje; testy `TuiHistoryNativeTests`
    (4/4), celá TUI sada 368/368.
+   **Nativní read-only přehled záloh pro obnovu:** `TuiGuiRestore` skenuje připojené svazky
+   (`TuiImageBackupService.ScanBackups`) mimo UI vlákno, filtruje podle modelu/zdrojového
+   disku/data/režimu/složky, zobrazuje řádky a detail (model, zdrojový disk, datum, režim,
+   velikost, části, nečitelné bajty, SHA-256 nebo `N/A`, dostupnost obrazu, složka zálohy);
+   nativní režim nikdy nezapisuje na disk — skutečná obnova a ruční manifest zůstávají v
+   klasickém Restore s dvojím potvrzením a ověřením přes tlačítko Klasické akce;
+   `TuiRestoreModel` čistě filtruje a formátuje; testy `TuiRestoreNativeTests` (4/4),
+   celá TUI sada 372/372.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
