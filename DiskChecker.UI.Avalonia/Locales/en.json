@@ -3637,5 +3637,12 @@
   "Tui.Cards.Detail.LastTested": "Last tested: {0}",
   "Tui.Cards.Detail.Archived": "Archived: {0}",
   "Tui.Cards.Detail.ArchiveReason": "Archive reason: {0}",
-  "Tui.Cards.Detail.Notes": "Notes: {0}"
+  "Tui.Cards.Detail.Notes": "Notes: {0}",
+  "Tui.History.Filter": "Filter (disk, serial, type, grade)",
+  "Tui.History.Loading": "Loading test history...",
+  "Tui.History.NoMatch": "No history entry matches the filter",
+  "Tui.History.LoadFailed": "Load failed: {0}",
+  "Tui.History.Classic": "Classic actions (detail, delete, clear)",
+  "Tui.History.Back": "Back to dashboard",
+  "Tui.History.Detail.Serial": "Serial number: {0}"
 }

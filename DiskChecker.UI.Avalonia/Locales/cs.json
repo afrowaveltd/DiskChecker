@@ -3637,5 +3637,12 @@
   "Tui.Cards.Detail.LastTested": "Poslední test: {0}",
   "Tui.Cards.Detail.Archived": "Archivovaná: {0}",
   "Tui.Cards.Detail.ArchiveReason": "Důvod archivace: {0}",
-  "Tui.Cards.Detail.Notes": "Poznámky: {0}"
+  "Tui.Cards.Detail.Notes": "Poznámky: {0}",
+  "Tui.History.Filter": "Filtr (disk, sériové číslo, typ, známka)",
+  "Tui.History.Loading": "Načítám historii testů...",
+  "Tui.History.NoMatch": "Žádný záznam neodpovídá filtru",
+  "Tui.History.LoadFailed": "Načtení selhalo: {0}",
+  "Tui.History.Classic": "Klasické akce (detail, smazání, vymazání)",
+  "Tui.History.Back": "Zpět do dashboardu",
+  "Tui.History.Detail.Serial": "Sériové číslo: {0}"
 }
