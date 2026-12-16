@@ -208,6 +208,15 @@ public static class Program
                         target = comparisonAction;
                     }
 
+                    if (target == ScreenIds.Analysis)
+                    {
+                        var analysisAction = await TuiGuiAnalysis.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (analysisAction == null)
+                            continue;
+                        target = analysisAction;
+                    }
+
                     var result = await shell.RunAsync(
                         target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
                     if (result != TuiShell.ReturnToDashboardExitCode)

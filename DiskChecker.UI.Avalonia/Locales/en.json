@@ -3676,5 +3676,22 @@
   "Tui.Comparison.Failed": "Comparison failed: {0}",
   "Tui.Comparison.ResultLine": "#{0} {1} · grade {2} · score {3} · write {4} · read {5} · errors {6}",
   "Tui.Comparison.Recommendation": "Recommendation: {0}",
-  "Tui.Comparison.Cancelled": "Comparison cancelled."
+  "Tui.Comparison.Cancelled": "Comparison cancelled.",
+  "Tui.Analysis.Filter": "Filter (disk, serial, type, grade)",
+  "Tui.Analysis.Loading": "Loading stored measurements...",
+  "Tui.Analysis.LoadingDetail": "Loading measurement detail...",
+  "Tui.Analysis.NoMatch": "No measurement matches the filter",
+  "Tui.Analysis.LoadFailed": "Load failed: {0}",
+  "Tui.Analysis.Native.Classic": "Classic actions (charts, zoom, event detail)",
+  "Tui.Analysis.Native.Back": "Back to dashboard",
+  "Tui.Analysis.Native.Disk": "Disk: {0} · serial: {1}",
+  "Tui.Analysis.Native.Summary": "Measurement: {0} · grade {1} · score {2} · duration {3}",
+  "Tui.Analysis.Native.Counts": "Telemetry: {0} · anomalies: {1} · stalls: {2} · seek samples: {3}",
+  "Tui.Analysis.Native.NoData": "Measurement data are unavailable.",
+  "Tui.Analysis.Native.Smart": "SMART: {0}",
+  "Tui.Analysis.Native.Trends": "SMART trends: {0}",
+  "Tui.Analysis.Native.Anomalies": "Anomalies (top {0}):",
+  "Tui.Analysis.Native.AnomalyLine": "  #{0} · {1} · {2}–{3} % · avg {4} · max {5} · deviation {6} % · severity {7}{8}",
+  "Tui.Analysis.Native.Stalls": "Stalls (top {0}):",
+  "Tui.Analysis.Native.StallLine": "  #{0} · {1} · {2}–{3} % · duration {4} ms · {5}"
 }

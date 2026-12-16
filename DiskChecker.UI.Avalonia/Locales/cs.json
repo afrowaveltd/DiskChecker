@@ -3676,5 +3676,22 @@
   "Tui.Comparison.Failed": "Porovnání selhalo: {0}",
   "Tui.Comparison.ResultLine": "#{0} {1} · známka {2} · skóre {3} · zápis {4} · čtení {5} · chyby {6}",
   "Tui.Comparison.Recommendation": "Doporučení: {0}",
-  "Tui.Comparison.Cancelled": "Porovnání zrušeno."
+  "Tui.Comparison.Cancelled": "Porovnání zrušeno.",
+  "Tui.Analysis.Filter": "Filtr (disk, sériové číslo, typ, známka)",
+  "Tui.Analysis.Loading": "Načítám uložená měření...",
+  "Tui.Analysis.LoadingDetail": "Načítám detail měření...",
+  "Tui.Analysis.NoMatch": "Žádné měření neodpovídá filtru",
+  "Tui.Analysis.LoadFailed": "Načtení selhalo: {0}",
+  "Tui.Analysis.Native.Classic": "Klasické akce (grafy, zoom, detail událostí)",
+  "Tui.Analysis.Native.Back": "Zpět do dashboardu",
+  "Tui.Analysis.Native.Disk": "Disk: {0} · sériové číslo: {1}",
+  "Tui.Analysis.Native.Summary": "Měření: {0} · známka {1} · skóre {2} · trvání {3}",
+  "Tui.Analysis.Native.Counts": "Telemetrie: {0} · anomálie: {1} · stally: {2} · seek vzorky: {3}",
+  "Tui.Analysis.Native.NoData": "Data měření nejsou dostupná.",
+  "Tui.Analysis.Native.Smart": "SMART: {0}",
+  "Tui.Analysis.Native.Trends": "SMART trendy: {0}",
+  "Tui.Analysis.Native.Anomalies": "Anomálie (top {0}):",
+  "Tui.Analysis.Native.AnomalyLine": "  #{0} · {1} · {2}–{3} % · průměr {4} · max {5} · odchylka {6} % · závažnost {7}{8}",
+  "Tui.Analysis.Native.Stalls": "Stally (top {0}):",
+  "Tui.Analysis.Native.StallLine": "  #{0} · {1} · {2}–{3} % · trvání {4} ms · {5}"
 }
