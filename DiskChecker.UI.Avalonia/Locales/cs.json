@@ -3660,5 +3660,21 @@
   "Tui.Restore.Detail.Unreadable": "Nečitelné bajty: {0}",
   "Tui.Restore.Detail.Sha256": "SHA-256: {0}",
   "Tui.Restore.Detail.Image": "Obraz disku k dispozici: {0}",
-  "Tui.Restore.Detail.Root": "Složka zálohy: {0}"
+  "Tui.Restore.Detail.Root": "Složka zálohy: {0}",
+  "Tui.Comparison.Filter": "Filtr (model, sériové číslo, známka)",
+  "Tui.Comparison.Loading": "Načítám testované disky...",
+  "Tui.Comparison.NoMatch": "Žádný disk neodpovídá filtru",
+  "Tui.Comparison.LoadFailed": "Načtení selhalo: {0}",
+  "Tui.Comparison.Disk1Selected": "Disk 1: {0}",
+  "Tui.Comparison.Disk2Selected": "Disk 2: {0}",
+  "Tui.Comparison.NoneSelected": "nevybrán",
+  "Tui.Comparison.SetDisk1": "Nastavit jako Disk 1",
+  "Tui.Comparison.SetDisk2": "Nastavit jako Disk 2",
+  "Tui.Comparison.Classic": "Klasické akce (2–5 disků, detailní výkon)",
+  "Tui.Comparison.Back": "Zpět do dashboardu",
+  "Tui.Comparison.NeedTwoDistinct": "Vyberte dva různé disky (Disk 1 a Disk 2).",
+  "Tui.Comparison.Failed": "Porovnání selhalo: {0}",
+  "Tui.Comparison.ResultLine": "#{0} {1} · známka {2} · skóre {3} · zápis {4} · čtení {5} · chyby {6}",
+  "Tui.Comparison.Recommendation": "Doporučení: {0}",
+  "Tui.Comparison.Cancelled": "Porovnání zrušeno."
 }

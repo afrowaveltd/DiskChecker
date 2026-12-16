@@ -199,6 +199,15 @@ public static class Program
                         target = restoreAction;
                     }
 
+                    if (target == ScreenIds.Comparison)
+                    {
+                        var comparisonAction = await TuiGuiComparison.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (comparisonAction == null)
+                            continue;
+                        target = comparisonAction;
+                    }
+
                     var result = await shell.RunAsync(
                         target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
                     if (result != TuiShell.ReturnToDashboardExitCode)

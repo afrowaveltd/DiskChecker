@@ -3660,5 +3660,21 @@
   "Tui.Restore.Detail.Unreadable": "Unreadable bytes: {0}",
   "Tui.Restore.Detail.Sha256": "SHA-256: {0}",
   "Tui.Restore.Detail.Image": "Disk image available: {0}",
-  "Tui.Restore.Detail.Root": "Backup folder: {0}"
+  "Tui.Restore.Detail.Root": "Backup folder: {0}",
+  "Tui.Comparison.Filter": "Filter (model, serial, grade)",
+  "Tui.Comparison.Loading": "Loading tested disks...",
+  "Tui.Comparison.NoMatch": "No disk matches the filter",
+  "Tui.Comparison.LoadFailed": "Load failed: {0}",
+  "Tui.Comparison.Disk1Selected": "Disk 1: {0}",
+  "Tui.Comparison.Disk2Selected": "Disk 2: {0}",
+  "Tui.Comparison.NoneSelected": "not selected",
+  "Tui.Comparison.SetDisk1": "Set as Disk 1",
+  "Tui.Comparison.SetDisk2": "Set as Disk 2",
+  "Tui.Comparison.Classic": "Classic actions (2–5 disks, detailed performance)",
+  "Tui.Comparison.Back": "Back to dashboard",
+  "Tui.Comparison.NeedTwoDistinct": "Select two distinct disks (Disk 1 and Disk 2).",
+  "Tui.Comparison.Failed": "Comparison failed: {0}",
+  "Tui.Comparison.ResultLine": "#{0} {1} · grade {2} · score {3} · write {4} · read {5} · errors {6}",
+  "Tui.Comparison.Recommendation": "Recommendation: {0}",
+  "Tui.Comparison.Cancelled": "Comparison cancelled."
 }
