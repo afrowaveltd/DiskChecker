@@ -52,9 +52,19 @@ public class SettingsService : ISettingsService
     private readonly string _settingsFilePath;
     private readonly string _lockedDisksFilePath;
     private readonly string _darkThemeFilePath;
+    private readonly string _logDirectory;
 
     /// <summary>Actual settings file used by this instance, including user or test overrides.</summary>
     public string SettingsFilePath => _settingsFilePath;
+
+    /// <summary>Directory where the file logger stores daily log files when enabled.</summary>
+    public string LogDirectory => _logDirectory;
+
+    /// <summary>Current persisted logging switch for the live file logger provider.</summary>
+    public bool LoggingEnabled => _enableLogging;
+
+    /// <summary>Current persisted log level name for the live file logger provider.</summary>
+    public string LogLevelName => _logLevel;
 
     /// <summary>The database selected when this settings service started; later edits need a restart.</summary>
     public DatabaseStorageSettings StartupDatabaseStorageSettings { get; private set; } = DatabaseStorageSettings.Default;
@@ -89,6 +99,7 @@ public class SettingsService : ISettingsService
         _settingsFilePath = Path.Combine(appFolder, "settings.json");
         _lockedDisksFilePath = Path.Combine(appFolder, "locked_disks.json");
         _darkThemeFilePath = Path.Combine(appFolder, "dark_theme");
+        _logDirectory = Path.Combine(appFolder, "logs");
 
         LoadSettingsFromFile();
         if (!string.IsNullOrEmpty(_pendingSecretLoadError))

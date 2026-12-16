@@ -233,10 +233,15 @@ public partial class App : global::Avalonia.Application
     
     private void ConfigureServices(IServiceCollection services)
     {
-        // Logging
+        // Logging: the file provider honours the persisted EnableLogging/LogLevel live.
+        var startupSettings = new SettingsService();
         services.AddLogging(config =>
         {
-            config.SetMinimumLevel(LogLevel.Information);
+            config.SetMinimumLevel(LogLevel.Trace);
+            config.AddProvider(new DiskChecker.Application.Logging.FileLoggerProvider(
+                startupSettings.LogDirectory,
+                () => startupSettings.LoggingEnabled,
+                () => startupSettings.LogLevelName));
         });
 
         // Core services
@@ -247,7 +252,6 @@ public partial class App : global::Avalonia.Application
 
         // Select exactly one DB at startup. Editing the setting while the app is
         // running must not redirect newly-created DbContext scopes to another DB.
-        var startupSettings = new SettingsService();
         var activeDatabase = startupSettings.GetDatabaseStorageSettingsAsync().GetAwaiter().GetResult();
         services.AddSingleton(startupSettings);
         services.AddDbContext<DiskCheckerDbContext>(options =>

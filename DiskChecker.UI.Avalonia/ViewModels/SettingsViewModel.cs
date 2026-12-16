@@ -216,6 +216,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         }
 
         public string[] AvailableReportLanguages { get; } = new[] { "follow", "cs", "en" };
+        public string[] AvailableLogLevels { get; } = new[] { "Trace", "Debug", "Information", "Warning", "Error", "Critical" };
 
         public bool EnableLogging
         {
@@ -407,7 +408,10 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 ReportLanguage = reportLanguage is "cs" or "en" ? reportLanguage : "follow";
                 LoadChartAppearance(ChartAppearanceSettings.Normalize(await _settingsService.GetChartAppearanceAsync()));
                 EnableLogging = await _settingsService.GetEnableLoggingAsync();
-                LogLevel = await _settingsService.GetLogLevelAsync();
+                var logLevel = await _settingsService.GetLogLevelAsync();
+                LogLevel = AvailableLogLevels.Contains(logLevel, StringComparer.OrdinalIgnoreCase)
+                    ? AvailableLogLevels.First(level => string.Equals(level, logLevel, StringComparison.OrdinalIgnoreCase))
+                    : "Information";
                 ReportRecipientEmail = await _settingsService.GetReportRecipientEmailAsync();
                 EmailSendOnlyForLongRunningTests = await _settingsService.GetEmailSendOnlyForLongRunningTestsAsync();
                 EmailIncludeCertificateAttachment = await _settingsService.GetEmailIncludeCertificateAttachmentAsync();

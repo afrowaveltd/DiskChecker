@@ -3711,5 +3711,6 @@
   "Tui.Dashboard.Activity.Idle": "žádné aktivní měření",
   "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · latence {5} · ETA {6}",
   "Tui.Seek.Title": "Seek test",
-  "Tui.Surface.Title": "Test povrchu"
+  "Tui.Surface.Title": "Test povrchu",
+  "Settings.LoggingHint": "Zapisuje diagnostické logy do složky logs/ vedle nastavení."
 }

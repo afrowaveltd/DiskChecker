@@ -3711,5 +3711,6 @@
   "Tui.Dashboard.Activity.Idle": "no active measurement",
   "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · latency {5} · ETA {6}",
   "Tui.Seek.Title": "Seek test",
-  "Tui.Surface.Title": "Surface test"
+  "Tui.Surface.Title": "Surface test",
+  "Settings.LoggingHint": "Writes diagnostic logs to the logs/ folder next to settings."
 }

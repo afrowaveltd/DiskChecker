@@ -31,16 +31,20 @@ public static class TuiHost
         ArgumentNullException.ThrowIfNull(options);
 
         var services = new ServiceCollection();
+        // Settings and database are resolved once at startup; changing the
+        // database backend requires a restart, exactly like the desktop app.
+        var settingsService = new SettingsService(settingsDirectory);
         services.AddLogging(config =>
         {
-            config.SetMinimumLevel(options.Verbose ? LogLevel.Debug : LogLevel.Warning);
+            config.SetMinimumLevel(LogLevel.Trace);
+            config.AddProvider(new DiskChecker.Application.Logging.FileLoggerProvider(
+                settingsService.LogDirectory,
+                () => settingsService.LoggingEnabled,
+                () => options.Verbose ? "Debug" : settingsService.LogLevelName));
         });
 
         services.AddCoreServices();
 
-        // Settings and database are resolved once at startup; changing the
-        // database backend requires a restart, exactly like the desktop app.
-        var settingsService = new SettingsService(settingsDirectory);
         services.AddSingleton(settingsService);
         var databaseSettings = ResolveDatabaseSettings(options, settingsService);
         services.AddSingleton(databaseSettings);

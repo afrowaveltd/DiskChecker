@@ -3711,5 +3711,6 @@
   "Tui.Dashboard.Activity.Idle": "لا يوجد قياس نشط",
   "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · الاستجابة {5} · الوقت المتبقي {6}",
   "Tui.Seek.Title": "اختبار البحث",
-  "Tui.Surface.Title": "اختبار السطح"
+  "Tui.Surface.Title": "اختبار السطح",
+  "Settings.LoggingHint": "يكتب سجلات التشخيص في مجلد logs/ بجوار الإعدادات."
 }

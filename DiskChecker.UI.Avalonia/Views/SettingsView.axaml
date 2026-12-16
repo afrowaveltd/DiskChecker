@@ -108,6 +108,21 @@
                                       SelectedItem="{Binding ReportLanguage}" HorizontalAlignment="Stretch"/>
                         </Grid>
 
+                        <Grid ColumnDefinitions="200,*" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding L[Settings.EnableLogging]}"
+                                       TextWrapping="Wrap" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                            <CheckBox Grid.Column="1" IsChecked="{Binding EnableLogging}"
+                                      Content="{Binding L[Settings.LoggingHint]}"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="200,*" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding L[Settings.LogLevel]}"
+                                       TextWrapping="Wrap" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableLogLevels}"
+                                      SelectedItem="{Binding LogLevel}" HorizontalAlignment="Stretch"/>
+                        </Grid>
+
                         <Grid ColumnDefinitions="200,*,Auto" ColumnSpacing="8">
                             <TextBlock Grid.Column="0" Text="{Binding L[Settings.ExportPath]}" VerticalAlignment="Center"
                                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
