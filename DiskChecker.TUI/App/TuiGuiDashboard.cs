@@ -136,6 +136,47 @@ public static class TuiDashboardModel
         return new TuiDashboardState(drives, rows, navigation, status,
             context.SystemInfo.OsName + " · " + context.SystemInfo.RuntimeInfo);
     }
+
+    /// <summary>
+    /// Formats the selected disk's real detected metadata. Unknown values are shown as N/A;
+    /// no temperature, speed or SMART health is invented when unavailable.
+    /// </summary>
+    public static string FormatDetail(CoreDriveInfo? drive, TuiContext context)
+    {
+        if (drive == null)
+        {
+            return context.L("Tui.Dashboard.NoDiskSelected");
+        }
+
+        var name = !string.IsNullOrWhiteSpace(drive.Name)
+            ? drive.Name
+            : !string.IsNullOrWhiteSpace(drive.Model) ? drive.Model : "?";
+        var serial = string.IsNullOrWhiteSpace(drive.SerialNumber) ? "N/A" : drive.SerialNumber!;
+        var firmware = string.IsNullOrWhiteSpace(drive.FirmwareVersion) ? "N/A" : drive.FirmwareVersion!;
+        var capacity = drive.TotalSize > 0 ? TuiFormats.Capacity(drive.TotalSize) : "N/A";
+        var flags = new List<string>();
+        if (drive.IsSystemDisk) flags.Add(context.L("Tui.Dashboard.SystemDisk"));
+        if (drive.IsRemovable) flags.Add(context.L("Tui.Dashboard.Detail.Removable"));
+        if (drive.IsSolidState == true) flags.Add(context.L("Tui.Dashboard.Detail.SolidState"));
+        var flagsText = flags.Count == 0
+            ? context.L("Tui.Dashboard.Detail.NoFlags")
+            : string.Join(", ", flags);
+        var smart = drive.SupportsSmart
+            ? context.L("Tui.Dashboard.Detail.Yes")
+            : context.L("Tui.Dashboard.Detail.No");
+
+        return string.Join(Environment.NewLine,
+            context.L("Tui.Dashboard.Detail.Name", name),
+            context.L("Tui.Dashboard.Detail.Path",
+                string.IsNullOrWhiteSpace(drive.Path) ? "?" : drive.Path),
+            context.L("Tui.Dashboard.Detail.Capacity", capacity),
+            context.L("Tui.Dashboard.Detail.Bus", TuiFormats.BusTypeDisplay(drive)),
+            context.L("Tui.Dashboard.Detail.Serial", serial),
+            context.L("Tui.Dashboard.Detail.Firmware", firmware),
+            context.L("Tui.Dashboard.Detail.Smart", smart) + " · " +
+                context.L("Tui.Dashboard.Detail.Volumes", drive.Volumes?.Count ?? 0),
+            context.L("Tui.Dashboard.Detail.Flags", flagsText));
+    }
 }
 
 /// <summary>
@@ -235,6 +276,21 @@ public static class TuiGuiDashboard
             Height = Dim.Percent(60),
             CanFocus = true
         };
+        var currentDrives = state.Drives;
+        var detail = new Label
+        {
+            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(40),
+            Text = TuiDashboardModel.FormatDetail(
+                state.Drives.Count == 0 ? null : state.Drives[0], context)
+        };
+        void UpdateDetail()
+        {
+            var index = diskList.SelectedItem;
+            detail.Text = index is >= 0 && index < currentDrives.Count
+                ? TuiDashboardModel.FormatDetail(currentDrives[index.Value], context)
+                : TuiDashboardModel.FormatDetail(null, context);
+            app.LayoutAndDraw();
+        }
         void SetDiskRows(IReadOnlyList<TuiDashboardDisk> rows)
         {
             var items = rows.Count == 0
@@ -246,14 +302,8 @@ public static class TuiGuiDashboard
             diskList.SelectedItem = rows.Count == 0 ? null : 0;
         }
         SetDiskRows(state.Rows);
-
-        var detail = new Label
-        {
-            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(40),
-            Text = state.Rows.Count == 0
-                ? context.L("Tui.Dashboard.NoDiskSelected")
-                : context.L("Tui.Dashboard.Hint")
-        };
+        diskList.ValueChanged += (_, _) => UpdateDetail();
+        UpdateDetail();
         content.Add(diskList);
         content.Add(detail);
 
@@ -331,10 +381,9 @@ public static class TuiGuiDashboard
                         var next = TuiDashboardModel.Create(context, refreshed,
                             refreshed.Count == 0 ? context.L("Tui.Dashboard.Empty")
                                 : context.L("Tui.Dashboard.Loaded", refreshed.Count));
+                        currentDrives = next.Drives;
                         SetDiskRows(next.Rows);
-                        detail.Text = next.Rows.Count == 0
-                            ? context.L("Tui.Dashboard.NoDiskSelected")
-                            : context.L("Tui.Dashboard.Hint");
+                        UpdateDetail();
                         statusLabel.Text = "● " + next.Status + "   ·   " + next.StatusDetail;
                         app.LayoutAndDraw();
                     });

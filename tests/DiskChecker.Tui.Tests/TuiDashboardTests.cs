@@ -6,6 +6,7 @@ using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using DiskChecker.TUI.App;
 using DiskChecker.TUI.Services;
+using DiskChecker.Tui.Tests.Support;
 using Terminal.Gui.Drawing;
 using Xunit;
 
@@ -78,6 +79,39 @@ public sealed class TuiDashboardTests
         Assert.Contains("no SMART", rows[1].Flags);
         Assert.Contains("removable", rows[1].Flags);
         Assert.All(rows, row => Assert.False(string.IsNullOrWhiteSpace(row.Capacity)));
+    }
+
+    [Fact]
+    public void Detail_FormatsRealMetadataAndNeverInventsMissingMeasurements()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var drive = new CoreDriveInfo
+        {
+            Name = "Synthetic SSD",
+            Path = "/dev/synth0",
+            TotalSize = 1024L * 1024 * 1024,
+            SerialNumber = null,
+            FirmwareVersion = null,
+            BusType = CoreBusType.Usb,
+            SupportsSmart = false,
+            IsRemovable = true,
+            IsSolidState = true
+        };
+
+        var detail = TuiDashboardModel.FormatDetail(drive, harness.Context);
+
+        Assert.Contains("Name: Synthetic SSD", detail);
+        Assert.Contains("Path: /dev/synth0", detail);
+        Assert.Contains("Capacity: 1.0 GB", detail);
+        Assert.Contains("Interface: USB", detail);
+        Assert.Contains("Serial: N/A", detail);
+        Assert.Contains("Firmware: N/A", detail);
+        Assert.Contains("SMART: no", detail);
+        Assert.Contains("Volumes: 0", detail);
+        Assert.Contains("removable, SSD", detail);
+        Assert.DoesNotContain("MB/s", detail);
+        Assert.DoesNotContain("°C", detail);
+        Assert.Contains("No disk", TuiDashboardModel.FormatDetail(null, harness.Context));
     }
 
     [Fact]
