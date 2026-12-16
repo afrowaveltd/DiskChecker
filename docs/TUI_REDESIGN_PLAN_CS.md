@@ -66,9 +66,9 @@ Pravidla:
    načte reálné SMART shrnutí (teplota, zdraví přes sdílený `SafeDestructiveScoring`, hodiny
    běhu) bez blokování UI; nedostupná data se zobrazí jako `SMART data: unavailable`.
    Zbývá: živý přehled průběhu testu/rychlostí, živé grafy v `GraphView`, nativní Terminal.Gui
-   implementace jednotlivých obrazovek, command palette, klávesové zkratky F5/Esc v dashboardu,
-   návrat z klasické obrazovky zpět do dashboardu, vizuální acceptance v SSH/Windows
-   Terminal/Linux terminálech.
+   implementace jednotlivých obrazovek, command palette, návrat z klasické obrazovky zpět
+   do dashboardu, vizuální acceptance v SSH/Windows Terminal/Linux terminálech. **Klávesové
+   zkratky:** F5 obnoví disky, Esc ukončí dashboard (mapování testováno v `TuiDashboardTests`).
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
