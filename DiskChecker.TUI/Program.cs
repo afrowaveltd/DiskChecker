@@ -112,6 +112,12 @@ public static class Program
                     if (target == null || cancellation.AppToken.IsCancellationRequested)
                         return 0;
 
+                    if (target == ScreenIds.About)
+                    {
+                        await TuiGuiAbout.RunAsync(context, cancellation.AppToken).ConfigureAwait(false);
+                        continue;
+                    }
+
                     var result = await shell.RunAsync(
                         target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
                     if (result != TuiShell.ReturnToDashboardExitCode)
