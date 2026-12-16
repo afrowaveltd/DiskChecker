@@ -117,6 +117,15 @@ Pravidla:
    `SeekResultPersistenceService` (používá i klasická SeekTestScreen), tlačítko
    „Klasické akce" předá vlastní vzory/detail klasickému Seek; testy `TuiSeekNativeTests`
    (4/4), `SeekTestScreenTests` (11/11), celá TUI sada 349/349.
+   **Nativní read-only test povrchu:** `TuiGuiSurface` nabízí jen nedestruktivní sekvenční
+   čtení (celý disk nebo rychlý 512MB vzorek) s živým throughput sparkline přes bounded
+   `TuiLiveSeries` a thread-safe `TuiSurfaceProgressState` (progress reporter nikdy nevolá
+   UI; Terminal.Gui timer čte snapshot), průběh/ETA a výsledkové metriky; Stop/Esc za běhu
+   bezpečně zruší, dokončený výsledek se uloží přes sdílenou `SurfaceResultPersistenceService`
+   (používá i klasická SurfaceTestScreen), `FullDiskRead` se značí jen při skutečném
+   dokončeném čtení celé kapacity; destruktivní zápis+ověření a sanitizace zůstávají
+   záměrně jen v klasickém režimu s potvrzeními (tlačítko Klasické akce). Testy
+   `TuiSurfaceNativeTests` (4/4), `SurfaceTestScreenTests` (7/7), celá TUI sada 353/353.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
