@@ -105,10 +105,17 @@ public static class Program
         {
             try
             {
-                var target = await TuiGuiDashboard.RunAsync(context, cancellation.AppToken).ConfigureAwait(false);
-                if (target == null || cancellation.AppToken.IsCancellationRequested)
-                    return 0;
-                return await shell.RunAsync(target, cancellation.AppToken).ConfigureAwait(false);
+                while (true)
+                {
+                    var target = await TuiGuiDashboard.RunAsync(context, cancellation.AppToken).ConfigureAwait(false);
+                    if (target == null || cancellation.AppToken.IsCancellationRequested)
+                        return 0;
+
+                    var result = await shell.RunAsync(
+                        target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
+                    if (result != TuiShell.ReturnToDashboardExitCode)
+                        return result;
+                }
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or PlatformNotSupportedException)
             {

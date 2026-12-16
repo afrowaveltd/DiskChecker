@@ -76,7 +76,19 @@ public sealed class TuiShell
         [ScreenIds.About] = typeof(AboutScreen),
     };
 
-    public async Task<int> RunAsync(string startScreen, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Exit code returned when the user leaves the root classic screen and the shell
+    /// was started from the Terminal.Gui dashboard; the caller reopens the dashboard.
+    /// </summary>
+    public const int ReturnToDashboardExitCode = 101;
+
+    public Task<int> RunAsync(string startScreen, CancellationToken cancellationToken = default) =>
+        RunAsync(startScreen, returnToDashboardOnRootBack: false, cancellationToken);
+
+    public async Task<int> RunAsync(
+        string startScreen,
+        bool returnToDashboardOnRootBack,
+        CancellationToken cancellationToken = default)
     {
         if (!_screenTypes.ContainsKey(startScreen))
         {
@@ -128,6 +140,12 @@ public sealed class TuiShell
                 case ScreenAction.Back:
                     if (CanNavigate())
                     {
+                        if (_stack.Count <= 1 && returnToDashboardOnRootBack)
+                        {
+                            _stack.Clear();
+                            return ReturnToDashboardExitCode;
+                        }
+
                         _stack.Pop();
                         if (_stack.Count == 0)
                         {
