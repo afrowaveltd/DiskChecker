@@ -136,13 +136,13 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             ClearCacheCommand = new RelayCommand(ClearCache);
         NavigateToExportImportCommand = new RelayCommand(NavigateToExportImport);
 
-            // Populate available languages
-            foreach (var loc in _localizationService.GetAvailableLocales())
-                AvailableLanguages.Add(loc);
+            // Populate available languages discovered from Locales/*.json + languages.json
+            foreach (var language in _localizationService.GetAvailableLanguages())
+                AvailableLanguages.Add(LanguageItem.From(language));
             if (AvailableLanguages.Count == 0)
             {
-                AvailableLanguages.Add("cs");
-                AvailableLanguages.Add("en");
+                AvailableLanguages.Add(new LanguageItem { Code = "cs", Name = "Čeština", Flag = "🇨🇿" });
+                AvailableLanguages.Add(new LanguageItem { Code = "en", Name = "English", Flag = "🇬🇧" });
             }
             
             _ = LoadSettingsAsync();
@@ -189,7 +189,23 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         public string Language
         {
             get => _language;
-            set => SetProperty(ref _language, value);
+            set
+            {
+                if (SetProperty(ref _language, value))
+                    OnPropertyChanged(nameof(SelectedLanguageItem));
+            }
+        }
+
+        /// <summary>Selected language item for the ComboBox; keeps the code-based Language in sync.</summary>
+        public LanguageItem? SelectedLanguageItem
+        {
+            get => AvailableLanguages.FirstOrDefault(item =>
+                string.Equals(item.Code, Language, StringComparison.OrdinalIgnoreCase));
+            set
+            {
+                if (value != null && !string.Equals(Language, value.Code, StringComparison.OrdinalIgnoreCase))
+                    Language = value.Code;
+            }
         }
 
         /// <summary>Language used by certificate exports and previews.</summary>
@@ -351,7 +367,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         public IAsyncRelayCommand TestDatabaseConnectionCommand { get; }
     public IRelayCommand NavigateToExportImportCommand { get; }
 
-        public ObservableCollection<string> AvailableLanguages { get; } = new();
+        public ObservableCollection<LanguageItem> AvailableLanguages { get; } = new();
         public ObservableCollection<string> AvailableDatabaseProviders { get; } = new(Enum.GetNames<DatabaseProviderKind>());
 
         public string ReportRecipientEmail

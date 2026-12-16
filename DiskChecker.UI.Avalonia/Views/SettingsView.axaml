@@ -88,13 +88,13 @@
                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
                             <ComboBox Grid.Column="1"
                                       ItemsSource="{Binding AvailableLanguages}"
-                                      SelectedItem="{Binding Language}"
+                                      SelectedItem="{Binding SelectedLanguageItem}"
                                       HorizontalAlignment="Stretch"
                                       Background="{DynamicResource ThemeCardBackgroundBrush}"
                                       BorderBrush="{DynamicResource ThemeBorderBrush}">
                                 <ComboBox.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}"/>
+                                        <TextBlock Text="{Binding DisplayName}"/>
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>

@@ -91,6 +91,7 @@ public class DialogService : IDialogService
     public async Task<string?> ShowInputDialogAsync(string title, string message, string defaultValue = "")
     {
         var dialog = new InputDialogWindow(title, message, defaultValue, _locale);
+        _locale.ApplyFlowDirection(dialog);
         var mainWindow = GetMainWindow();
         
         if (mainWindow != null)
@@ -157,6 +158,7 @@ public class DialogService : IDialogService
     private async Task<MessageBoxResult> ShowDialogAsync(string title, string message, DialogType type)
     {
         var messageBox = new MessageBoxWindow();
+        _locale.ApplyFlowDirection(messageBox);
         var viewModel = new MessageBoxViewModel(messageBox, title, message, type, _locale);
         messageBox.DataContext = viewModel;
         

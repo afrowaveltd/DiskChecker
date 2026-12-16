@@ -1,3 +1,5 @@
+using DiskChecker.Core.Localization;
+
 namespace DiskChecker.Core.Interfaces;
 
 /// <summary>
@@ -21,4 +23,13 @@ public interface ILocaleProvider
     /// Default providers fall back to the currently selected locale.
     /// </summary>
     string GetString(string locale, string key, string fallback) => GetString(key, fallback);
+
+    /// <summary>
+    /// Languages discovered from the Locales folder (dictionary files enriched by
+    /// languages.json). Providers that do not support discovery return an empty list.
+    /// </summary>
+    IReadOnlyList<LanguageInfo> GetAvailableLanguages() => Array.Empty<LanguageInfo>();
+
+    /// <summary>True when the currently active locale uses right-to-left layout.</summary>
+    bool IsRightToLeft => false;
 }

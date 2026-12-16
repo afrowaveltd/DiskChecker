@@ -78,24 +78,23 @@ public partial class MainWindowViewModel : ViewModelBase
     
     private void RefreshAvailableLanguages()
     {
+        var selectedCode = _currentLanguageItem?.Code ?? _currentLanguage;
         AvailableLanguages.Clear();
-        foreach (var loc in _localeService.GetAvailableLocales())
-        {
-            var flag = loc switch
-            {
-                "cs" => "🇨🇿",
-                "en" => "🇬🇧",
-                "de" => "🇩🇪",
-                _ => "🌐"
-            };
-            var name = _localeService.Get($"Language.{loc}");
-            if (name.StartsWith("[[", StringComparison.Ordinal)) name = loc; // fallback if key missing
-            AvailableLanguages.Add(new LanguageItem { Code = loc, Name = name, Flag = flag });
-        }
+        foreach (var language in _localeService.GetAvailableLanguages())
+            AvailableLanguages.Add(LanguageItem.From(language));
         if (AvailableLanguages.Count == 0)
         {
             AvailableLanguages.Add(new LanguageItem { Code = "cs", Name = "Čeština", Flag = "🇨🇿" });
             AvailableLanguages.Add(new LanguageItem { Code = "en", Name = "English", Flag = "🇬🇧" });
+        }
+
+        // Keep the selected item pointing at the refreshed instance without re-saving.
+        var selected = AvailableLanguages.FirstOrDefault(item =>
+            string.Equals(item.Code, selectedCode, StringComparison.OrdinalIgnoreCase));
+        if (selected != null)
+        {
+            _currentLanguageItem = selected;
+            OnPropertyChanged(nameof(CurrentLanguageItem));
         }
     }
     
@@ -122,13 +121,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         get
         {
-            return _currentLanguageItem?.Flag ?? (_currentLanguage switch
-            {
-                "cs" => "🇨🇿",
-                "en" => "🇬🇧",
-                "de" => "🇩🇪",
-                _ => "🌐"
-            });
+            return _currentLanguageItem?.Flag ?? LanguageItem.FlagFor(_currentLanguage);
         }
     }
     

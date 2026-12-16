@@ -272,12 +272,17 @@ public sealed class SettingsScreen : ITuiScreen
 
     private static void ChooseLanguage(TuiContext context, SettingsDraft draft)
     {
-        var available = context.Locale.AvailableLocales;
+        var available = context.Locale.AvailableLanguages;
         var choices = available
-            .Select(locale => new TuiChoice(
-                locale,
-                context.Locale.GetString("Nav.Language." + locale, locale)))
+            .Select(language => new TuiChoice(
+                language.Code,
+                language.IsRightToLeft ? $"{language.DisplayName} (RTL)" : language.DisplayName))
             .ToList();
+        if (choices.Count == 0)
+        {
+            choices.Add(new TuiChoice("cs", "Čeština"));
+            choices.Add(new TuiChoice("en", "English"));
+        }
         choices.Add(new TuiChoice(TuiKeys.Back, context.L("Common.Back")));
 
         string? choice = context.Io.Choose(context.L("Settings.LanguageSelect"), choices, pageSize: choices.Count);

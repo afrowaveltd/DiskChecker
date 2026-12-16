@@ -24,6 +24,28 @@ public sealed class TuiSettingsNativeTests
     }
 
     [Fact]
+    public void LanguageCycleUsesDiscoveredLocalesAndFallsBackToCzechEnglish()
+    {
+        var available = new[] { "cs", "en", "ar" };
+        Assert.Equal("en", TuiSettingsOverviewModel.NextLanguage("cs", available));
+        Assert.Equal("ar", TuiSettingsOverviewModel.NextLanguage("en", available));
+        Assert.Equal("cs", TuiSettingsOverviewModel.NextLanguage("ar", available));
+        Assert.Equal("cs", TuiSettingsOverviewModel.NextLanguage("unknown", available));
+        Assert.Equal("en", TuiSettingsOverviewModel.NextLanguage("ar", System.Array.Empty<string>()));
+        Assert.Equal("cs", TuiSettingsOverviewModel.NextLanguage("en", System.Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void LanguageDescriptionUsesNativeNameAndRtlMarker()
+    {
+        using var harness = TestHarness.Create(language: "en");
+
+        Assert.Equal("العربية (RTL)", TuiSettingsOverviewModel.DescribeLanguage("ar", harness.Context));
+        Assert.Equal("Česky", TuiSettingsOverviewModel.DescribeLanguage("cs", harness.Context));
+        Assert.Equal("English", TuiSettingsOverviewModel.DescribeLanguage("en", harness.Context));
+    }
+
+    [Fact]
     public void DescriptionsAreLocalizedAndNeverLeakKeys()
     {
         using var cs = TestHarness.Create(language: "cs");

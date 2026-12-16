@@ -11,8 +11,34 @@ namespace DiskChecker.TUI.App;
 /// <summary>Pure option cycling/formatting for the native quick-settings screen.</summary>
 public static class TuiSettingsOverviewModel
 {
-    public static string NextLanguage(string? current) =>
-        string.Equals(current, "en", StringComparison.OrdinalIgnoreCase) ? "cs" : "en";
+    /// <summary>
+    /// Cycles through the languages discovered from Locales/*.json (plus languages.json
+    /// metadata). Adding a dictionary automatically adds it to this cycle/menu.
+    /// </summary>
+    public static string NextLanguage(string? current, IReadOnlyList<string>? available = null)
+    {
+        var languages = (available ?? Array.Empty<string>())
+            .Where(code => !string.IsNullOrWhiteSpace(code))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (languages.Length == 0)
+            return string.Equals(current, "en", StringComparison.OrdinalIgnoreCase) ? "cs" : "en";
+
+        int index = Array.FindIndex(languages, code =>
+            string.Equals(code, current, StringComparison.OrdinalIgnoreCase));
+        return languages[(index + 1) % languages.Length];
+    }
+
+    /// <summary>Native language name with an RTL marker when languages.json marks it RTL.</summary>
+    public static string DescribeLanguage(string? code, TuiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var effective = string.IsNullOrWhiteSpace(code) ? context.Locale.CurrentLocale : code;
+        var info = context.Locale.GetLanguageInfo(effective);
+        if (string.IsNullOrWhiteSpace(info.NativeName))
+            return effective ?? string.Empty;
+        return info.IsRightToLeft ? $"{info.NativeName} (RTL)" : info.NativeName;
+    }
 
     public static string NextTheme(string? current) => current?.Trim().ToLowerInvariant() switch
     {
@@ -137,7 +163,8 @@ public static class TuiGuiSettings
         void RefreshButtons()
         {
             hint.Text = context.L("Tui.Settings.Overview.Hint");
-            languageButton.Text = context.L("Settings.Language") + ": " + language;
+            languageButton.Text = context.L("Settings.Language") + ": " +
+                                  TuiSettingsOverviewModel.DescribeLanguage(language, context);
             themeButton.Text = context.L("Tui.Settings.Theme") + ": " +
                                TuiSettingsOverviewModel.DescribeTheme(theme, context);
             reportLanguageButton.Text = context.L("Settings.ReportLanguageLabel") + ": " +
@@ -177,7 +204,7 @@ public static class TuiGuiSettings
 
             languageButton.Accepted += async (_, _) =>
             {
-                language = TuiSettingsOverviewModel.NextLanguage(language);
+                language = TuiSettingsOverviewModel.NextLanguage(language, context.Locale.AvailableLocales);
                 await SaveAndStatus(() => settings.SetLanguageAsync(language),
                     context.L("Settings.LanguageChanged", language)).ConfigureAwait(false);
                 context.Locale.SetLocale(language);

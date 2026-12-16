@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Localization;
 
 namespace DiskChecker.TUI.Services;
 
@@ -32,27 +33,32 @@ public sealed class TuiLocaleService : ILocaleProvider
 
     public int KeyCount => _current.Count;
 
+    /// <summary>True when the active locale uses right-to-left script.</summary>
+    public bool IsRightToLeft => LanguageCatalog.IsRightToLeft(_localesDirectory, _currentLocale);
+
+    /// <summary>Discovered dictionaries with native names and RTL flags from languages.json.</summary>
+    public IReadOnlyList<LanguageInfo> AvailableLanguages => LanguageCatalog.DiscoverAvailable(_localesDirectory);
+
+    /// <summary>Locale codes available on disk (excludes languages.json metadata).</summary>
     public IReadOnlyList<string> AvailableLocales
     {
         get
         {
-            try
-            {
-                if (!Directory.Exists(_localesDirectory))
-                {
-                    return new[] { FallbackLocale };
-                }
-
-                return Directory.GetFiles(_localesDirectory, "*.json")
-                    .Select(path => Path.GetFileNameWithoutExtension(path))
-                    .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-            }
-            catch (IOException)
-            {
-                return new[] { FallbackLocale };
-            }
+            var codes = AvailableLanguages.Select(language => language.Code).ToArray();
+            return codes.Length > 0 ? codes : new[] { FallbackLocale };
         }
+    }
+
+    /// <summary>Metadata for a locale code (native name and RTL flag).</summary>
+    public LanguageInfo GetLanguageInfo(string? code) =>
+        LanguageCatalog.Find(_localesDirectory, code) ?? new LanguageInfo(code ?? string.Empty, code ?? string.Empty, code ?? string.Empty, false);
+
+    /// <summary>Native language name with an explicit RTL marker when applicable.</summary>
+    public string GetLanguageDisplayName(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return string.Empty;
+        var info = GetLanguageInfo(code);
+        return info.IsRightToLeft ? $"{info.DisplayName} (RTL)" : info.DisplayName;
     }
 
     public void SetLocale(string locale)
