@@ -3547,5 +3547,15 @@
   "Tui.Smart.Overview.NoAttributes": "No SMART attributes available",
   "Tui.Smart.Overview.Refresh": "Refresh",
   "Tui.Smart.Overview.MoreActions": "More actions (classic mode)",
-  "Tui.Smart.Overview.Close": "Back"
+  "Tui.Smart.Overview.Close": "Back",
+  "Tui.Settings.Overview.Title": "Quick settings",
+  "Tui.Settings.Overview.Hint": "Click a value to change and save immediately. Advanced settings (database, backups, email) are in classic mode.",
+  "Tui.Settings.Overview.Classic": "Classic settings (database, backups, email)",
+  "Tui.Settings.Overview.Back": "Back to dashboard",
+  "Tui.Settings.Overview.Logging": "Logging",
+  "Tui.Settings.Overview.On": "on",
+  "Tui.Settings.Overview.Off": "off",
+  "Tui.Settings.Overview.Saved": "Saved.",
+  "Tui.Settings.Overview.SaveFailed": "Save failed: {0}",
+  "Tui.Settings.Overview.NoSettings": "Settings are unavailable."
 }

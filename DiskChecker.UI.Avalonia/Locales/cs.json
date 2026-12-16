@@ -3547,5 +3547,15 @@
   "Tui.Smart.Overview.NoAttributes": "Žádné SMART atributy k dispozici",
   "Tui.Smart.Overview.Refresh": "Obnovit",
   "Tui.Smart.Overview.MoreActions": "Další akce (klasický režim)",
-  "Tui.Smart.Overview.Close": "Zpět"
+  "Tui.Smart.Overview.Close": "Zpět",
+  "Tui.Settings.Overview.Title": "Rychlé nastavení",
+  "Tui.Settings.Overview.Hint": "Kliknutím na řádek hodnotu změníte a ihned uložíte. Pokročilá nastavení (databáze, zálohy, e-maily) jsou v klasickém režimu.",
+  "Tui.Settings.Overview.Classic": "Klasické nastavení (databáze, zálohy, e-maily)",
+  "Tui.Settings.Overview.Back": "Zpět do dashboardu",
+  "Tui.Settings.Overview.Logging": "Logování",
+  "Tui.Settings.Overview.On": "zapnuto",
+  "Tui.Settings.Overview.Off": "vypnuto",
+  "Tui.Settings.Overview.Saved": "Uloženo.",
+  "Tui.Settings.Overview.SaveFailed": "Uložení se nezdařilo: {0}",
+  "Tui.Settings.Overview.NoSettings": "Nastavení nejsou dostupná."
 }
