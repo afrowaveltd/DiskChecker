@@ -161,6 +161,14 @@ Pravidla:
    klasickém Restore s dvojím potvrzením a ověřením přes tlačítko Klasické akce;
    `TuiRestoreModel` čistě filtruje a formátuje; testy `TuiRestoreNativeTests` (4/4),
    celá TUI sada 372/372.
+   **Nativní porovnání dvou disků:** `TuiGuiComparison` načítá reálné testované karty
+   z databáze (aktivní, TestCount > 0), filtruje podle modelu/sériového čísla/známky,
+   umožňuje zvolit Disk 1 a Disk 2 (stejný disk odmítne), volá sdílené
+   `IDiskComparisonService.CompareAsync` i `ComparePerformanceAsync` a zobrazuje pořadí
+   (známka, skóre, zápis/čtení jen při skutečném měření, jinak `N/A`, chyby, doporučení)
+   a výkonové porovnání; nativní režim je read-only, více disků (2–5) a klasický detailní
+   výkon zůstávají přes tlačítko Klasické akce; `TuiComparisonModel` čistě filtruje a
+   formátuje; testy `TuiComparisonNativeTests` (4/4), celá TUI sada 376/376.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
