@@ -133,6 +133,14 @@ Pravidla:
    technický posudek a otevření karty disku zůstávají přes tlačítko Klasické akce v
    klasickém prohlížeči; Zpět/Esc vrací do dashboardu; `TuiCertificatesModel` čistě filtruje
    a formátuje; testy `TuiCertificatesNativeTests` (4/4), celá TUI sada 357/357.
+   **Nativní karty disků:** `TuiGuiCards` asynchronně načítá reálné karty z databáze,
+   filtruje podle modelu/sériového čísla/poznámek/známky, zobrazuje řádky včetně značky
+   archivovaná/zamčená a detail (model, sériové číslo, cesta, kapacita, typ/rozhraní,
+   známka/skóre, počet testů, vytvořeno, poslední test, archivace, důvod, poznámky);
+   chybějící data jsou `N/A`, vybraná karta se synchronizuje do `context.Selection`;
+   archivace/obnovení, poznámky, detail karty, certifikát a slučování duplicit zůstávají
+   v klasickém režimu přes tlačítko Klasické akce; `TuiCardsModel` čistě filtruje a
+   formátuje; testy `TuiCardsNativeTests` (4/4), celá TUI sada 361/361.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
