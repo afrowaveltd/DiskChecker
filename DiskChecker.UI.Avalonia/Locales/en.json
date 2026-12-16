@@ -3605,5 +3605,20 @@
   "Tui.Surface.Result.Line": "avg {0} · min {1} · max {2} · errors {3} · {4}",
   "Tui.Surface.Result.Data": "Processed: {0} / {1}",
   "Tui.Surface.Saved": "Result saved to history (session {0}).",
-  "Tui.Surface.SaveFailed": "Saving to history failed: {0}"
+  "Tui.Surface.SaveFailed": "Saving to history failed: {0}",
+  "Tui.Certificates.Filter": "Filter (model, serial, certificate number, grade)",
+  "Tui.Certificates.Loading": "Loading certificates...",
+  "Tui.Certificates.NoMatch": "No certificate matches the filter",
+  "Tui.Certificates.LoadFailed": "Load failed: {0}",
+  "Tui.Certificates.Classic": "Classic actions (PDF, technician, disk card)",
+  "Tui.Certificates.Back": "Back to dashboard",
+  "Tui.Certificates.Detail.Number": "Certificate number: {0}",
+  "Tui.Certificates.Detail.Disk": "Disk: {0} · {1} · {2}",
+  "Tui.Certificates.Detail.Test": "Test: {0} · grade {1} · score {2}",
+  "Tui.Certificates.Detail.Generated": "Generated: {0}",
+  "Tui.Certificates.Detail.DurationErrors": "Duration: {0} · errors: {1}",
+  "Tui.Certificates.Detail.Recommended": "Recommended: {0}",
+  "Tui.Certificates.Detail.Yes": "yes",
+  "Tui.Certificates.Detail.No": "no",
+  "Tui.Certificates.Detail.Notes": "Notes: {0}"
 }

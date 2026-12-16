@@ -3605,5 +3605,20 @@
   "Tui.Surface.Result.Line": "Ø {0} · min {1} · max {2} · chyby {3} · {4}",
   "Tui.Surface.Result.Data": "Přeneseno: {0} / {1}",
   "Tui.Surface.Saved": "Výsledek uložen do historie (session {0}).",
-  "Tui.Surface.SaveFailed": "Uložení do historie selhalo: {0}"
+  "Tui.Surface.SaveFailed": "Uložení do historie selhalo: {0}",
+  "Tui.Certificates.Filter": "Filtr (model, sériové číslo, číslo certifikátu, známka)",
+  "Tui.Certificates.Loading": "Načítám certifikáty...",
+  "Tui.Certificates.NoMatch": "Žádný certifikát neodpovídá filtru",
+  "Tui.Certificates.LoadFailed": "Načtení selhalo: {0}",
+  "Tui.Certificates.Classic": "Klasické akce (PDF, technik, karta disku)",
+  "Tui.Certificates.Back": "Zpět do dashboardu",
+  "Tui.Certificates.Detail.Number": "Číslo certifikátu: {0}",
+  "Tui.Certificates.Detail.Disk": "Disk: {0} · {1} · {2}",
+  "Tui.Certificates.Detail.Test": "Test: {0} · známka {1} · skóre {2}",
+  "Tui.Certificates.Detail.Generated": "Vygenerováno: {0}",
+  "Tui.Certificates.Detail.DurationErrors": "Doba: {0} · chyby: {1}",
+  "Tui.Certificates.Detail.Recommended": "Doporučeno: {0}",
+  "Tui.Certificates.Detail.Yes": "ano",
+  "Tui.Certificates.Detail.No": "ne",
+  "Tui.Certificates.Detail.Notes": "Poznámky: {0}"
 }
