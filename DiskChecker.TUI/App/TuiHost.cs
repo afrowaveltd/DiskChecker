@@ -65,6 +65,7 @@ public static class TuiHost
         services.AddScoped<TestCompletionNotificationService>();
         services.AddScoped<CertificateExportService>();
         services.AddScoped<SurfaceTestPersistenceService>();
+        services.AddScoped<SeekResultPersistenceService>();
         services.AddScoped<ISurfaceTestService, SurfaceTestService>();
         services.AddScoped<ITestAnalysisDataService, TestAnalysisDataService>();
         services.AddScoped<ReportGenerationService>(sp => new ReportGenerationService(

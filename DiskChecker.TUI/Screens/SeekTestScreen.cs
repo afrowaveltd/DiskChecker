@@ -354,58 +354,19 @@ public sealed class SeekTestScreen : ITuiScreen
         try
         {
             using var scope = context.CreateScope();
-            var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
-            var repository = scope.ServiceProvider.GetRequiredService<IDiskCardRepository>();
-            var certificateGenerator = scope.ServiceProvider.GetRequiredService<ICertificateGenerator>();
+            var persister = scope.ServiceProvider.GetRequiredService<SeekResultPersistenceService>();
+            var outcome = await persister.PersistAsync(_disk, _smart, result, cancellationToken)
+                .ConfigureAwait(false);
 
-            var card = await cardService.GetOrCreateCardAsync(_disk, _smart, cancellationToken).ConfigureAwait(false);
-            var grade = SeekGrade.Calculate(result);
-            var session = new TestSession
+            _lastSessionId = outcome.SessionId;
+            context.Selection.SelectedDiskCardId = outcome.CardId;
+            context.Selection.SelectedTestSessionId = outcome.SessionId;
+            context.Selection.SelectedCertificateId = outcome.CertificateId;
+            _status += $" Výsledek uložen (známka {outcome.Grade}).";
+
+            if (!string.IsNullOrWhiteSpace(outcome.PdfPath))
             {
-                DiskCardId = card.Id,
-                SessionId = Guid.NewGuid(),
-                TestType = TestType.Seek,
-                StartedAt = result.StartedAtUtc,
-                CompletedAt = DateTime.UtcNow,
-                Duration = result.Duration,
-                Status = TestStatus.Completed,
-                IsDestructive = false,
-                Result = TestResult.Pass,
-                Grade = grade.Grade,
-                Score = (int)Math.Round(grade.Score),
-                Notes = $"Seek test: {result.TestType}, {result.SeekCount} seeků, avg {result.AverageLatencyMs:F2} ms",
-                SmartBefore = _smart,
-                AverageReadSpeedMBps = 0,
-            };
-
-            session = await repository.CreateTestSessionAsync(session).ConfigureAwait(false);
-            await repository.CreateSeekSamplesAsync(session.Id, result.TestType, result.Samples).ConfigureAwait(false);
-
-            var certificate = await certificateGenerator.GenerateCertificateAsync(session, card).ConfigureAwait(false);
-            certificate.CertificateNumber = $"SEEK-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid():N}"[..24];
-            certificate.TestType = "Seek test (" + result.TestType + ")";
-            certificate.SeekAvgLatencyMs = result.AverageLatencyMs;
-            certificate.SeekMinLatencyMs = result.MinLatencyMs;
-            certificate.SeekMaxLatencyMs = result.MaxLatencyMs;
-            certificate.SeekStdDevLatencyMs = result.LatencyStdDevMs;
-            certificate.SeekMedianLatencyMs = result.MedianLatencyMs;
-            certificate.SeekP95LatencyMs = result.P95LatencyMs;
-            certificate.SeekP99LatencyMs = result.P99LatencyMs;
-            certificate.SeekTotalCount = result.Samples.Count;
-            certificate.SeekErrorCount = result.ErrorCount;
-            certificate.SeekTestSummary =
-                $"{result.TestType}: {result.SeekCount} seeků, avg {result.AverageLatencyMs:F2} ms, p95 {result.P95LatencyMs:F2} ms";
-            await repository.CreateCertificateAsync(certificate).ConfigureAwait(false);
-
-            _lastSessionId = session.Id;
-            context.Selection.SelectedDiskCardId = card.Id;
-            context.Selection.SelectedTestSessionId = session.Id;
-            context.Selection.SelectedCertificateId = certificate.Id;
-            _status += $" Výsledek uložen (známka {grade.Grade}).";
-
-            if (!string.IsNullOrWhiteSpace(certificate.PdfPath))
-            {
-                _status += " PDF: " + certificate.PdfPath;
+                _status += " PDF: " + outcome.PdfPath;
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
