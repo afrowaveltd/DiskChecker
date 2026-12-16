@@ -312,50 +312,23 @@ public sealed class SurfaceTestScreen : ITuiScreen
             return;
         }
 
-        try
-        {
-            var result = new SurfaceTestResult
+            try
             {
-                StartedAtUtc = DateTime.UtcNow - report.Duration,
-                CompletedAtUtc = DateTime.UtcNow,
-                DriveModel = _disk.Name,
-                DriveSerialNumber = _disk.SerialNumber,
-                DriveTotalBytes = _disk.TotalSize,
-                DriveInterface = TuiFormats.BusTypeDisplay(_disk),
-                Operation = report.Operation == TuiSurfaceOperation.WriteVerify
-                    ? SurfaceTestOperation.WritePattern : SurfaceTestOperation.ReadOnly,
-                FullDiskRead = report.Operation == TuiSurfaceOperation.ReadScan
-                    && report.TotalBytes == _disk.TotalSize && report.Completed,
-                Technology = _smart?.DeviceType?.Contains("nvme", StringComparison.OrdinalIgnoreCase) == true
-                    ? DriveTechnology.Nvme
-                    : _smart?.DeviceType?.Contains("ssd", StringComparison.OrdinalIgnoreCase) == true
-                        ? DriveTechnology.Ssd
-                        : DriveTechnology.Unknown,
-                TotalBytesTested = report.ProcessedBytes,
-                AverageSpeedMbps = report.AverageSpeedMbps,
-                PeakSpeedMbps = report.MaxSpeedMbps,
-                MinSpeedMbps = report.MinSpeedMbps,
-                ErrorCount = report.ErrorCount,
-                CurrentTemperatureCelsius = _smart?.Temperature,
-                PowerOnHours = _smart?.PowerOnHours,
-                ReallocatedSectors = _smart?.ReallocatedSectorCount,
-                Samples = report.Samples,
-            };
+                var result = TuiSurfaceResultMapper.Create(_disk, _smart, report);
 
-            using var scope = context.CreateScope();
-            var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
-            var card = await cardService.GetOrCreateCardAsync(_disk, _smart, cancellationToken).ConfigureAwait(false);
-            var session = await cardService.SaveSurfaceTestAsync(card, result, _smart, cancellationToken).ConfigureAwait(false);
-            _lastSessionId = session.Id;
-            context.Selection.SelectedDiskCardId = card.Id;
-            context.Selection.SelectedTestSessionId = session.Id;
-            _status += " Výsledek uložen do historie.";
-
-        }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
-        {
-            _status += " Uložení do historie selhalo: " + ex.Message;
-        }
+                using var scope = context.CreateScope();
+                var persister = scope.ServiceProvider.GetRequiredService<SurfaceResultPersistenceService>();
+                var outcome = await persister.PersistAsync(_disk, _smart, result, cancellationToken)
+                    .ConfigureAwait(false);
+                _lastSessionId = outcome.SessionId;
+                context.Selection.SelectedDiskCardId = outcome.CardId;
+                context.Selection.SelectedTestSessionId = outcome.SessionId;
+                _status += " Výsledek uložen do historie.";
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
+            {
+                _status += " Uložení do historie selhalo: " + ex.Message;
+            }
     }
 
     private async Task RunSanitizationAsync(TuiContext context, CancellationToken cancellationToken)
