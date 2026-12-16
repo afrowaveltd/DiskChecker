@@ -3779,5 +3779,17 @@
   "CertificateGraph.NoSamples": "Individual graph samples are not available for this test.",
   "CertificateView.SeekEstimatedSummary": "Latency estimate from a limited sample; detailed values remain in history.",
   "CertificateView.TestNotFound": "Test {0} was not found.",
-  "CertificateView.CombinedDifferentDisk": "Combined PDF: different disk identity."
+  "CertificateView.CombinedDifferentDisk": "Combined PDF: different disk identity.",
+  "Enum.Phase.Idle": "Idle",
+  "Enum.Phase.Scanning": "Scanning",
+  "Enum.Phase.Ready": "Ready",
+  "Enum.Phase.Running": "Running",
+  "Enum.Phase.Verifying": "Verifying",
+  "Enum.Phase.Completed": "Completed",
+  "Enum.Phase.Failed": "Failed",
+  "Enum.Phase.Cancelled": "Cancelled",
+  "Enum.Phase.Calculating": "Calculating",
+  "DiskStatus.SpeedNvme": "up to 32,000 Mbps",
+  "DiskStatus.SpeedUnknown": "Unknown",
+  "DiskStatus.Unknown": "Unknown"
 }

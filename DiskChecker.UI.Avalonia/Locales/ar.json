@@ -3779,5 +3779,17 @@
   "CertificateGraph.NoSamples": "عينات الرسم البياني الفردية غير متاحة لهذا الاختبار.",
   "CertificateView.SeekEstimatedSummary": "تقدير الاستجابة من عينة محدودة؛ تبقى القيم التفصيلية في السجل.",
   "CertificateView.TestNotFound": "لم يتم العثور على الاختبار {0}.",
-  "CertificateView.CombinedDifferentDisk": "PDF المدمج: هوية قرص مختلفة."
+  "CertificateView.CombinedDifferentDisk": "PDF المدمج: هوية قرص مختلفة.",
+  "Enum.Phase.Idle": "خامل",
+  "Enum.Phase.Scanning": "جارٍ الفحص",
+  "Enum.Phase.Ready": "جاهز",
+  "Enum.Phase.Running": "قيد التشغيل",
+  "Enum.Phase.Verifying": "جارٍ التحقق",
+  "Enum.Phase.Completed": "مكتمل",
+  "Enum.Phase.Failed": "فشل",
+  "Enum.Phase.Cancelled": "ملغى",
+  "Enum.Phase.Calculating": "جارٍ الحساب",
+  "DiskStatus.SpeedNvme": "حتى 32,000 Mbps",
+  "DiskStatus.SpeedUnknown": "غير معروف",
+  "DiskStatus.Unknown": "غير معروف"
 }

@@ -3779,5 +3779,17 @@
   "CertificateGraph.NoSamples": "Pro tento test nejsou dostupné jednotlivé grafové vzorky.",
   "CertificateView.SeekEstimatedSummary": "Odhad latencí z omezeného vzorku; detailní hodnoty zůstávají v historii.",
   "CertificateView.TestNotFound": "Test {0} nebyl nalezen.",
-  "CertificateView.CombinedDifferentDisk": "Combined PDF: odlišná identita disku."
+  "CertificateView.CombinedDifferentDisk": "Combined PDF: odlišná identita disku.",
+  "Enum.Phase.Idle": "Nečinný",
+  "Enum.Phase.Scanning": "Skenování",
+  "Enum.Phase.Ready": "Připraven",
+  "Enum.Phase.Running": "Probíhá",
+  "Enum.Phase.Verifying": "Ověřování",
+  "Enum.Phase.Completed": "Dokončeno",
+  "Enum.Phase.Failed": "Selhalo",
+  "Enum.Phase.Cancelled": "Přerušeno",
+  "Enum.Phase.Calculating": "Kalkulace",
+  "DiskStatus.SpeedNvme": "až 32 000 Mbps",
+  "DiskStatus.SpeedUnknown": "Neznámá",
+  "DiskStatus.Unknown": "Neznámý"
 }

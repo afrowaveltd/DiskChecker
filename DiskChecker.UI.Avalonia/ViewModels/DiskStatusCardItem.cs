@@ -222,12 +222,12 @@ public partial class DiskStatusCardItem : ViewModelBase
                 return $"{ConnectionSpeedMbps.Value} Mbps";
             return BusTypeDisplay switch
             {
-                "NVMe" => "až 32 000 Mbps",
+                "NVMe" => L.Get("DiskStatus.SpeedNvme"),
                 "SATA" => "6 000 Mbps",
                 "SAS" => "12 000 Mbps",
                 "USB" => "480 Mbps (USB 2.0)",
                 "IDE" => "133 Mbps",
-                _ => "Neznámá"
+                _ => L.Get("DiskStatus.SpeedUnknown")
             };
         }
     }
@@ -245,7 +245,7 @@ public partial class DiskStatusCardItem : ViewModelBase
     /// <summary>
     /// Date of the last test for display.
     /// </summary>
-    public string LastTestedDate => LatestTest?.TestedAt.ToString("dd.MM.yyyy HH:mm") ?? "Neznámý";
+    public string LastTestedDate => LatestTest?.TestedAt.ToString("dd.MM.yyyy HH:mm") ?? L.Get("DiskStatus.Unknown");
     
     /// <summary>
     /// Type of the last test.
