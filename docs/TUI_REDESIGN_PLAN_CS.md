@@ -80,10 +80,16 @@ Pravidla:
    zobrazí lokalizovanou hlášku). Testy v `TuiDashboardTests` (13/13). **Návrat do dashboardu:** při spuštění z
    dashboardu vrací `Back` na kořenové klasické obrazovce zpět do dashboardu (sentinelový
    exit kód `TuiShell.ReturnToDashboardExitCode`, `Program` smyčka dashboard ↔ shell);
-   klasické spuštění `--classic`/`--screen` beze změny. **Live data foundation:** bounded
+   klasické spuštění `--classic`/`--screen` beze změny.   **Live data foundation:** bounded
    `TuiLiveSeries` (thread-safe ring buffer, `null` chybějící vzorky, downsampling) a
    `TuiSparkline` (Unicode/ASCII, mezery pro chybějící data, `N/A` bez reálného vzorku)
-   připravené pro živé grafy F2/F3; testy `TuiLiveChartTests`.
+   připravené pro živé grafy F2/F3; testy `TuiLiveChartTests`. **ASCII fallback dashboardu:**
+   `TuiDashboardFormats` volí `·`/`●`/`—` nebo ASCII `|`/`*`/`-` podle `TuiThemeManager.SupportsUnicode`
+   (řádky disků, detail, status, titulek); test `AsciiFallbackUsesPlainDashboardGlyphs...`.
+   **F3 první nativní obrazovka:** `TuiGuiAbout` (Terminal.Gui) s reálnými systémovými
+   informacemi, licencemi a varováním; `TuiAboutModel.BuildLines` je čistý a testovaný
+   (`TuiAboutNativeTests`); otevírá se z dashboardu a vrací se do dashboardu, klasická
+   `--screen about`/`--classic` zůstává.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
