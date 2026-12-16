@@ -3538,5 +3538,14 @@
   "Tui.Settings.Theme.Light": "Světlý",
   "Tui.Settings.Theme.HighContrast": "Vysoký kontrast",
   "Tui.Dashboard.Search": "Hledat obrazovku (Ctrl+P)",
-  "Tui.Dashboard.NoMatch": "Žádná obrazovka neodpovídá"
+  "Tui.Dashboard.NoMatch": "Žádná obrazovka neodpovídá",
+  "Tui.Smart.Overview.NoDisk": "Není vybrán žádný disk. Vyberte disk v dashboardu nebo otevřete klasické akce.",
+  "Tui.Smart.Overview.Loading": "Načítám SMART data...",
+  "Tui.Smart.Overview.Prediction": "Predikce selhání: {0}",
+  "Tui.Smart.Overview.InvalidDiagnostics": "⚠ Neplatná diagnostická data",
+  "Tui.Smart.Overview.Attributes": "SMART atributy",
+  "Tui.Smart.Overview.NoAttributes": "Žádné SMART atributy k dispozici",
+  "Tui.Smart.Overview.Refresh": "Obnovit",
+  "Tui.Smart.Overview.MoreActions": "Další akce (klasický režim)",
+  "Tui.Smart.Overview.Close": "Zpět"
 }

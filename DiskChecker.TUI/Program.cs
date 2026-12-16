@@ -118,6 +118,15 @@ public static class Program
                         continue;
                     }
 
+                    if (target == ScreenIds.SmartCheck)
+                    {
+                        var smartAction = await TuiGuiSmartOverview.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (smartAction == null)
+                            continue;
+                        target = smartAction;
+                    }
+
                     var result = await shell.RunAsync(
                         target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
                     if (result != TuiShell.ReturnToDashboardExitCode)

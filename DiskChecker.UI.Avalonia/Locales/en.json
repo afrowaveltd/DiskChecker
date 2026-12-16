@@ -3538,5 +3538,14 @@
   "Tui.Settings.Theme.Light": "Light",
   "Tui.Settings.Theme.HighContrast": "High contrast",
   "Tui.Dashboard.Search": "Search screens (Ctrl+P)",
-  "Tui.Dashboard.NoMatch": "No matching screen"
+  "Tui.Dashboard.NoMatch": "No matching screen",
+  "Tui.Smart.Overview.NoDisk": "No disk selected. Select a disk in the dashboard or open classic actions.",
+  "Tui.Smart.Overview.Loading": "Loading SMART data...",
+  "Tui.Smart.Overview.Prediction": "Failure prediction: {0}",
+  "Tui.Smart.Overview.InvalidDiagnostics": "⚠ Invalid diagnostic data",
+  "Tui.Smart.Overview.Attributes": "SMART attributes",
+  "Tui.Smart.Overview.NoAttributes": "No SMART attributes available",
+  "Tui.Smart.Overview.Refresh": "Refresh",
+  "Tui.Smart.Overview.MoreActions": "More actions (classic mode)",
+  "Tui.Smart.Overview.Close": "Back"
 }
