@@ -178,6 +178,13 @@ Pravidla:
    zoom a detail událostí zůstávají v klasickém Analysis přes tlačítko Klasické akce;
    `TuiAnalysisModel` čistě filtruje a formátuje; testy `TuiAnalysisNativeTests` (4/4),
    celá TUI sada 380/380.
+   **Nativní read-only přehled připravenosti zálohy:** `TuiGuiBackup` načítá zdrojový disk
+   a zapisovatelné cílové svazky mimo UI vlákno, přepíná režim Raw/VHDx, počítá potřebné
+   místo, volné místo a systémovou rezervu, výslovně ukáže `Ano/Ne` zda se vejde a
+   připravenost/varování; nativní režim nic nezapisuje, skutečná záloha (včetně souborové
+   s výběrem složek, potvrzení a průběhu) zůstává v klasickém Backup přes tlačítko
+   Klasické akce; `TuiBackupModel` čistě formátuje; testy `TuiBackupNativeTests` (4/4),
+   celá TUI sada 384/384.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
