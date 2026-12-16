@@ -3644,5 +3644,21 @@
   "Tui.History.LoadFailed": "Load failed: {0}",
   "Tui.History.Classic": "Classic actions (detail, delete, clear)",
   "Tui.History.Back": "Back to dashboard",
-  "Tui.History.Detail.Serial": "Serial number: {0}"
+  "Tui.History.Detail.Serial": "Serial number: {0}",
+  "Tui.Restore.Filter": "Filter (model, source drive, date, mode, folder)",
+  "Tui.Restore.Loading": "Scanning attached volumes for backups...",
+  "Tui.Restore.NoMatch": "No backup matches the filter",
+  "Tui.Restore.LoadFailed": "Scan failed: {0}",
+  "Tui.Restore.Classic": "Classic actions (restore, manual manifest)",
+  "Tui.Restore.Back": "Back to dashboard",
+  "Tui.Restore.Detail.Model": "Model: {0}",
+  "Tui.Restore.Detail.Drive": "Source drive: {0}",
+  "Tui.Restore.Detail.Date": "Backup date: {0}",
+  "Tui.Restore.Detail.Mode": "Mode: {0}",
+  "Tui.Restore.Detail.Size": "Size: {0}",
+  "Tui.Restore.Detail.Parts": "Parts: {0}",
+  "Tui.Restore.Detail.Unreadable": "Unreadable bytes: {0}",
+  "Tui.Restore.Detail.Sha256": "SHA-256: {0}",
+  "Tui.Restore.Detail.Image": "Disk image available: {0}",
+  "Tui.Restore.Detail.Root": "Backup folder: {0}"
 }

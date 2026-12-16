@@ -3644,5 +3644,21 @@
   "Tui.History.LoadFailed": "Načtení selhalo: {0}",
   "Tui.History.Classic": "Klasické akce (detail, smazání, vymazání)",
   "Tui.History.Back": "Zpět do dashboardu",
-  "Tui.History.Detail.Serial": "Sériové číslo: {0}"
+  "Tui.History.Detail.Serial": "Sériové číslo: {0}",
+  "Tui.Restore.Filter": "Filtr (model, zdrojový disk, datum, režim, složka)",
+  "Tui.Restore.Loading": "Skenuji připojené svazky a hledám zálohy...",
+  "Tui.Restore.NoMatch": "Žádná záloha neodpovídá filtru",
+  "Tui.Restore.LoadFailed": "Skenování selhalo: {0}",
+  "Tui.Restore.Classic": "Klasické akce (obnovit, ruční manifest)",
+  "Tui.Restore.Back": "Zpět do dashboardu",
+  "Tui.Restore.Detail.Model": "Model: {0}",
+  "Tui.Restore.Detail.Drive": "Zdrojový disk: {0}",
+  "Tui.Restore.Detail.Date": "Datum zálohy: {0}",
+  "Tui.Restore.Detail.Mode": "Režim: {0}",
+  "Tui.Restore.Detail.Size": "Velikost: {0}",
+  "Tui.Restore.Detail.Parts": "Částí: {0}",
+  "Tui.Restore.Detail.Unreadable": "Nečitelné bajty: {0}",
+  "Tui.Restore.Detail.Sha256": "SHA-256: {0}",
+  "Tui.Restore.Detail.Image": "Obraz disku k dispozici: {0}",
+  "Tui.Restore.Detail.Root": "Složka zálohy: {0}"
 }

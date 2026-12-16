@@ -190,6 +190,15 @@ public static class Program
                         target = historyAction;
                     }
 
+                    if (target == ScreenIds.Restore)
+                    {
+                        var restoreAction = await TuiGuiRestore.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (restoreAction == null)
+                            continue;
+                        target = restoreAction;
+                    }
+
                     var result = await shell.RunAsync(
                         target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
                     if (result != TuiShell.ReturnToDashboardExitCode)
