@@ -191,8 +191,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
     // ── Sanitization chart properties ──
     [ObservableProperty] private string _sanitizeChartTitle = "Sanitizace"; // Will be set from locale in constructor
-    [ObservableProperty] private string _sanitizeDataWritten = "Zapsáno: 0 / 0 GB";
-    [ObservableProperty] private string _sanitizeDataRead = "Přečteno: 0 / 0 GB";
+    [ObservableProperty] private string _sanitizeDataWritten = string.Empty;
+    [ObservableProperty] private string _sanitizeDataRead = string.Empty;
     [ObservableProperty] private double _sanitizeProgressPercent;
     [ObservableProperty] private bool _isSanitizePass2; // true when second pass is running
 
@@ -465,7 +465,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                     IsSmartAvailable = true;
                     ShowManualProfileSelector = false;
                     _smartBaseline = smarta;
-                    SmartBaselineSummary = FormatSmartSummary(smarta, "Výchozí");
+                    SmartBaselineSummary = FormatSmartSummary(smarta, L.Get("AbsoluteTest.SmartDefaultSummary"));
                     SetLocalizedStatus("DestructiveTest.Status.SmartAvailable", smarta.DeviceModel);
                 }
                 else
@@ -888,7 +888,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private async Task RunAllPhasesAsync(CancellationToken ct)
     {
         // Phase 0: Preparation
-        await RunPhaseAsync(0, "Příprava", async () =>
+        await RunPhaseAsync(0, L.Get("DestructiveTest.Phase.Prep"), async () =>
         {
             ct.ThrowIfCancellationRequested();
             SetPhaseLocalized(0, TestPhaseStatus.Running, "DestructiveTest.Phase.ReadingSmart");
@@ -904,8 +904,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
 
             SmartBaselineSummary = _smartBaseline != null
-                ? FormatSmartSummary(_smartBaseline, "Výchozí před testem")
-                : "SMART nedostupný";
+                ? FormatSmartSummary(_smartBaseline, L.Get("AbsoluteTest.SmartBaselineBefore"))
+                : L.Get("AbsoluteTest.SmartUnavailable");
 
             // Capture initial temperature
             var temp = _smartBaseline?.Temperature ?? await ReadTemperatureAsync(ct);
@@ -924,8 +924,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             {
                 var cont = await _dialogService.ShowConfirmationAsync(
                     L.Get("DestructiveTest.SsdDetected"),
-                    "Disk byl detekován jako SSD. Seek testy na SSD nemají diagnostickou hodnotu " +
-                    "(absence mechanických hlav).\n\nChcete přesto pokračovat?");
+                    L.Get("AbsoluteTest.SsdWarningBody"));
                 if (!cont) throw new OperationCanceledException();
             }
 
@@ -1189,7 +1188,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             certificatePersisted = await SaveTestSessionAsync();
 
             SetPhase(6, TestPhaseStatus.Completed, certificatePersisted
-                ? "Hotovo — certifikát uložen"
+                ? L.Get("AbsoluteTest.CompletedCertSaved")
                 : _saveFailure ?? L.Get("Notification.CertificateNotSaved"));
             IsCompleted = true;
             HasResults = true;
@@ -1205,7 +1204,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
         // Phase 7: optional preparation, ONLY after test results and certificate
         // have been persisted. Never silently recreate partitions after a test.
-        await RunPhaseAsync(7, "Příprava disku", async () =>
+        await RunPhaseAsync(7, L.Get("Surface.DiskPreparationTitle"), async () =>
         {
             if (!certificatePersisted || SelectedDrive == null)
             {
@@ -1227,14 +1226,14 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 else if (prepared.Success)
                 {
                     SetPhase(7, TestPhaseStatus.Completed,
-                        $"Vytvořen oddíl GPT / {prepared.FileSystem}, název SCCM.");
+                        L.Get("AbsoluteTest.PartitionCreated", prepared.FileSystem ?? string.Empty));
                 }
                 else
                 {
                     SetPhase(7, TestPhaseStatus.Failed,
-                        prepared.ErrorMessage ?? "Vytvoření oddílu selhalo.");
-                    await _dialogService.ShowWarningAsync("Příprava disku",
-                        prepared.ErrorMessage ?? "Nepodařilo se vytvořit souborový systém.");
+                        prepared.ErrorMessage ?? L.Get("AbsoluteTest.PartitionCreateFailed"));
+                    await _dialogService.ShowWarningAsync(L.Get("Surface.DiskPreparationTitle"),
+                        prepared.ErrorMessage ?? L.Get("AbsoluteTest.FileSystemCreateFailed"));
                 }
             }
             catch (OperationCanceledException)
@@ -1245,7 +1244,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             {
                 // Certificate is durable; optional formatting must not invalidate it.
                 SetPhase(7, TestPhaseStatus.Failed, ex.Message);
-                await _dialogService.ShowWarningAsync("Příprava disku", ex.Message);
+                await _dialogService.ShowWarningAsync(L.Get("Surface.DiskPreparationTitle"), ex.Message);
             }
         }, ct);
 
@@ -1839,7 +1838,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private async Task BuildCertificateAsync()
     {
         IsGeneratingCertificate = true;
-        CertificateProgressText = "Připravuji data certifikátu...";
+        CertificateProgressText = L.Get("AbsoluteTest.CertificatePreparing");
 
         // No database access until the terminal measurement is frozen.
         // Foreign keys are assigned only after the actual session commit.
@@ -1867,7 +1866,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         var capturedSanitizePass2Write = _sanitizePass2WritePoints.ToList();
         var capturedSanitizePass2Read = _sanitizePass2ReadPoints.ToList();
 
-        CertificateProgressText = "Počítám metriky a známky...";
+        CertificateProgressText = L.Get("AbsoluteTest.CertificateCalculating");
 
         // Run heavy computations on background thread to keep UI responsive
         var cert = await Task.Run(() =>

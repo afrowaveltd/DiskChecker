@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -22,22 +23,22 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
     private readonly IDiskCardRepository _diskCardRepository;
     private readonly IDialogService _dialogService;
     
-    private string _loadingState = "Načítám disky...";
+    private string _loadingState = string.Empty;
     private bool _isBusy = true;
-    private string _statusMessage = "Připraven";
+    private string _statusMessage = string.Empty;
     private CoreDriveInfo? _selectedDrive;
     
     // System disk quick report properties
-    private string _systemDiskName = "Načítám...";
+    private string _systemDiskName = string.Empty;
     private string _systemDiskGrade = "?";
     private string _systemDiskTemperature = "N/A";
-    private string _systemDiskSummary = "Načítám data...";
+    private string _systemDiskSummary = string.Empty;
     
     // Dashboard properties
     private int _physicalDiskCount;
     private string _totalCapacity = "0 GB";
     private int _healthyDiskCount;
-    private string _healthSummary = "Načítám...";
+    private string _healthSummary = string.Empty;
     private bool _isSystemDiskHealthy;
 
     public DiskSelectionViewModel(
@@ -58,6 +59,11 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         _selectedDiskService = selectedDiskService;
         _diskCardRepository = diskCardRepository;
         _dialogService = dialogService;
+        _loadingState = L.Get("Status.LoadingDisks");
+        _statusMessage = L.Get("Status.Ready");
+        _systemDiskName = L.Get("Status.Loading");
+        _systemDiskSummary = L.Get("Status.LoadingData");
+        _healthSummary = L.Get("Status.Loading");
         DiskCards = new ObservableCollection<DiskStatusCardItem>();
         RecentTests = new ObservableCollection<TestHistoryItem>();
     }
@@ -202,7 +208,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         try
         {
             IsBusy = true;
-            LoadingState = "Načítám disky...";
+            LoadingState = L.Get("Status.LoadingDisks");
 
             var lockedDisks = await _settingsService.GetLockedDisksAsync();
             var drives = await _diskCacheService.GetDrivesAsync(forceRefresh);
@@ -246,14 +252,14 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
             TotalCapacity = FormatCapacity(totalBytes);
             HealthyDiskCount = healthyCount;
             HealthSummary = DiskCards.Count == 0
-                ? "Žádné disky nenalezeny"
+                ? L.Get("DiskSelection.Health.NoDisks")
                 : gradedCount == 0
-                    ? "SMART data nedostupná – disky nelze hodnotit"
+                    ? L.Get("DiskSelection.Health.SmartUnavailable")
                     : healthyCount == gradedCount
                         ? unknownCount > 0
-                            ? $"Hodnocené disky v pořádku ({unknownCount}× bez SMART)"
-                            : "Všechny disky v pořádku"
-                        : $"{gradedCount - healthyCount} disků potřebuje pozornost";
+                            ? L.Get("DiskSelection.Health.GradedOkUnknown", unknownCount)
+                            : L.Get("DiskSelection.Health.AllOk")
+                        : L.Get("DiskSelection.Health.Attention", gradedCount - healthyCount);
 
             // SINGLE SOURCE OF TRUTH: Find system disk from the already-loaded disk cards
             var systemDiskCard = DiskCards.FirstOrDefault(c => c.IsSystemDisk);
@@ -268,19 +274,19 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
                 IsSystemDiskHealthy = false;
             }
 
-            LoadingState = DiskCards.Count > 0 ? $"Načteno {DiskCards.Count} disků" : "Žádné disky nenalezeny";
-            StatusMessage = $"Nalezeno {DiskCards.Count} disků";
+            LoadingState = DiskCards.Count > 0 ? L.Get("DiskSelection.Status.Loaded", DiskCards.Count) : L.Get("DiskSelection.Status.NoDisks");
+            StatusMessage = L.Get("DiskSelection.Status.Found", DiskCards.Count);
 
             // Check if SMART access was denied due to permissions
             if (_smartaProvider.LastOperationWasPermissionDenied)
             {
-                StatusMessage = "⚠️ SMART data nedostupná – spusťte aplikaci s právy root (sudo)";
+                StatusMessage = L.Get("DiskSelection.Status.SmartPermission");
             }
         }
         catch (Exception ex)
         {
-            LoadingState = $"Chyba: {ex.Message}";
-            StatusMessage = "Nepodařilo se načíst disky";
+            LoadingState = L.Get("Common.ErrorWithDetail", ex.Message);
+            StatusMessage = L.Get("DiskSelection.Status.LoadError");
         }
         finally
         {
@@ -388,7 +394,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
             SmartData = smartData,
             Quality = quality,
             IsSystemDisk = isSystemDisk,
-            IsSystemDiskLabel = isSystemDisk ? "Systémový disk" : "",
+            IsSystemDiskLabel = isSystemDisk ? L.Get("DiskSelection.SystemDisk.Label") : "",
             IsLocked = isLocked,
             SerialNumber = DriveIdentityResolver.IsReliableSerialNumber(smartData?.SerialNumber)
                 ? smartData!.SerialNumber
@@ -449,7 +455,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         return string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToUpperInvariant();
     }
     
-    private static string BuildPartitionsDisplay(CoreDriveInfo drive)
+    private string BuildPartitionsDisplay(CoreDriveInfo drive)
     {
         if (drive.Volumes == null || drive.Volumes.Count == 0)
         {
@@ -477,7 +483,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         
         if (drive.Volumes.Count > 4)
         {
-            result += $" +{drive.Volumes.Count - 4} dalších";
+            result += " " + L.Get("DiskSelection.MorePartitions", drive.Volumes.Count - 4);
         }
         
         return result;
@@ -510,7 +516,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
             GradeText = "?",
             TemperatureText = "N/A",
             IsSystemDisk = isSystemDisk,
-            IsSystemDiskLabel = isSystemDisk ? "Systémový disk" : "",
+            IsSystemDiskLabel = isSystemDisk ? L.Get("DiskSelection.SystemDisk.Label") : "",
             IsLocked = isLocked,
             SerialNumber = drive.SerialNumber,
             Interface = drive.Interface,
@@ -524,16 +530,16 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
     {
         if (systemDisk == null)
         {
-            SystemDiskName = "Systémový disk nenalezen";
+            SystemDiskName = L.Get("DiskSelection.SystemDisk.NotFound");
             SystemDiskGrade = "?";
             SystemDiskTemperature = "N/A";
-            SystemDiskSummary = "Nelze najít systémový disk";
+            SystemDiskSummary = L.Get("DiskSelection.SystemDisk.CannotFind");
             return;
         }
 
         SystemDiskName = !string.IsNullOrEmpty(smartData?.DeviceModel)
             ? smartData.DeviceModel
-            : systemDisk.Name ?? "Neznámý disk";
+            : systemDisk.Name ?? L.Get("DiskSelection.SystemDisk.UnknownDisk");
 
         if (smartData != null)
         {
@@ -547,14 +553,14 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
             // Build summary
             var summaryParts = new System.Collections.Generic.List<string>();
             if (smartData.PowerOnHours > 0)
-                summaryParts.Add($"Hodiny: {smartData.PowerOnHours}h");
+                summaryParts.Add(L.Get("DiskSelection.SystemDisk.Hours", smartData.PowerOnHours));
             if (smartData.ReallocatedSectorCount > 0)
                 summaryParts.Add($"Reallocated: {smartData.ReallocatedSectorCount}");
             if (smartData.PendingSectorCount > 0)
                 summaryParts.Add($"Pending: {smartData.PendingSectorCount}");
             
             SystemDiskSummary = quality == null
-                ? "SMART data nedostupná – disk nelze hodnotit"
+                ? L.Get("DiskSelection.SystemDisk.SmartUnavailableEval")
                 : summaryParts.Count > 0
                     ? string.Join(" | ", summaryParts)
                     : "Stav disku: OK";
@@ -563,7 +569,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         {
             SystemDiskGrade = "N/A";
             SystemDiskTemperature = "N/A";
-            SystemDiskSummary = "SMART data nedostupná";
+            SystemDiskSummary = L.Get("DiskSelection.SystemDisk.SmartUnavailable");
         }
     }
 
@@ -599,7 +605,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         _selectedDiskService.SelectedDiskDisplayName = card.DisplayName;
         _selectedDiskService.IsSelectedDiskLocked = card.IsLocked;
         
-        StatusMessage = $"Vybrán disk: {card.DisplayName}";
+        StatusMessage = L.Get("DiskSelection.Status.Selected", card.DisplayName);
         
         // Navigate to SMART Check view
         _navigationService.NavigateTo<SmartCheckViewModel>();
@@ -621,7 +627,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
             // Unlock - but warn for system disk
             if (card.IsSystemDisk)
             {
-                StatusMessage = "Systémový disk nelze odemknout - je chráněn automaticky";
+                StatusMessage = L.Get("DiskSelection.Status.SystemLocked");
                 return;
             }
             await _settingsService.UnlockDiskAsync(diskPath);
@@ -630,7 +636,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
                 await _settingsService.UnlockDiskAsync(lockIdentifier);
             }
             card.IsLocked = false;
-            StatusMessage = $"Disk {card.DisplayName} odemčen";
+            StatusMessage = L.Get("DiskSelection.Status.Unlocked", card.DisplayName);
         }
         else
         {
@@ -641,7 +647,7 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
             }
             await _settingsService.LockDiskAsync(lockIdentifier);
             card.IsLocked = true;
-            StatusMessage = $"Disk {card.DisplayName} zamčen";
+            StatusMessage = L.Get("DiskSelection.Status.Locked", card.DisplayName);
         }
     }
     
@@ -678,21 +684,23 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
         card.HasTestHistory = true;
         card.LatestTest = last;
 
-        var trendLine = "Trend: první uložený test";
+        var trendLine = L.Get("DiskSelection.Trend.FirstTest");
         if (previous != null)
         {
             var scoreDelta = last.Score - previous.Score;
             var errorDelta = last.ErrorCount - previous.ErrorCount;
             var tempDelta = last.Temperature - previous.Temperature;
 
-            var scoreTrend = scoreDelta > 0 ? "zlepšení" : scoreDelta < 0 ? "zhoršení" : "beze změny";
-            var errorsTrend = errorDelta < 0 ? "méně chyb" : errorDelta > 0 ? "více chyb" : "beze změny";
-            var tempTrend = tempDelta < 0 ? "nižší teplota" : tempDelta > 0 ? "vyšší teplota" : "stejná teplota";
+            var scoreTrend = scoreDelta > 0 ? L.Get("DiskSelection.Trend.Improvement") : scoreDelta < 0 ? L.Get("DiskSelection.Trend.Worsening") : L.Get("DiskSelection.Trend.Unchanged");
+            var errorsTrend = errorDelta < 0 ? L.Get("DiskSelection.Trend.FewerErrors") : errorDelta > 0 ? L.Get("DiskSelection.Trend.MoreErrors") : L.Get("DiskSelection.Trend.Unchanged");
+            var tempTrend = tempDelta < 0 ? L.Get("DiskSelection.Trend.LowerTemp") : tempDelta > 0 ? L.Get("DiskSelection.Trend.HigherTemp") : L.Get("DiskSelection.Trend.SameTemp");
 
-            trendLine =
-                $"Trend vs předchozí test: {scoreTrend} (Δ skóre {scoreDelta:+0;-0;0}), " +
-                $"{errorsTrend} (Δ chyb {errorDelta:+0;-0;0}), " +
-                $"{tempTrend} (Δ {tempDelta:+0;-0;0}°C)";
+            trendLine = L.Get("DiskSelection.Trend.Line", scoreTrend,
+                scoreDelta.ToString("+0;-0;0", CultureInfo.InvariantCulture),
+                errorsTrend,
+                errorDelta.ToString("+0;-0;0", CultureInfo.InvariantCulture),
+                tempTrend,
+                tempDelta.ToString("+0;-0;0", CultureInfo.InvariantCulture));
         }
 
         var timeline = string.Join(
@@ -702,21 +710,21 @@ public partial class DiskSelectionViewModel : ViewModelBase, INavigableViewModel
 
         var notesLine = string.IsNullOrWhiteSpace(last.Notes)
             ? string.Empty
-            : $"{Environment.NewLine}Poznámky: {last.Notes}";
+            : L.Get("DiskSelection.Preview.Notes", Environment.NewLine, last.Notes);
 
         var message =
-            $"Poslední test:{Environment.NewLine}" +
-            $"Datum: {last.TestedAt:dd.MM.yyyy HH:mm}{Environment.NewLine}" +
-            $"Typ testu: {last.TestType}{Environment.NewLine}" +
-            $"Výsledek: {last.Grade} (Skóre: {last.Score:F0}/100){Environment.NewLine}" +
-            $"Teplota: {last.Temperature}°C{Environment.NewLine}" +
-            $"Chyby: {last.ErrorCount}{Environment.NewLine}" +
-            $"Sektory testovány: {last.SectorsTested:N0}{Environment.NewLine}" +
-            $"Trvání: {last.Duration} min" +
+            L.Get("DiskSelection.Preview.LastTest") + Environment.NewLine +
+            L.Get("DiskSelection.Preview.Date", last.TestedAt.ToString("dd.MM.yyyy HH:mm")) + Environment.NewLine +
+            L.Get("DiskSelection.Preview.Type", last.TestType) + Environment.NewLine +
+            L.Get("DiskSelection.Preview.Result", last.Grade, last.Score.ToString("F0", CultureInfo.InvariantCulture)) + Environment.NewLine +
+            L.Get("DiskSelection.Preview.Temperature", last.Temperature) + Environment.NewLine +
+            L.Get("DiskSelection.Preview.Errors", last.ErrorCount) + Environment.NewLine +
+            L.Get("DiskSelection.Preview.Sectors", last.SectorsTested.ToString("N0")) + Environment.NewLine +
+            L.Get("DiskSelection.Preview.Duration", last.Duration) +
             notesLine +
-            $"{Environment.NewLine}{Environment.NewLine}{trendLine}{Environment.NewLine}" +
-            $"{Environment.NewLine}Poslední 3 testy:{Environment.NewLine}{timeline}{Environment.NewLine}{Environment.NewLine}" +
-            "Chcete otevřít kompletní kartu disku?";
+            Environment.NewLine + Environment.NewLine + trendLine + Environment.NewLine +
+            Environment.NewLine + L.Get("DiskSelection.Preview.LastThree") + Environment.NewLine + timeline + Environment.NewLine + Environment.NewLine +
+            L.Get("DiskSelection.Preview.OpenCard");
 
         var viewCard = await _dialogService.ShowConfirmationAsync(string.Format(L.Get("DiskSelection.HistoryTitle"), card.DisplayName), message);
 

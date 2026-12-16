@@ -53,7 +53,7 @@ public static class VhdxImageUtility
         if (actual < required)
         {
             throw new InvalidOperationException(
-                $"VHDx soubor je příliš malý: má {actual} B, ale pro virtuální disk {diskSizeBytes} B musí mít alespoň {required} B.");
+                UiText.Loc("Service.Vhdx.TooSmall", "VHDx soubor je příliš malý: má {0} B, ale pro virtuální disk {1} B musí mít alespoň {2} B.", actual, diskSizeBytes, required));
         }
         if (!TryReadInfo(path, out var info) || info.VirtualDiskSizeBytes != diskSizeBytes)
             throw new InvalidOperationException("VHDX header, metadata or block allocation table is invalid.");

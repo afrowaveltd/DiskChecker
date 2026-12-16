@@ -55,7 +55,7 @@ public partial class BackupFolderItem : ObservableObject
     public bool IsSystemFolder { get; init; }
     public bool IsFile { get; init; }
     public bool IsCustom { get; init; }
-    public string SourceKindText => IsFile ? "soubor" : "složka";
+    public string SourceKindText { get; init; } = string.Empty;
     public string FullPath => Path;
     
     [ObservableProperty] private bool _isSelected;
@@ -128,7 +128,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
     public bool IsRawImageMode => SelectedMode == BackupMode.RawImage;
     public bool IsVhdxImageMode => SelectedMode == BackupMode.VhdxImage;
 
-    [ObservableProperty] private string _statusMessage = "Připraven k zálohování";
+    [ObservableProperty] private string _statusMessage = string.Empty;
     [ObservableProperty] private double _overallProgress;
     [ObservableProperty] private double _currentFileProgress;
     [ObservableProperty] private long _currentFileBytes;
@@ -178,6 +178,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         _selectedDiskService = selectedDiskService;
         _dialogService = dialogService;
         _smartaProvider = smartaProvider;
+        StatusMessage = L.Get("Backup.Ui.StatusReady");
 
         ScanSourceCommand = new AsyncRelayCommand(ScanSourceAsync);
         StartBackupCommand = new AsyncRelayCommand(StartBackupAsync, () => Phase == BackupPhase.Ready && HasEnoughSpace);
@@ -208,7 +209,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         SourceDrive = _selectedDiskService.SelectedDisk;
         if (SourceDrive == null)
         {
-            StatusMessage = "Není vybrán žádný disk. Vyberte disk v přehledu SMART.";
+            StatusMessage = L.Get("Backup.Ui.NoDiskSelected");
             return;
         }
 
@@ -313,7 +314,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             else if (SourceSmarta?.IsHealthy == false)
             {
                 IsFailureCritical = false;
-                FailureWarning = "⚠️ SMART hlásí problémy. Záloha doporučena před testováním.";
+                FailureWarning = L.Get("Backup.Ui.SmartProblems");
             }
             else
             {
@@ -328,13 +329,13 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
             Phase = BackupPhase.Ready;
             StatusMessage = HasEnoughSpace
-                ? "✅ Připraveno k zálohování — vyberte složky a spusťte."
-                : "⚠️ Nedostatek místa — uvolněte místo nebo vyberte méně složek.";
+                ? L.Get("Backup.Ui.ReadyToBackup")
+                : L.Get("Backup.Ui.NotEnoughSpace");
         }
         catch (Exception ex)
         {
             Phase = BackupPhase.Failed;
-            StatusMessage = $"Chyba při inicializaci: {ex.Message}";
+            StatusMessage = L.Get("Backup.Ui.InitError", ex.Message);
         }
     }
 
@@ -367,7 +368,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             {
                 IsRawModeForced = false;
                 SelectedMode = BackupMode.FileLevel;
-                StatusMessage = $"Souborový systém čitelný ({matchingVolume.DriveFormat}) — file-level záloha dostupná.";
+                StatusMessage = L.Get("Backup.Ui.FsReadableStatus", matchingVolume.DriveFormat);
             }
             else
             {
@@ -377,7 +378,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                     using var fs = System.IO.File.OpenRead(SourceDrive.Path);
                     IsRawModeForced = true;
                     SelectedMode = BackupMode.RawImage;
-                    StatusMessage = "Souborový systém není čitelný (BitLocker/neznámý FS) — pouze raw obraz.";
+                    StatusMessage = L.Get("Backup.Ui.FsNotReadableBitLocker");
                 }
                 catch
                 {
@@ -433,7 +434,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                                 System.IO.File.Delete(testPath);
                                 IsRawModeForced = false;
                                 SelectedMode = BackupMode.FileLevel;
-                                StatusMessage = $"Souborový systém čitelný ({ownFsType ?? "unknown"}) — file-level záloha dostupná.";
+                                StatusMessage = L.Get("Backup.Ui.FsReadableStatus", ownFsType ?? "unknown");
                                 return;
                             }
                             catch
@@ -465,7 +466,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
                                         IsRawModeForced = false;
                                         SelectedMode = BackupMode.FileLevel;
-                                        StatusMessage = $"Souborový systém čitelný ({fsType ?? "unknown"}) — file-level záloha dostupná.";
+                                        StatusMessage = L.Get("Backup.Ui.FsReadableStatus", fsType ?? "unknown");
                                         return;
                                     }
                                     catch
@@ -473,7 +474,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                                         // Mount point exists but isn't writable – still usable for reading
                                         IsRawModeForced = false;
                                         SelectedMode = BackupMode.FileLevel;
-                                        StatusMessage = $"Souborový systém čitelný ({fsType ?? "unknown"}, read-only) — file-level záloha dostupná.";
+                                        StatusMessage = L.Get("Backup.Ui.FsReadableReadOnlyStatus", fsType ?? "unknown");
                                         return;
                                     }
                                 }
@@ -489,19 +490,19 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 using var fs = System.IO.File.OpenRead(SourceDrive.Path);
                 IsRawModeForced = true;
                 SelectedMode = BackupMode.RawImage;
-                StatusMessage = "Souborový systém není připojen — pouze raw obraz.";
+                StatusMessage = L.Get("Backup.Ui.FsNotMounted");
             }
             catch (System.UnauthorizedAccessException)
             {
                 IsRawModeForced = true;
                 SelectedMode = BackupMode.RawImage;
-                StatusMessage = "⚠️ Root práva vyžadována pro raw přístup. Spusťte s sudo.";
+                StatusMessage = L.Get("Backup.Ui.RootRequired");
             }
             catch
             {
                 IsRawModeForced = true;
                 SelectedMode = BackupMode.RawImage;
-                StatusMessage = "Disk není přístupný — pouze raw obraz (vyžaduje root).";
+                StatusMessage = L.Get("Backup.Ui.DiskInaccessibleRoot");
             }
         }
         catch
@@ -554,7 +555,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         {
             var json = await ExecuteCommandAsync("lsblk", "--json --paths --output NAME,KNAME,PATH,TYPE,FSTYPE,RO,MOUNTPOINTS,MAJ:MIN");
             if (string.IsNullOrWhiteSpace(json))
-                throw new IOException("Nelze načíst disková úložiště pomocí lsblk.");
+                throw new IOException(L.Get("Backup.Ui.LsblkFailed"));
             allDrives = LinuxBackupTargetDiscovery.GetMountPoints(json, SourceDrive?.Path)
                 .Select(path => new System.IO.DriveInfo(path));
         }
@@ -617,7 +618,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         catch
         {
             SystemReserveBytes = 8L * 1024 * 1024 * 1024;
-            SystemReserveText = "8 GB (výchozí)";
+            SystemReserveText = L.Get("Backup.Ui.SystemReserveDefault");
         }
 
         await Task.CompletedTask;
@@ -754,6 +755,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                     Icon = icon,
                     EstimatedSize = estimatedSize,
                     EstimatedSizeText = FormatBytesLong(estimatedSize),
+                    SourceKindText = L.Get("Backup.Ui.SourceKind.Folder"),
                     IsSystemFolder = isSystemFolder,
                     IsSelected = defaultSelected
                 });
@@ -761,7 +763,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba při skenování složek: {ex.Message}";
+            StatusMessage = L.Get("Backup.Ui.ScanFoldersError", ex.Message);
         }
     }
 
@@ -792,7 +794,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
     private async Task AddCustomFoldersAsync()
     {
-        var paths = await _dialogService.PickFoldersAsync("Vyberte složky k zálohování", allowMultiple: true);
+        var paths = await _dialogService.PickFoldersAsync(L.Get("Backup.Ui.PickFoldersTitle"), allowMultiple: true);
         foreach (var path in paths)
         {
             if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
@@ -810,6 +812,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 Icon = "📁",
                 EstimatedSize = estimatedSize,
                 EstimatedSizeText = FormatBytesLong(estimatedSize),
+                SourceKindText = L.Get("Backup.Ui.SourceKind.Folder"),
                 IsSystemFolder = false,
                 IsFile = false,
                 IsCustom = true,
@@ -822,7 +825,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
     private async Task AddCustomFilesAsync()
     {
-        var paths = await _dialogService.PickFilesAsync("Vyberte soubory k zálohování", allowMultiple: true);
+        var paths = await _dialogService.PickFilesAsync(L.Get("Backup.Ui.PickFilesTitle"), allowMultiple: true);
         foreach (var path in paths)
         {
             if (string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
@@ -839,6 +842,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 Icon = "📄",
                 EstimatedSize = fileInfo.Length,
                 EstimatedSizeText = FormatBytesLong(fileInfo.Length),
+                SourceKindText = L.Get("Backup.Ui.SourceKind.File"),
                 IsSystemFolder = false,
                 IsFile = true,
                 IsCustom = true,
@@ -914,8 +918,8 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         if (HasEnoughSpace)
         {
             SpaceSummary = SelectedMode == BackupMode.VhdxImage
-                ? $"✓ Dostatek místa pro VHDx: potřeba {TotalRequiredText} v jednom souboru, k dispozici {TotalAvailableText} (rezerva {SystemReserveText})"
-                : $"✓ Dostatek místa: potřeba {TotalRequiredText}, k dispozici {TotalAvailableText} (rezerva {SystemReserveText})";
+                ? L.Get("Backup.Ui.Space.EnoughVhdx", TotalRequiredText, TotalAvailableText, SystemReserveText)
+                : L.Get("Backup.Ui.Space.Enough", TotalRequiredText, TotalAvailableText, SystemReserveText);
         }
         else
         {
@@ -924,8 +928,8 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 : usableBytes;
             var deficit = Math.Max(0, TotalRequiredBytes - availableForMode);
             SpaceSummary = SelectedMode == BackupMode.VhdxImage
-                ? $"⚠ Nedostatek místa pro VHDx: potřeba {TotalRequiredText} na jednom cíli, chybí {FormatBytesLong(deficit)}"
-                : $"⚠ Nedostatek místa: potřeba {TotalRequiredText}, k dispozici {TotalAvailableText}, chybí {FormatBytesLong(deficit)}";
+                ? L.Get("Backup.Ui.Space.NotEnoughVhdx", TotalRequiredText, FormatBytesLong(deficit))
+                : L.Get("Backup.Ui.Space.NotEnough", TotalRequiredText, TotalAvailableText, FormatBytesLong(deficit));
         }
 
         DistributeAllocation();
@@ -1057,12 +1061,12 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
             Phase = BackupPhase.Completed;
             var sourceStatus = _sourceUnreadableBytes > 0
-                ? $"⚠ Záloha obsahuje {_sourceUnreadableBytes:N0} B nahrazených nulami za nečitelné bloky! "
-                : "✅ Záloha vytvořena. ";
+                ? L.Get("Backup.Ui.Summary.UnreadableBlocks", _sourceUnreadableBytes.ToString("N0"))
+                : L.Get("Backup.Ui.Summary.Created");
             StatusMessage = sourceStatus + (_imageMountVerificationMessage == null
                 ? ""
-                : (_imageMountWasVerified ? "Připojení obrazu ověřeno. " :
-                   "Systémové připojení nebylo ověřeno. ") + _imageMountVerificationMessage);
+                : (_imageMountWasVerified ? L.Get("Backup.Ui.Summary.MountVerified") :
+                   L.Get("Backup.Ui.Summary.MountUnverified")) + _imageMountVerificationMessage);
             OverallProgress = 100;
         }
         catch (OperationCanceledException)
@@ -1073,7 +1077,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         catch (Exception ex)
         {
             Phase = BackupPhase.Failed;
-            StatusMessage = $"Záloha selhala: {ex.Message}";
+            StatusMessage = L.Get("Backup.Ui.BackupFailed", ex.Message);
             _backupLog.Add($"[ERROR] {ex.Message}");
         }
         finally
@@ -1090,11 +1094,11 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         var targetDrives = TargetDrives.Where(t => t.IsSelected && t.AllocatedBytes > 0).ToList();
 
         if (selectedFolders.Count == 0 || targetDrives.Count == 0)
-            throw new InvalidOperationException("Žádné složky nebo cílové disky nejsou vybrány.");
+            throw new InvalidOperationException(L.Get("Backup.Ui.Error.NoSourcesOrTargets"));
 
         var backupRoot = Path.Combine(targetDrives[0].DrivePath, $"DiskChecker_Backup_{DateTime.Now:yyyyMMdd_HHmmss}");
         Directory.CreateDirectory(backupRoot);
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Vytvořena složka zálohy: {backupRoot}");
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.BackupFolderCreated", backupRoot)}");
 
         var copyState = new BackupCopyState(0, targetDrives[0].AllocatedBytes, targetDrives, backupRoot);
 
@@ -1107,12 +1111,12 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 var fileInfo = new FileInfo(source.Path);
                 if (!fileInfo.Exists)
                 {
-                    _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Přeskakuji chybějící soubor: {source.Path}");
+                    _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.SkippingMissingFile", source.Path)}");
                     continue;
                 }
 
                 var destPath = Path.Combine(copyState.BackupRoot, fileInfo.Name);
-                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Zálohuji soubor: {source.Path} → {destPath}");
+                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.BackingUpFile", source.Path, destPath)}");
                 await CopySingleSourceFileAsync(source.Path, destPath, fileInfo.Length, copyState, ct);
             }
             else
@@ -1121,7 +1125,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 var destFolder = Path.Combine(copyState.BackupRoot, folderName);
                 Directory.CreateDirectory(destFolder);
 
-                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Zálohuji složku: {source.Path} → {destFolder}");
+                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.BackingUpFolder", source.Path, destFolder)}");
 
                 await CopyDirectoryAsync(source.Path, destFolder, copyState, ct);
             }
@@ -1141,7 +1145,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         };
         using var manifestStream = System.IO.File.OpenWrite(manifestPath);
         JsonSerializer.Serialize(manifestStream, manifest, _jsonOptions);
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Manifest uložen: {manifestPath}");
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.ManifestSaved", manifestPath)}");
     }
 
     private async Task CopyDirectoryAsync(
@@ -1177,7 +1181,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 Directory.CreateDirectory(destDir);
                 destPath = Path.Combine(destDir, relativePath);
                 Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
-                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Přepnuto na cílový disk {state.TargetIndex + 1}: {state.TargetDrives[state.TargetIndex].DrivePath}");
+                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.SwitchedToTargetDisk", state.TargetIndex + 1, state.TargetDrives[state.TargetIndex].DrivePath)}");
             }
 
             CurrentFileName = relativePath;
@@ -1206,11 +1210,11 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 $"DiskChecker_Backup_{DateTime.Now:yyyyMMdd_HHmmss}_part{state.TargetIndex + 1}");
             Directory.CreateDirectory(state.BackupRoot);
             destPath = Path.Combine(state.BackupRoot, Path.GetFileName(sourcePath));
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Přepnuto na cílový disk {state.TargetIndex + 1}: {state.TargetDrives[state.TargetIndex].DrivePath}");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.SwitchedToTargetDisk", state.TargetIndex + 1, state.TargetDrives[state.TargetIndex].DrivePath)}");
         }
 
         if (fileSize > state.TargetRemaining)
-            throw new IOException($"Soubor je větší než zbývající vyhrazené místo na cíli: {sourcePath}");
+            throw new IOException(L.Get("Backup.Ui.Error.FileExceedsTargetSpace", sourcePath));
 
         Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
         CurrentFileName = Path.GetFileName(sourcePath);
@@ -1250,15 +1254,15 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
     private async Task RunRawBackupAsync(CancellationToken ct)
     {
-        if (SourceDrive == null) throw new InvalidOperationException("Zdrojový disk není vybrán.");
+        if (SourceDrive == null) throw new InvalidOperationException(L.Get("Backup.Ui.Error.SourceDiskNotSelected"));
 
         var targetDrives = TargetDrives.Where(t => t.IsSelected && t.AllocatedBytes > 0).ToList();
-        if (targetDrives.Count == 0) throw new InvalidOperationException("Žádné cílové disky.");
+        if (targetDrives.Count == 0) throw new InvalidOperationException(L.Get("Backup.Ui.Error.NoTargetDisks"));
 
         var backupSetName = $"DiskChecker_RawBackup_{DateTime.Now:yyyyMMdd_HHmmss}";
         var backupRoot = Path.Combine(targetDrives[0].DrivePath, backupSetName);
         Directory.CreateDirectory(backupRoot);
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Vytvořena složka raw zálohy: {backupRoot}");
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.RawBackupFolderCreated", backupRoot)}");
 
         long totalSize = SourceDrive.TotalSize;
         var canCreateSingleMountableImage = targetDrives.Count == 1 || targetDrives[0].AllocatedBytes >= totalSize;
@@ -1315,10 +1319,10 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                     consecutiveErrors++;
 
                     if (consecutiveErrors == 1)
-                        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⚠️ Nečitelný sektor na pozici {FormatBytesLong(bytesRead)} — nahrazen nulami");
+                        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.UnreadableSectorReplaced", FormatBytesLong(bytesRead))}");
 
                     if (consecutiveErrors >= maxConsecutiveErrors)
-                        throw new IOException($"Příliš mnoho nečitelných sektorů za sebou ({consecutiveErrors}) — disk je pravděpodobně vážně poškozen. Záloha přerušena.");
+                        throw new IOException(L.Get("Backup.Ui.Error.TooManyUnreadableSectors", consecutiveErrors));
                 }
                 else
                 {
@@ -1328,7 +1332,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 if (bytesReadNow > targetRemaining)
                 {
                     if (targetIndex + 1 >= targetDrives.Count)
-                        throw new IOException("Cílové úložiště raw zálohy je plné. Zápis byl zastaven, aby nedošlo k poškození zálohy.");
+                        throw new IOException(L.Get("Backup.Ui.Error.RawTargetFull"));
 
                     await currentStream.FlushAsync(ct);
                     currentStream.Dispose();
@@ -1341,7 +1345,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                     createdParts.Add(currentImagePath);
                     currentStream = new FileStream(currentImagePath, FileMode.Create, FileAccess.Write,
                         FileShare.None, blockSize, FileOptions.SequentialScan);
-                    _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Přepnuto na část {targetIndex + 1}: {currentImagePath}");
+                    _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.SwitchedToPart", targetIndex + 1, currentImagePath)}");
                 }
 
                 await currentStream.WriteAsync(buffer.AsMemory(0, bytesReadNow), ct);
@@ -1349,7 +1353,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
                 _totalBytesBackedUp = bytesRead;
                 OverallProgress = totalSize > 0 ? (double)bytesRead / totalSize * 100 : 0;
-                CurrentFileName = $"Blok {bytesRead / blockSize} / {totalSize / blockSize}";
+                CurrentFileName = L.Get("Backup.Ui.CurrentBlock", bytesRead / blockSize, totalSize / blockSize);
                 CurrentFileProgress = OverallProgress;
 
                 UpdateSpeedAndEta();
@@ -1357,7 +1361,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
             _sourceUnreadableBytes = unreadableBytes;
             if (unreadableBytes > 0)
-                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⚠️ Celkem {FormatBytesLong(unreadableBytes)} nečitelných sektorů nahrazeno nulami.");
+                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.UnreadableBytesReplaced", FormatBytesLong(unreadableBytes))}");
         }
         finally
         {
@@ -1380,15 +1384,15 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             PartFiles = createdParts.Select(Path.GetFileName).ToList(),
             PartPaths = createdParts.ToList(),
             Note = canCreateSingleMountableImage
-                ? "Soubor disk_image.img je byte-for-byte obraz disku a lze jej před mazáním připojit/zkontrolovat běžnými nástroji."
-                : "Obraz je rozdělen do částí na více cílových úložišť; pro kontrolu jej nejprve spojte ve správném pořadí."
+                ? L.Get("Backup.Ui.RawImageNote")
+                : L.Get("Backup.Ui.RawSplitImageNote")
         };
         using var manifestStream = System.IO.File.OpenWrite(manifestPath);
         JsonSerializer.Serialize(manifestStream, manifest, _jsonOptions);
         _lastBackupManifestPath = manifestPath;
         CanConvertRawToVhdx = true;
         ConvertRawToVhdxCommand.NotifyCanExecuteChanged();
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Raw záloha dokončena: {FormatBytesLong(bytesRead)} v {targetIndex + 1} části(ch)");
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.RawBackupCompleted", FormatBytesLong(bytesRead), targetIndex + 1)}");
         // User workflow may validate a single RAW IMG after this method exits.
         _completedRawPath = canCreateSingleMountableImage && createdParts.Count == 1 && bytesRead == totalSize
             ? currentImagePath : null;
@@ -1401,15 +1405,15 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
     /// </summary>
     private async Task RunVhdxBackupAsync(CancellationToken ct)
     {
-        if (SourceDrive == null) throw new InvalidOperationException("Zdrojový disk není vybrán.");
+        if (SourceDrive == null) throw new InvalidOperationException(L.Get("Backup.Ui.Error.SourceDiskNotSelected"));
 
         var targetDrives = TargetDrives.Where(t => t.IsSelected && t.AllocatedBytes > 0).ToList();
-        if (targetDrives.Count == 0) throw new InvalidOperationException("Žádné cílové disky.");
+        if (targetDrives.Count == 0) throw new InvalidOperationException(L.Get("Backup.Ui.Error.NoTargetDisks"));
 
         var backupSetName = $"DiskChecker_VhdxBackup_{DateTime.Now:yyyyMMdd_HHmmss}";
         var backupRoot = Path.Combine(targetDrives[0].DrivePath, backupSetName);
         Directory.CreateDirectory(backupRoot);
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Vytvořena složka VHDx zálohy: {backupRoot}");
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.VhdxBackupFolderCreated", backupRoot)}");
 
         long totalSize = SourceDrive.TotalSize;
         var vhdxPath = Path.Combine(backupRoot, "disk_image.vhdx");
@@ -1422,7 +1426,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         var requiredBytes = VhdxImageUtility.CalculateRequiredFileBytes(totalSize);
         var targetUsableBytes = GetUsableTargetBytes(targetDrives[0]);
         if (targetUsableBytes < requiredBytes)
-            throw new IOException($"Cílový disk nemá dost místa pro jeden platný VHDx soubor. Potřeba {FormatBytesLong(requiredBytes)}, dostupné {FormatBytesLong(targetUsableBytes)}. VHDx zálohu nelze bezpečně dělit na více částí; vyberte větší cílový disk nebo použijte raw režim.");
+            throw new IOException(L.Get("Backup.Ui.Error.VhdxNotEnoughSpace", FormatBytesLong(requiredBytes), FormatBytesLong(targetUsableBytes)));
         targetDrives[0].AllocatedBytes = requiredBytes;
 
         // Write VHDx header + BAT — fixed VHDx, all blocks pre-allocated
@@ -1471,10 +1475,10 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                     consecutiveErrors++;
 
                     if (consecutiveErrors == 1)
-                        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⚠️ Nečitelný sektor na pozici {FormatBytesLong(bytesRead)} — nahrazen nulami");
+                        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.UnreadableSectorReplaced", FormatBytesLong(bytesRead))}");
 
                     if (consecutiveErrors >= maxConsecutiveErrors)
-                        throw new IOException($"Příliš mnoho nečitelných sektorů za sebou ({consecutiveErrors}) — disk je pravděpodobně vážně poškozen. Záloha přerušena.");
+                        throw new IOException(L.Get("Backup.Ui.Error.TooManyUnreadableSectors", consecutiveErrors));
                 }
                 else
                 {
@@ -1490,7 +1494,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
                 _totalBytesBackedUp = bytesRead;
                 OverallProgress = totalSize > 0 ? (double)bytesRead / totalSize * 100 : 0;
-                CurrentFileName = $"Blok {bytesRead / blockSize} / {totalSize / blockSize}";
+                CurrentFileName = L.Get("Backup.Ui.CurrentBlock", bytesRead / blockSize, totalSize / blockSize);
                 CurrentFileProgress = OverallProgress;
 
                 UpdateSpeedAndEta();
@@ -1500,12 +1504,12 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         }
         catch (OperationCanceledException)
         {
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⏹ Záloha zrušena.");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.BackupCancelled")}");
             throw;
         }
         catch (Exception ex)
         {
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ❌ Chyba: {ex.Message}");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.Error", ex.Message)}");
             throw;
         }
 
@@ -1532,11 +1536,11 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             PartFiles = new[] { Path.GetFileName(vhdxPath) },
             PartPaths = new[] { vhdxPath },
             DataStartOffset = dataStartOffset,
-            Note = "Soubor disk_image.vhdx je fixed VHDx obraz disku. Lze jej připojit: Windows — poklepáním; Linux — sudo qemu-nbd -c /dev/nbd0 disk_image.vhdx && sudo mount /dev/nbd0p1 /mnt"
+            Note = L.Get("Backup.Ui.VhdxNote")
         };
         using var manifestStream = File.OpenWrite(manifestPath);
         await JsonSerializer.SerializeAsync(manifestStream, manifest, _jsonOptions, ct);
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] VHDx záloha dokončena: {FormatBytesLong(bytesRead)} v souboru s ověřenou strukturou");
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.VhdxBackupCompleted", FormatBytesLong(bytesRead))}");
         _completedVhdxPath = vhdxPath;
     }
 
@@ -1547,8 +1551,8 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
     /// </summary>
     private async Task VerifyAndOfferMountedImageAsync(string imagePath, CancellationToken ct)
     {
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Zkouším systémově připojit obraz jen pro čtení: {imagePath}");
-        CurrentFileName = "Ověřuji připojitelnost obrazu...";
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.TryingSystemMount", imagePath)}");
+        CurrentFileName = L.Get("Backup.Ui.VerifyingImageMountability");
         var attempt = await ReadOnlyImageMountService.TryAttachAsync(imagePath, ct);
         _imageMountWasVerified = attempt.Verified;
         _imageMountVerificationMessage = attempt.Message;
@@ -1557,15 +1561,14 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         if (attempt.Mount == null)
         {
             await SaveMountVerificationReportAsync(imagePath, attempt, keptMounted: false);
-            await _dialogService.ShowWarningAsync("Kontrola obrazu",
-                "Záloha byla uložena, ale systémové připojení se nepodařilo ověřit. " +
-                "Soubor není smazán.\n\n" + attempt.Message);
+            await _dialogService.ShowWarningAsync(L.Get("Backup.Ui.ImageCheckTitle"),
+                L.Get("Backup.Ui.MountVerifyFailedDialog", attempt.Message));
             return;
         }
 
         if (!attempt.Mount.OwnedByDiskChecker)
         {
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Obraz byl připojen už před kontrolou; DiskChecker ho nebude odpojovat.");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.ImageAlreadyMounted")}");
             await SaveMountVerificationReportAsync(imagePath, attempt, keptMounted: true);
             return;
         }
@@ -1575,15 +1578,12 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         try
         {
             leaveMounted = await _dialogService.ShowConfirmationAsync(
-                "Obraz je připojen jen pro čtení",
-                attempt.Message + "\n\n" +
-                "ANO = ponechat připojený obraz pro procházení souborů.\n" +
-                "NE = nyní ho bezpečně odpojit.\n\n" +
-                "Pozor: připojení obrazu neprokazuje, že každý soubor v záloze je nepoškozený.");
+                L.Get("Backup.Ui.MountReadOnlyTitle"),
+                L.Get("Backup.Ui.MountReadOnlyBody", attempt.Message));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ Dialog selhal, volím bezpečné odpojení: {ex.Message}");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.DialogFailedSafeDetach", ex.Message)}");
         }
         finally
         {
@@ -1593,20 +1593,19 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 try
                 {
                     await ReadOnlyImageMountService.DetachAsync(attempt.Mount, CancellationToken.None);
-                    _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Ověřený obraz byl bezpečně odpojen.");
+                    _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.VerifiedImageDetached")}");
                 }
                 catch (Exception ex)
                 {
                     actuallyMounted = true;
-                    _imageMountVerificationMessage = $"Obraz ověřen, ale automatické odpojení selhalo: {ex.Message}. " +
-                        $"Připojení: {attempt.Mount.AccessPath}";
+                    _imageMountVerificationMessage = L.Get("Backup.Ui.MountDetachFailed", ex.Message, attempt.Mount.AccessPath);
                     _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ {_imageMountVerificationMessage}");
                 }
             }
             else
             {
-                _imageMountVerificationMessage = $"Obraz ponechán připojený jen pro čtení: {attempt.Mount.AccessPath}";
-                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Obraz ponechán připojený: {attempt.Mount.AccessPath}");
+                _imageMountVerificationMessage = L.Get("Backup.Ui.MountLeftReadOnly", attempt.Mount.AccessPath);
+                _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.ImageLeftMounted", attempt.Mount.AccessPath)}");
             }
         }
         await SaveMountVerificationReportAsync(imagePath, attempt, keptMounted: actuallyMounted);
@@ -1634,15 +1633,15 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             var reportPath = imagePath + ".verification.json";
             await File.WriteAllTextAsync(reportPath,
                 JsonSerializer.Serialize(report, _jsonOptions));
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Zapsán protokol připojení: {reportPath}");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.MountReportWritten", reportPath)}");
         }
         catch (IOException ex)
         {
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ Protokol připojení nešel uložit: {ex.Message}");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.MountReportSaveFailed", ex.Message)}");
         }
         catch (UnauthorizedAccessException ex)
         {
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] ⚠ Protokol připojení nešel uložit: {ex.Message}");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.MountReportSaveFailed", ex.Message)}");
         }
     }
 
@@ -1695,7 +1694,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
 
         try
         {
-            StatusMessage = "Převádím RAW zálohu na VHDx...";
+            StatusMessage = L.Get("Backup.Ui.ConvertingRawToVhdx");
             _imageMountWasVerified = false;
             _imageMountVerificationMessage = null;
             _convertedVhdxPath = null;
@@ -1703,15 +1702,15 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             if (_convertedVhdxPath != null)
                 await VerifyAndOfferMountedImageAsync(_convertedVhdxPath, _backupCancellation?.Token ?? CancellationToken.None);
             BackupLogText = string.Join("\n", _backupLog);
-            StatusMessage = _imageMountVerificationMessage == null ? "RAW záloha byla převedena na VHDx."
-                : (_imageMountWasVerified ? "✅ VHDx vytvořen a připojení ověřeno. "
-                   : "⚠ VHDx vytvořen, systémové připojení se nepodařilo ověřit. ") +
+            StatusMessage = _imageMountVerificationMessage == null ? L.Get("Backup.Ui.ConvertedRawToVhdx")
+                : (_imageMountWasVerified ? L.Get("Backup.Ui.ConvertedMountVerified")
+                   : L.Get("Backup.Ui.ConvertedMountUnverified")) +
                   _imageMountVerificationMessage;
         }
         catch (Exception ex)
         {
             await _dialogService.ShowErrorAsync(L.Get("Common.RawToVhdxFailed"), ex.Message);
-            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] Převod RAW → VHDx selhal: {ex.Message}");
+            _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.RawToVhdxFailed", ex.Message)}");
             BackupLogText = string.Join("\n", _backupLog);
         }
         finally
@@ -1726,10 +1725,10 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
         var root = doc.RootElement;
         var mode = root.TryGetProperty("Mode", out var modeEl) ? modeEl.GetString() : null;
         if (!string.Equals(mode, "RawImage", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Vybraná záloha není RAW image.");
+            throw new InvalidOperationException(L.Get("Backup.Ui.Error.NotRawImage"));
 
         var totalBytes = root.TryGetProperty("TotalBytes", out var tbEl) ? tbEl.GetInt64() : 0;
-        if (totalBytes <= 0) throw new InvalidOperationException("Manifest RAW zálohy neobsahuje platnou velikost.");
+        if (totalBytes <= 0) throw new InvalidOperationException(L.Get("Backup.Ui.Error.ManifestMissingSize"));
 
         var rawParts = new List<string>();
         if (root.TryGetProperty("PartPaths", out var partsEl) && partsEl.ValueKind == JsonValueKind.Array)
@@ -1751,7 +1750,7 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             rawParts.AddRange(Directory.GetFiles(rootDir, "disk_image.img*", SearchOption.TopDirectoryOnly).OrderBy(p => p, StringComparer.OrdinalIgnoreCase));
             rawParts.AddRange(Directory.GetFiles(rootDir, "disk_image.raw", SearchOption.TopDirectoryOnly));
         }
-        if (rawParts.Count == 0) throw new FileNotFoundException("RAW image/části nebyly nalezeny.");
+        if (rawParts.Count == 0) throw new FileNotFoundException(L.Get("Backup.Ui.Error.RawImagePartsNotFound"));
 
         var backupRoot = Path.GetDirectoryName(manifestPath)!;
         var vhdxPath = Path.Combine(backupRoot, "disk_image_converted.vhdx");
@@ -1779,14 +1778,14 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
                 copied += read;
                 _totalBytesBackedUp = copied;
                 OverallProgress = totalBytes > 0 ? (double)copied / totalBytes * 100 : 0;
-                CurrentFileName = $"RAW → VHDx {FormatBytesLong(copied)} / {FormatBytesLong(totalBytes)}";
+                CurrentFileName = L.Get("Backup.Ui.RawToVhdxProgress", FormatBytesLong(copied), FormatBytesLong(totalBytes));
                 UpdateSpeedAndEta();
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background, ct);
             }
         }
         await vhdxStream.FlushAsync(ct);
         await vhdxStream.DisposeAsync(); // Release the writer before an OS attempts to attach the image.
-        if (copied != totalBytes) throw new IOException($"Převedeno jen {FormatBytesLong(copied)} z {FormatBytesLong(totalBytes)}.");
+        if (copied != totalBytes) throw new IOException(L.Get("Backup.Ui.Error.ConversionIncomplete", FormatBytesLong(copied), FormatBytesLong(totalBytes)));
 
         var sha = Convert.ToHexString(hash.GetHashAndReset());
         VhdxImageUtility.ValidateFixedImageLength(vhdxPath, totalBytes);
@@ -1804,12 +1803,12 @@ public partial class BackupViewModel : ViewModelBase, INavigableViewModel, IDisp
             VirtualDiskBytes = totalBytes,
             Sha256 = sha,
             ReadOnly = true,
-            Note = "VHDx vytvořený z RAW zálohy. Soubor byl označen jako read-only; připojujte ideálně pouze pro čtení."
+            Note = L.Get("Backup.Ui.ConvertedVhdxNote")
         };
         var convertedManifestPath = Path.Combine(backupRoot, "backup_manifest_converted_vhdx.json");
         await using var manifestStream = File.Open(convertedManifestPath, FileMode.Create, FileAccess.Write, FileShare.Read);
         await JsonSerializer.SerializeAsync(manifestStream, convertedManifest, _jsonOptions, ct);
-        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] RAW → VHDx hotovo: {vhdxPath} ({FormatBytesLong(totalBytes)})");
+        _backupLog.Add($"[{DateTime.Now:HH:mm:ss}] {L.Get("Backup.Ui.Log.RawToVhdxDone", vhdxPath, FormatBytesLong(totalBytes))}");
         _convertedVhdxPath = vhdxPath;
     }
 

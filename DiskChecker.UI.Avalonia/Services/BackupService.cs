@@ -55,7 +55,7 @@ public class BackupService : IBackupService
         using var scope = _scopeFactory.CreateScope();
         using var context = scope.ServiceProvider.GetRequiredService<DiskChecker.Infrastructure.Persistence.DiskCheckerDbContext>();
         if (context.Database.GetDbConnection() is not Microsoft.Data.Sqlite.SqliteConnection connection)
-            throw new NotSupportedException("Záloha ZIP podporuje pouze SQLite. Pro PostgreSQL/SQL Server použijte nástroje příslušné databáze.");
+            throw new NotSupportedException(UiText.Loc("Service.Backup.ZipSqliteOnly", "Záloha ZIP podporuje pouze SQLite. Pro PostgreSQL/SQL Server použijte nástroje příslušné databáze."));
         return connection.ConnectionString;
     }
 
@@ -202,7 +202,7 @@ public class BackupService : IBackupService
             using (var archive = ZipFile.OpenRead(backupPath))
             {
                 var dbEntry = archive.GetEntry("DiskChecker.db")
-                    ?? throw new InvalidDataException("Záloha neobsahuje DiskChecker.db.");
+                    ?? throw new InvalidDataException(UiText.Loc("Service.Backup.MissingDb", "Záloha neobsahuje DiskChecker.db."));
                 // Do not extract arbitrary archive entries. Only these two files are supported.
                 dbEntry.ExtractToFile(Path.Combine(tempDir, "DiskChecker.db"));
                 archive.GetEntry("settings.json")?.ExtractToFile(Path.Combine(tempDir, "settings.json"));
@@ -257,7 +257,7 @@ public class BackupService : IBackupService
                 {
                     verify.CommandText = "PRAGMA quick_check;";
                     if (!string.Equals(verify.ExecuteScalar()?.ToString(), "ok", StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Obnovovaný soubor SQLite neprošel kontrolou integrity.");
+                        throw new InvalidDataException(UiText.Loc("Service.Backup.IntegrityFailed", "Obnovovaný soubor SQLite neprošel kontrolou integrity."));
                 }
 
                 ValidateDiagnosticSchema(source);

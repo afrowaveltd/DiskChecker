@@ -45,7 +45,7 @@ public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, I
     private DiskStatusCardItem? _selectedDisk;
     private bool _isChecking;
     private bool _isLoading;
-    private string _statusMessage = "Načítám disky...";
+    private string _statusMessage = string.Empty;
     private SmartaData? _currentSmartData;
     private QualityRating? _currentQuality;
     private ObservableCollection<SmartaAttributeItem> _smartAttributes = new();
@@ -74,6 +74,8 @@ public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, I
         _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
         _cardTestService = cardTestService ?? throw new ArgumentNullException(nameof(cardTestService));
         _navigationService = navigationService ?? throw new ArgumentNullException(nameof(navigationService));
+
+        _statusMessage = L.Get("SmartCheck.Status.LoadingDisks");
 
         LoadDisksCommand = new AsyncRelayCommand(LoadDisksAsync);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => CanRunSelfTest);
@@ -358,7 +360,7 @@ public string SelectedTestType
     public string DeviceModel => CurrentSmartData?.DeviceModel ?? L.Get("SmartCheck.Status.Loading");
     public string SerialNumber => CurrentSmartData?.SerialNumber ?? "-";
     public string FirmwareVersion => CurrentSmartData?.FirmwareVersion ?? "-";
-    public string DeviceType => CurrentSmartData?.DeviceType ?? "Neznámý";
+    public string DeviceType => CurrentSmartData?.DeviceType ?? L.Get("SmartCheck.Ui.Unknown");
     
     public string Temperature => CurrentSmartData?.Temperature > 0 
         ? $"{CurrentSmartData.Temperature}°C" : "-";
@@ -488,7 +490,7 @@ public string SelectedTestType
             DisplayPath = volume.Path,
             CapacityText = FormatCapacity(volume.TotalSize),
             IsSystemDisk = volume.IsSystemDisk,
-            IsSystemDiskLabel = volume.IsSystemDisk ? "Systémový" : string.Empty
+            IsSystemDiskLabel = volume.IsSystemDisk ? L.Get("SmartCheck.Status.SystemDisk") : string.Empty
         };
 
         _selectedDiskService.SelectedDisk = volume;
@@ -579,7 +581,7 @@ public string SelectedTestType
                         }
                         catch (OperationCanceledException)
                         {
-                            error = "Timeout při načítání SMART";
+                            error = L.Get("SmartCheck.Status.SmartTimeout");
                             System.Diagnostics.Debug.WriteLine($"SMART read timed out for {drive.Path}");
                         }
                         catch (Exception ex)
@@ -590,7 +592,7 @@ public string SelectedTestType
                     }
                     else
                     {
-                        error = "Disk nepodporuje SMART";
+                        error = L.Get("SmartCheck.Ui.DiskDoesNotSupportSmart");
                     }
 
                     QualityRating? quality = null;
@@ -650,7 +652,7 @@ public string SelectedTestType
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba: {ex.Message}";
+            StatusMessage = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
             await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.LoadFailed"), ex.Message));
         }
         finally
@@ -771,7 +773,9 @@ public string SelectedTestType
             {
                 var age = DateTime.UtcNow - smartData.RetrievedAtUtc.Value;
                 var ageText = age.TotalMinutes >= 1 ? $"{(int)age.TotalMinutes} min" : $"{(int)age.TotalSeconds} s";
-                SmartCacheInfo = smartData.IsFromCache ? $"Data z cache ({ageText})" : $"Aktuální data ({ageText})";
+                SmartCacheInfo = smartData.IsFromCache
+                    ? L.Get("SmartCheck.Ui.CacheFromCache", ageText)
+                    : L.Get("SmartCheck.Status.CacheData", ageText);
                 if (_smartaProvider is IAdvancedSmartaProvider statsProvider)
                 {
                     try
@@ -888,7 +892,7 @@ public string SelectedTestType
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba: {ex.Message}";
+            StatusMessage = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
         }
         finally
         {
@@ -900,14 +904,16 @@ public string SelectedTestType
     {
         if (SelectedDisk?.Drive == null || CurrentSmartData == null || CurrentQuality == null || !CanGenerateSmartCertificate)
         {
-            await _dialogService.ShowWarningAsync("SMART certifikát", "SMART certifikát lze vytvořit pouze pro zařízení s úspěšně načtenými SMART údaji.");
+            await _dialogService.ShowWarningAsync(
+                L.Get("SmartCheck.SmartCertificate"),
+                L.Get("SmartCheck.Ui.CertificateNotAvailable"));
             return;
         }
 
         try
         {
             IsChecking = true;
-            StatusMessage = "Vytvářím SMART-only certifikát...";
+            StatusMessage = L.Get("SmartCheck.Ui.CertificateCreating");
 
             var smartOnlyNotes = BuildSmartOnlyCertificateNotes(CurrentSmartData);
             var card = await _cardTestService.GetOrCreateCardAsync(SelectedDisk.Drive, CurrentSmartData);
@@ -923,13 +929,13 @@ public string SelectedTestType
             _selectedDiskService.SelectedTestSessionId = session.Id;
             _selectedDiskService.SelectedCertificateId = null;
 
-            StatusMessage = "SMART-only certifikát připraven.";
+            StatusMessage = L.Get("SmartCheck.Ui.CertificateReady");
             _navigationService.NavigateTo<CertificateViewModel>();
         }
         catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException or IOException)
         {
-            StatusMessage = $"SMART certifikát se nepodařilo vytvořit: {ex.Message}";
-            await _dialogService.ShowErrorAsync("SMART certifikát", StatusMessage);
+            StatusMessage = L.Get("SmartCheck.Ui.CertificateCreateFailed", ex.Message);
+            await _dialogService.ShowErrorAsync(L.Get("SmartCheck.SmartCertificate"), StatusMessage);
         }
         finally
         {
@@ -960,25 +966,25 @@ public string SelectedTestType
             || smartData.Attributes.Count > 0;
     }
 
-    private static string BuildSmartOnlyCertificateNotes(SmartaData smartData)
+    private string BuildSmartOnlyCertificateNotes(SmartaData smartData)
     {
         var findings = new List<string>
         {
-            "SMART-only certificate: nebyl proveden povrchový ani sanitizační test; závěr vychází pouze z aktuální SMART diagnostiky."
+            L.Get("SmartCheck.Ui.CertNoteIntro")
         };
 
-        if (smartData.IsFailing) findings.Add("SMART overall-health hlásí selhání.");
-        if (!smartData.IsHealthy) findings.Add("SMART health není v pořádku.");
-        if (smartData.ReallocatedSectorCount is > 0) findings.Add($"Realokované sektory: {smartData.ReallocatedSectorCount}.");
-        if (smartData.PendingSectorCount is > 0) findings.Add($"Čekající sektory: {smartData.PendingSectorCount}.");
-        if (smartData.UncorrectableErrorCount is > 0) findings.Add($"Neopravitelné chyby: {smartData.UncorrectableErrorCount}.");
-        if (smartData.MediaErrors is > 0) findings.Add($"NVMe media errors: {smartData.MediaErrors}.");
-        if (smartData.AvailableSpare is <= 10) findings.Add($"NVMe available spare je kriticky nízké: {smartData.AvailableSpare}%.");
-        if (smartData.PercentageUsed is >= 90) findings.Add($"NVMe percentage used: {smartData.PercentageUsed}%.");
-        findings.AddRange(smartData.FailingAttributes.Select(a => $"Failing SMART atribut: {a}."));
+        if (smartData.IsFailing) findings.Add(L.Get("SmartCheck.Ui.CertNoteFailing"));
+        if (!smartData.IsHealthy) findings.Add(L.Get("SmartCheck.Ui.CertNoteNotHealthy"));
+        if (smartData.ReallocatedSectorCount is > 0) findings.Add(L.Get("SmartCheck.Ui.CertNoteReallocated", smartData.ReallocatedSectorCount));
+        if (smartData.PendingSectorCount is > 0) findings.Add(L.Get("SmartCheck.Ui.CertNotePending", smartData.PendingSectorCount));
+        if (smartData.UncorrectableErrorCount is > 0) findings.Add(L.Get("SmartCheck.Ui.CertNoteUncorrectable", smartData.UncorrectableErrorCount));
+        if (smartData.MediaErrors is > 0) findings.Add(L.Get("SmartCheck.Ui.CertNoteNvmeMediaErrors", smartData.MediaErrors));
+        if (smartData.AvailableSpare is <= 10) findings.Add(L.Get("SmartCheck.Ui.CertNoteNvmeSpareLow", smartData.AvailableSpare));
+        if (smartData.PercentageUsed is >= 90) findings.Add(L.Get("SmartCheck.Ui.CertNoteNvmePercentageUsed", smartData.PercentageUsed));
+        findings.AddRange(smartData.FailingAttributes.Select(a => L.Get("SmartCheck.Ui.CertNoteFailingAttribute", a)));
 
         if (findings.Count == 1)
-            findings.Add("SMART neobsahuje jednoznačný kritický závěr.");
+            findings.Add(L.Get("SmartCheck.Ui.CertNoteNoCriticalConclusion"));
 
         return string.Join(" ", findings);
     }
@@ -1009,11 +1015,11 @@ public string SelectedTestType
         }
         catch (DbUpdateException ex)
         {
-            StatusMessage = $"SMART načten, ale uložení do karty selhalo: {ex.InnerException?.Message ?? ex.Message}";
+            StatusMessage = L.Get("SmartCheck.Status.SmartSaveFailed", ex.InnerException?.Message ?? ex.Message);
         }
         catch (InvalidOperationException ex)
         {
-            StatusMessage = $"SMART načten, ale uložení do karty selhalo: {ex.Message}";
+            StatusMessage = L.Get("SmartCheck.Status.SmartSaveFailed", ex.Message);
         }
     }
 
@@ -1024,7 +1030,7 @@ public string SelectedTestType
         if (_smartaProvider is IAdvancedSmartaProvider advanced)
         {
             await advanced.RemoveSmartCacheForDeviceAsync(SelectedDisk.Drive.Path);
-            SmartCacheInfo = "Cache vymazána pro tento disk";
+            SmartCacheInfo = L.Get("SmartCheck.Status.CacheCleared");
             await LoadSmartDataAsync();
         }
     }
@@ -1034,7 +1040,7 @@ public string SelectedTestType
         if (_smartaProvider is IAdvancedSmartaProvider advanced)
         {
             await advanced.ClearSmartCacheAsync();
-            SmartCacheInfo = "Globální SMART cache vymazána";
+            SmartCacheInfo = L.Get("SmartCheck.Status.GlobalCacheCleared");
             await LoadSmartDataAsync();
         }
     }
@@ -1044,7 +1050,7 @@ public string SelectedTestType
         if (_smartaProvider is IAdvancedSmartaProvider advanced)
         {
             await advanced.SetCacheTtlMinutesAsync(minutes);
-            SmartCacheInfo = $"Cache TTL nastaveno na {minutes} min";
+            SmartCacheInfo = L.Get("SmartCheck.Ui.CacheTtlSet", minutes);
             try
             {
                 var stats = await advanced.GetSmartCacheStatsAsync();
@@ -1074,11 +1080,11 @@ public string SelectedTestType
                 catch { }
             }
 
-            SmartCacheInfo = $"Cache TTL nastaveno na {minutes} min";
+            SmartCacheInfo = L.Get("SmartCheck.Ui.CacheTtlSet", minutes);
         }
         else
         {
-            SmartCacheInfo = "Neplatná hodnota TTL";
+            SmartCacheInfo = L.Get("SmartCheck.Status.InvalidTTL");
         }
     }
 
@@ -1088,11 +1094,11 @@ public string SelectedTestType
         {
             // persist
             await _settingsService.SetSmartProbeTimeoutSecondsAsync(seconds);
-            SmartCacheInfo = $"Timeout probe nastaven na {seconds} s";
+            SmartCacheInfo = L.Get("SmartCheck.Ui.ProbeTimeoutSet", seconds);
         }
         else
         {
-            SmartCacheInfo = "Neplatná hodnota timeoutu";
+            SmartCacheInfo = L.Get("SmartCheck.Status.InvalidTimeout");
         }
     }
 
@@ -1101,27 +1107,29 @@ public string SelectedTestType
         if (int.TryParse(s, out var p) && p >= 0)
         {
             await _settingsService.SetSmartProbeParallelismAsync(p);
-            SmartCacheInfo = p == 0 ? "Paralelismus: auto" : $"Paralelismus nastaven: {p}";
+            SmartCacheInfo = p == 0
+                ? L.Get("SmartCheck.Ui.ParallelismAuto")
+                : L.Get("SmartCheck.Ui.ParallelismSet", p);
         }
         else
         {
-            SmartCacheInfo = "Neplatná hodnota paralelismu";
+            SmartCacheInfo = L.Get("SmartCheck.Status.InvalidParallelism");
         }
     }
 
     private async Task RunShortTestAsync()
     {
-        await RunSelfTestAsync(SmartaSelfTestType.ShortTest, "krátký", TestType.SmartShort);
+        await RunSelfTestAsync(SmartaSelfTestType.ShortTest, L.Get("SmartCheck.Ui.TestName.Short"), TestType.SmartShort);
     }
 
     private async Task RunLongTestAsync()
     {
-        await RunSelfTestAsync(SmartaSelfTestType.Extended, "rozšířený", TestType.SmartExtended);
+        await RunSelfTestAsync(SmartaSelfTestType.Extended, L.Get("SmartCheck.Ui.TestName.Extended"), TestType.SmartExtended);
     }
 
     private async Task RunConveyanceTestAsync()
     {
-        await RunSelfTestAsync(SmartaSelfTestType.Conveyance, "přepravní", TestType.SmartConveyance);
+        await RunSelfTestAsync(SmartaSelfTestType.Conveyance, L.Get("SmartCheck.Ui.TestName.Conveyance"), TestType.SmartConveyance);
     }
 
     private async Task RunSelfTestAsync(SmartaSelfTestType testType, string testName, TestType sessionTestType = TestType.SmartShort)
@@ -1131,7 +1139,7 @@ public string SelectedTestType
         if (SelectedDisk.IsSystemDisk)
         {
             await _dialogService.ShowErrorAsync(L.Get("Common.Warning"), 
-                "Na systémovém disku nelze spustit self-test.\n\nVyberte jiný disk.");
+                L.Get("SmartCheck.Ui.SystemDiskSelfTestBlocked"));
             return;
         }
 
@@ -1143,7 +1151,7 @@ public string SelectedTestType
         try
         {
             IsChecking = true;
-            StatusMessage = "Spouštím " + testName + " self-test...";
+            StatusMessage = L.Get("SmartCheck.Ui.SelfTestStarting", testName);
             
             if (_smartaProvider is IAdvancedSmartaProvider advancedProvider)
             {
@@ -1151,7 +1159,7 @@ public string SelectedTestType
                 
                 if (success)
                 {
-                    StatusMessage = "✅ " + testName.Capitalize() + " self-test spuštěn";
+                    StatusMessage = L.Get("SmartCheck.Ui.SelfTestStartedForTest", testName.Capitalize());
                     
                     try
                     {
@@ -1164,7 +1172,7 @@ public string SelectedTestType
                     if (result == SelfTestConfirmationResult.StartWithPolling)
                     {
                         // Set the test type text for progress display
-                        _currentTestType = testName.Capitalize() + " self-test";
+                        _currentTestType = L.Get("SmartCheck.Ui.SelfTestTypeLabel", testName.Capitalize());
                         _wasTestInProgress = true; // Mark test as running for completion detection
                         
                         // Start polling for progress
@@ -1179,19 +1187,18 @@ public string SelectedTestType
                 else
                 {
                     StatusMessage = L.Get("SmartCheck.Status.SelfTestStartFailed");
-                    await _dialogService.ShowErrorAsync(L.Get("Common.Error"), "Nepodařilo se spustit self-test. Ujistěte se, že disk podporuje SMART.");
+                    await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("SmartCheck.Ui.SelfTestStartErrorDetail"));
                 }
             }
             else
             {
                 await _dialogService.ShowErrorAsync(L.Get("Common.Unsupported"), 
-                    "Self-test není podporován na tomto systému.\n\n" +
-                    "Ujistěte se, že je nainstalován smartmontools.");
+                    L.Get("SmartCheck.Status.SelfTestNotSupported"));
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = "Chyba: " + ex.Message;
+            StatusMessage = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
             await _dialogService.ShowErrorAsync(L.Get("Common.Error"), ex.Message);
         }
         finally
@@ -1206,12 +1213,10 @@ public string SelectedTestType
     
     private async Task<SelfTestConfirmationResult> ShowSelfTestConfirmationAsync(string testName)
     {
-        var message = "Spustit " + testName + " self-test na disku:\n\n" +
-                      "📋 " + (SelectedDisk?.DisplayName ?? "Neznámý") + "\n\n" +
-                      "Možnosti:\n" +
-                      "• Spustit - jen spustí test\n" +
-                      "• Spustit s monitoringem - sleduje průběh\n\n" +
-                      "⚠️ Během testu může být disk dočasně nedostupný.";
+        var diskName = SelectedDisk?.DisplayName ?? L.Get("SmartCheck.Ui.Unknown");
+        var message = L.Get("SmartCheck.Ui.SelfTestConfirmHeader", testName) + "\n\n" +
+                      "📋 " + diskName + "\n\n" +
+                      L.Get("SmartCheck.Status.SelfTestOptions");
         
         var confirmed = await _dialogService.ShowConfirmationAsync(
             L.Get("SmartCheck.Dialog.StartTest", testName),
@@ -1231,7 +1236,7 @@ private async Task AbortTestAsync()
         if (SelectedDisk?.Drive == null) return;
 
         var confirmed = await _dialogService.ShowConfirmationAsync(L.Get("Common.Confirmation"), 
-            "Opravdu chcete přerušit běžící self-test?");
+            L.Get("SmartCheck.Dialog.ConfirmInterrupt"));
         
         if (!confirmed) return;
 
@@ -1242,12 +1247,14 @@ private async Task AbortTestAsync()
             if (_smartaProvider is IAdvancedSmartaProvider advancedProvider)
             {
                 var success = await advancedProvider.StartSelfTestAsync(SelectedDisk.Drive.Path, SmartaSelfTestType.Abort);
-                StatusMessage = success ? "✅ Self-test přerušen" : "❌ Nepodařilo se přerušit test";
+                StatusMessage = success
+                    ? L.Get("SmartCheck.Status.SelfTestInterrupted")
+                    : L.Get("SmartCheck.Status.SelfTestInterruptFailed");
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba: {ex.Message}";
+            StatusMessage = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
         }
         finally
         {
@@ -1388,7 +1395,7 @@ private async Task AbortTestAsync()
             
             if (smartctlPath == null)
             {
-                RawSmartOutput = "smartctl nenalezen. Nainstalujte smartmontools.";
+                RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlNotFound");
                 return;
             }
             
@@ -1408,7 +1415,7 @@ private async Task AbortTestAsync()
                 var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
                 if (string.IsNullOrEmpty(driveNumber))
                 {
-                    RawSmartOutput = "Nelze určit číslo disku pro Windows smartctl.";
+                    RawSmartOutput = L.Get("SmartCheck.Ui.WindowsDriveNumberUnavailable");
                     return;
                 }
                 args = $"-a /dev/pd{driveNumber}";
@@ -1427,7 +1434,7 @@ private async Task AbortTestAsync()
             using var process = Process.Start(startInfo);
             if (process == null)
             {
-                RawSmartOutput = "Nepodařilo se spustit smartctl.";
+                RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlStartFailed");
                 return;
             }
             
@@ -1444,7 +1451,7 @@ private async Task AbortTestAsync()
             catch (OperationCanceledException)
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
-                RawSmartOutput = "Timeout: smartctl neodpověděl do 15 sekund.";
+                RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlTimeout");
                 return;
             }
             
@@ -1462,7 +1469,7 @@ private async Task AbortTestAsync()
         }
         catch (Exception ex)
         {
-            RawSmartOutput = "Chyba: " + ex.Message;
+            RawSmartOutput = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
         }
     }
 
@@ -1628,8 +1635,8 @@ private void UpdateComputedProperties()
         {
             IsSelfTestRunning = true;
             SelfTestProgress = 0;
-            SelfTestProgressText = "Self-test probíhá...";
-            SelfTestTypeText = string.IsNullOrEmpty(_currentTestType) ? "Self-test" : _currentTestType;
+            SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestInProgress");
+            SelfTestTypeText = string.IsNullOrEmpty(_currentTestType) ? L.Get("SmartCheck.Ui.SelfTest") : _currentTestType;
             StatusMessage = L.Get("SmartCheck.Status.SelfTestMonitoring");
             ClearSelfTestResult();
             
@@ -1660,8 +1667,8 @@ private void UpdateComputedProperties()
                             if (progressMatch.Success && int.TryParse(progressMatch.Groups[1].Value, out var remainingPercent))
                             {
                                 SelfTestProgress = 100 - remainingPercent;
-                                SelfTestProgressText = $"Self-test probíhá: {SelfTestProgress}% dokončeno";
-                                StatusMessage = $"⏳ Self-test: {SelfTestProgress}% dokončeno ({remainingPercent}% zbývá)";
+                                SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestProgress", SelfTestProgress);
+                                StatusMessage = L.Get("SmartCheck.Status.SelfTestProgressRemaining", SelfTestProgress, remainingPercent);
                             }
                             else
                             {
@@ -1674,8 +1681,8 @@ private void UpdateComputedProperties()
                                 if (nvmeMatch.Success && int.TryParse(nvmeMatch.Groups[1].Value, out var completedPercent))
                                 {
                                     SelfTestProgress = completedPercent;
-                                    SelfTestProgressText = $"Self-test probíhá: {SelfTestProgress}% dokončeno";
-                                    StatusMessage = $"⏳ Self-test: {SelfTestProgress}% dokončeno ({100 - completedPercent}% zbývá)";
+                                    SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestProgress", SelfTestProgress);
+                                    StatusMessage = L.Get("SmartCheck.Status.SelfTestProgressRemaining", SelfTestProgress, 100 - completedPercent);
                                 }
                                 else
                                 {
@@ -1683,8 +1690,8 @@ private void UpdateComputedProperties()
                                     if (RawSmartOutput.Contains("in progress", System.StringComparison.OrdinalIgnoreCase) ||
                                         RawSmartOutput.Contains("self_test_status", System.StringComparison.OrdinalIgnoreCase))
                                     {
-                                        SelfTestProgressText = "Self-test probíhá...";
-                                        StatusMessage = "⏳ Self-test probíhá...";
+                                        SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestInProgress");
+                                        StatusMessage = L.Get("SmartCheck.Ui.SelfTestInProgressStatus");
                                     }
                                 }
                             }
@@ -1713,13 +1720,13 @@ private void UpdateComputedProperties()
                                 if (nvmeMatch.Success && int.TryParse(nvmeMatch.Groups[1].Value, out var completedPercent))
                                 {
                                     SelfTestProgress = completedPercent;
-                                    SelfTestProgressText = $"Self-test probíhá: {SelfTestProgress}% dokončeno";
-                                    StatusMessage = $"⏳ Self-test: {SelfTestProgress}% dokončeno";
+                                    SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestProgress", SelfTestProgress);
+                                    StatusMessage = L.Get("SmartCheck.Ui.SelfTestProgressStatus", SelfTestProgress);
                                 }
                                 else
                                 {
-                                    SelfTestProgressText = "Self-test probíhá...";
-                                    StatusMessage = "⏳ Self-test probíhá...";
+                                    SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestInProgress");
+                                    StatusMessage = L.Get("SmartCheck.Ui.SelfTestInProgressStatus");
                                 }
                                 
                                 // Continue polling
@@ -1735,14 +1742,14 @@ private void UpdateComputedProperties()
                                     ? "#27AE60"
                                     : "#E74C3C";
                                 var resultText = RawSmartOutput.Contains("PASSED", System.StringComparison.OrdinalIgnoreCase)
-                                    ? "✅ Self-test dokončen bez chyb"
-                                    : "❌ Self-test dokončen s chybami";
+                                    ? L.Get("SmartCheck.Status.SelfTestDone")
+                                    : L.Get("SmartCheck.Status.SelfTestDoneWithErrors");
                                 
                                 await Dispatcher.UIThread.InvokeAsync(() =>
                                 {
                                     IsSelfTestRunning = false;
                                     SelfTestProgress = 100;
-                                    SelfTestProgressText = "Self-test dokončen";
+                                    SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestCompleted");
                                     StatusMessage = resultText;
                                     SetSelfTestResult(resultText, resultColor);
                                 });
@@ -1767,7 +1774,7 @@ private void UpdateComputedProperties()
                                     {
                                         IsSelfTestRunning = false;
                                         SelfTestProgress = 100;
-                                        SelfTestProgressText = "Self-test dokončen";
+                                        SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestCompleted");
                                         StatusMessage = resultText;
                                         SetSelfTestResult(resultText, resultColor);
                                     });
@@ -1787,7 +1794,7 @@ private void UpdateComputedProperties()
                             {
                                 IsSelfTestRunning = false;
                                 SelfTestProgress = 100;
-                                SelfTestProgressText = "Self-test dokončen";
+                                SelfTestProgressText = L.Get("SmartCheck.Status.SelfTestCompleted");
                                 StatusMessage = resultText;
                                 SetSelfTestResult(resultText, resultColor);
                             });
@@ -1834,24 +1841,24 @@ private void UpdateComputedProperties()
     {
         return status switch
         {
-            SmartaSelfTestStatus.CompletedWithoutError => "✅ Self-test dokončen bez chyb",
-            SmartaSelfTestStatus.AbortedByUser => "❌ Self-test byl přerušen uživatelem",
-            SmartaSelfTestStatus.AbortedByHost => "⚠️ Self-test byl přerušen systémem",
-            SmartaSelfTestStatus.FatalError => "❌ Self-test selhal - fatální chyba",
-            SmartaSelfTestStatus.ErrorUnknown => "❌ Self-test selhal - neznámá chyba",
-            SmartaSelfTestStatus.ErrorElectrical => "❌ Self-test selhal - elektrická chyba",
-            SmartaSelfTestStatus.ErrorServo => "❌ Self-test selhal - mechanická chyba",
-            SmartaSelfTestStatus.ErrorRead => "❌ Self-test selhal - chyba čtení",
-            SmartaSelfTestStatus.ErrorHandling => "❌ Self-test selhal - chyba obsluhy",
-            SmartaSelfTestStatus.NoTest => "ℹ️ Žádný test nebyl spuštěn",
-            _ => $"ℹ️ Self-test: {status}"
+            SmartaSelfTestStatus.CompletedWithoutError => L.Get("SmartCheck.Status.SelfTestDone"),
+            SmartaSelfTestStatus.AbortedByUser => L.Get("SmartCheck.Status.SelfTestInterruptedByUser"),
+            SmartaSelfTestStatus.AbortedByHost => L.Get("SmartCheck.Status.SelfTestInterruptedBySystem"),
+            SmartaSelfTestStatus.FatalError => L.Get("SmartCheck.Status.SelfTestFatal"),
+            SmartaSelfTestStatus.ErrorUnknown => L.Get("SmartCheck.Status.SelfTestUnknown"),
+            SmartaSelfTestStatus.ErrorElectrical => L.Get("SmartCheck.Status.SelfTestElectrical"),
+            SmartaSelfTestStatus.ErrorServo => L.Get("SmartCheck.Status.SelfTestMechanical"),
+            SmartaSelfTestStatus.ErrorRead => L.Get("SmartCheck.Status.SelfTestReadError"),
+            SmartaSelfTestStatus.ErrorHandling => L.Get("SmartCheck.Ui.SelfTestHandlingError"),
+            SmartaSelfTestStatus.NoTest => L.Get("SmartCheck.Status.SelfTestNotRun"),
+            _ => L.Get("SmartCheck.Ui.SelfTestStatusGeneric", status)
         };
     }
     
     private string GetStatusText(SmartaSelfTestEntry entry)
     {
         var statusText = GetStatusMessage(entry.Status);
-        var testName = entry.TestTypeName ?? "Test";
+        var testName = entry.TestTypeName ?? L.Get("SmartCheck.Ui.Test");
         return $"{statusText} ({testName})";
     }
 
@@ -1877,9 +1884,18 @@ private void UpdateComputedProperties()
             GradeText = gradeText,
             TemperatureText = temperatureText,
             IsSystemDisk = isSystemDisk,
-            IsSystemDiskLabel = isSystemDisk ? "Systémový" : string.Empty,
+            IsSystemDiskLabel = isSystemDisk ? GetLocalizedSystemDiskLabel() : string.Empty,
             IsLoading = true
         };
+    }
+
+    private static readonly Lazy<DiskChecker.UI.Avalonia.Services.LocaleService> s_fallbackLocale =
+        new(() => new DiskChecker.UI.Avalonia.Services.LocaleService());
+
+    private static string GetLocalizedSystemDiskLabel()
+    {
+        var locale = App.GetService<DiskChecker.UI.Avalonia.Services.LocaleService>();
+        return (locale ?? s_fallbackLocale.Value).Get("SmartCheck.Status.SystemDisk");
     }
 
     private static string FormatCapacity(long bytes)

@@ -1374,10 +1374,10 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
                    SelectedDrive!.Path, SelectedDrive.Name ?? SelectedDrive.Path, cancellationToken,
                    VerifyConfirmedTargetAsync, ExpectedSanitizationTarget());
                if(prepared?.Success == true)
-                  SetStatusMessage($"GPT / {prepared.FileSystem} (SCCM) byl vytvořen.");
+                  SetStatusMessage(L.Get("Surface.GptCreated", prepared.FileSystem ?? string.Empty));
                else if(prepared is { Success: false })
-                  await _dialogService.ShowWarningAsync("Příprava disku",
-                      prepared.ErrorMessage ?? "Formátování se nezdařilo.");
+                  await _dialogService.ShowWarningAsync(L.Get("Surface.DiskPreparationTitle"),
+                      prepared.ErrorMessage ?? L.Get("Surface.FormatFailed"));
             }
             else if(result?.Success == false)
             {
@@ -1712,7 +1712,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
             successMessage += Environment.NewLine + emailWarning;
          if (!string.IsNullOrWhiteSpace(_telemetryArchiveWarning))
          {
-            var warning = $"⚠ Detailní telemetrie nebyla kompletně uložena: {_telemetryArchiveWarning}";
+            var warning = L.Get("Surface.TelemetryWarning", _telemetryArchiveWarning);
             successMessage += Environment.NewLine + warning;
             StatusMessage = warning;
          }
@@ -1765,7 +1765,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
          catch (Exception ex) when (ex is InvalidOperationException or DbUpdateException or IOException)
          {
             errorContext = ex is DbUpdateException db ? db.InnerException?.Message ?? db.Message : ex.Message;
-            SetStickyErrorStatus($"{message} | Výsledek selhání se nepodařilo uložit: {errorContext}");
+            SetStickyErrorStatus(L.Get("Surface.FailureNotSaved", message, errorContext));
             return (result, null, errorContext, false);
          }
 
@@ -1940,7 +1940,7 @@ public partial class SurfaceTestViewModel : ViewModelBase, INavigableViewModel, 
       catch(OperationCanceledException) { throw; }
       catch(Exception ex) when(ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
       {
-         SetStickyErrorStatus("Test proběhl, ale výsledek se nepodařilo uložit: " + ex.Message);
+         SetStickyErrorStatus(L.Get("Surface.ResultNotSaved", ex.Message));
          await _dialogService.ShowErrorAsync(L.Get("Common.Error"), StatusMessage);
       }
    }
