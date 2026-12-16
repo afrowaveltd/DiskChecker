@@ -147,6 +147,13 @@
                         </StackPanel>
                     </StackPanel>
                 </Border>
+                <Border IsVisible="{Binding HasGradeCeilingReasons}"
+                        Background="{DynamicResource ThemeWarningBackgroundBrush}"
+                        BorderBrush="{DynamicResource ThemeWarningBorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="12,0">
+                    <TextBlock Text="{Binding GradeCeilingText}" TextWrapping="Wrap"
+                               FontSize="11" Foreground="{DynamicResource ThemeTextPrimaryBrush}"/>
+                </Border>
 
                 <!-- Health Status -->
                 <Border Background="{DynamicResource ThemePanelBackgroundBrush}" 

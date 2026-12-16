@@ -3712,5 +3712,11 @@
   "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · latence {5} · ETA {6}",
   "Tui.Seek.Title": "Seek test",
   "Tui.Surface.Title": "Test povrchu",
-  "Settings.LoggingHint": "Zapisuje diagnostické logy do složky logs/ vedle nastavení."
+  "Settings.LoggingHint": "Zapisuje diagnostické logy do složky logs/ vedle nastavení.",
+  "SmartCheck.GradeCeilingLabel": "Proč byla známka snížena (skóre se nemění):",
+  "Quality.Ceiling.SmartUnhealthy": "SMART celkově hlásí problém se zdravím disku (známka snížena na E).",
+  "Quality.Ceiling.PendingOrMediaErrors": "Byly hlášeny čekající realokační sektory, neopravitelné chyby nebo chyby média (známka snížena na E).",
+  "Quality.Ceiling.HddReallocated": "Počet realokovaných sektorů dosáhl {0} (známka snížena na E).",
+  "Quality.Ceiling.HddAge": "Počet hodin běhu {0} překračuje 45 000 (známka snížena na D).",
+  "Quality.Ceiling.SsdWear": "Opotřebení SSD {0} % / dostupná rezerva {1} % (známka snížena na {2})."
 }

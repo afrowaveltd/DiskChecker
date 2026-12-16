@@ -1840,6 +1840,10 @@ public class DiskCardTestService
       {
          findings.Add($"SMART: {warning}");
       }
+      foreach(var reason in smartRating.GradeCeilingReasons.Distinct(StringComparer.Ordinal))
+      {
+         findings.Add($"SMART: {reason}");
+      }
 
       if(HasSmartFailure(smartaData))
       {

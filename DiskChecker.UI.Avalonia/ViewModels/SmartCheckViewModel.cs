@@ -398,6 +398,11 @@ public string SelectedTestType
     
     // Color helpers
     public string GradeColor => GetGradeColor(CurrentQuality?.Grade);
+    public string GradeCeilingText => CurrentQuality?.GradeCeilingReasons.Count > 0
+        ? L.Get("SmartCheck.GradeCeilingLabel") + Environment.NewLine +
+          string.Join(Environment.NewLine, CurrentQuality.GradeCeilingReasons)
+        : string.Empty;
+    public bool HasGradeCeilingReasons => CurrentQuality?.GradeCeilingReasons.Count > 0;
     public string TempColor => GetTemperatureColor(CurrentSmartData?.Temperature);
     public string HealthColor => GetHealthColor(CurrentQuality?.Score);
 
@@ -1582,6 +1587,8 @@ private void UpdateComputedProperties()
         OnPropertyChanged(nameof(Score));
         OnPropertyChanged(nameof(HealthStatus));
         OnPropertyChanged(nameof(GradeColor));
+        OnPropertyChanged(nameof(GradeCeilingText));
+        OnPropertyChanged(nameof(HasGradeCeilingReasons));
         OnPropertyChanged(nameof(TempColor));
         OnPropertyChanged(nameof(HealthColor));
         OnPropertyChanged(nameof(IsNvMe));

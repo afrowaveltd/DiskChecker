@@ -3712,5 +3712,11 @@
   "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · latency {5} · ETA {6}",
   "Tui.Seek.Title": "Seek test",
   "Tui.Surface.Title": "Surface test",
-  "Settings.LoggingHint": "Writes diagnostic logs to the logs/ folder next to settings."
+  "Settings.LoggingHint": "Writes diagnostic logs to the logs/ folder next to settings.",
+  "SmartCheck.GradeCeilingLabel": "Why the grade was capped (score is unchanged):",
+  "Quality.Ceiling.SmartUnhealthy": "SMART overall health reports a problem (grade capped at E).",
+  "Quality.Ceiling.PendingOrMediaErrors": "Pending reallocated sectors, uncorrectable errors or media errors were reported (grade capped at E).",
+  "Quality.Ceiling.HddReallocated": "Reallocated sector count reached {0} (grade capped at E).",
+  "Quality.Ceiling.HddAge": "Power-on hours {0} exceed 45,000 (grade capped at D).",
+  "Quality.Ceiling.SsdWear": "SSD wear {0} % / available spare {1} % (grade capped at {2})."
 }

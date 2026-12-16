@@ -98,8 +98,21 @@ public class QualityCalculator : IQualityCalculator
             _ => QualityGrade.F
         };
 
-        grade = ApplyGradeCeilings(smartaData, category, grade);
-        return new QualityRating(grade, score) { Warnings = warnings };
+        var ceilingReasons = new List<string>();
+        grade = ApplyGradeCeilings(smartaData, category, grade, ceilingReasons);
+        return new QualityRating(grade, score)
+        {
+            Warnings = warnings,
+            GradeCeilingReasons = ceilingReasons
+        };
+    }
+
+    private string Localize(string key, string fallback, params object[] args)
+    {
+        var template = _locale?.GetString(key, fallback) ?? fallback;
+        return args.Length == 0
+            ? template
+            : string.Format(System.Globalization.CultureInfo.InvariantCulture, template, args);
     }
 
     private static MediaCategory GetMediaCategory(SmartaData smartaData)
@@ -428,42 +441,75 @@ public class QualityCalculator : IQualityCalculator
         }
     }
 
-    private static QualityGrade ApplyGradeCeilings(SmartaData smartaData, MediaCategory category, QualityGrade grade)
+    private QualityGrade ApplyGradeCeilings(
+        SmartaData smartaData,
+        MediaCategory category,
+        QualityGrade grade,
+        List<string> reasons)
     {
+        QualityGrade Cap(QualityGrade max, string reason)
+        {
+            var capped = MaxGrade(grade, max);
+            if (capped > grade)
+                reasons.Add(reason);
+            return capped;
+        }
+
         if (!smartaData.IsHealthy)
         {
-            grade = MaxGrade(grade, QualityGrade.E);
+            grade = Cap(QualityGrade.E, Localize(
+                "Quality.Ceiling.SmartUnhealthy",
+                "SMART overall health reports a problem (grade capped at E)."));
         }
 
         if (smartaData.PendingSectorCount is > 0 || smartaData.UncorrectableErrorCount is > 0 || smartaData.MediaErrors is > 0)
         {
-            grade = MaxGrade(grade, QualityGrade.E);
+            grade = Cap(QualityGrade.E, Localize(
+                "Quality.Ceiling.PendingOrMediaErrors",
+                "Pending reallocated sectors, uncorrectable errors or media errors were reported (grade capped at E)."));
         }
 
         if (category == MediaCategory.Hdd)
         {
             if (smartaData.ReallocatedSectorCount is >= ReallocationWarningLimit)
             {
-                grade = MaxGrade(grade, QualityGrade.E);
+                grade = Cap(QualityGrade.E, Localize(
+                    "Quality.Ceiling.HddReallocated",
+                    "Reallocated sector count reached {0} (grade capped at E).",
+                    smartaData.ReallocatedSectorCount.Value));
             }
             if (smartaData.PowerOnHours is > 45_000)
             {
-                grade = MaxGrade(grade, QualityGrade.D);
+                grade = Cap(QualityGrade.D, Localize(
+                    "Quality.Ceiling.HddAge",
+                    "Power-on hours {0} exceed 45,000 (grade capped at D).",
+                    smartaData.PowerOnHours.Value));
             }
         }
         else
         {
+            var used = smartaData.PercentageUsed.HasValue
+                ? smartaData.PercentageUsed.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "N/A";
+            var spare = smartaData.AvailableSpare.HasValue
+                ? smartaData.AvailableSpare.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "N/A";
+            string WearReason(string cap) => Localize(
+                "Quality.Ceiling.SsdWear",
+                "SSD wear {0} % / available spare {1} % (grade capped at {2}).",
+                used, spare, cap);
+
             if (smartaData.PercentageUsed is > 50 || smartaData.AvailableSpare is < 90)
             {
-                grade = MaxGrade(grade, QualityGrade.C);
+                grade = Cap(QualityGrade.C, WearReason("C"));
             }
             if (smartaData.PercentageUsed is > 70 || smartaData.AvailableSpare is < 85)
             {
-                grade = MaxGrade(grade, QualityGrade.D);
+                grade = Cap(QualityGrade.D, WearReason("D"));
             }
             if (smartaData.PercentageUsed is > 85 || smartaData.AvailableSpare is < 80)
             {
-                grade = MaxGrade(grade, QualityGrade.E);
+                grade = Cap(QualityGrade.E, WearReason("E"));
             }
         }
 

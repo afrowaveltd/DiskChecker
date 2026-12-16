@@ -3712,5 +3712,11 @@
   "Tui.Dashboard.Activity.Running": "{0}: {1} · {2} · {3} % · {4} · الاستجابة {5} · الوقت المتبقي {6}",
   "Tui.Seek.Title": "اختبار البحث",
   "Tui.Surface.Title": "اختبار السطح",
-  "Settings.LoggingHint": "يكتب سجلات التشخيص في مجلد logs/ بجوار الإعدادات."
+  "Settings.LoggingHint": "يكتب سجلات التشخيص في مجلد logs/ بجوار الإعدادات.",
+  "SmartCheck.GradeCeilingLabel": "سبب تحديد التقدير (تبقى النقاط دون تغيير):",
+  "Quality.Ceiling.SmartUnhealthy": "تشير صحة SMART الإجمالية إلى وجود مشكلة (تم تحديد التقدير عند E).",
+  "Quality.Ceiling.PendingOrMediaErrors": "تم الإبلاغ عن قطاعات معاد تخصيصها معلّقة أو أخطاء غير قابلة للتصحيح أو أخطاء وسائط (تم تحديد التقدير عند E).",
+  "Quality.Ceiling.HddReallocated": "بلغ عدد القطاعات المعاد تخصيصها {0} (تم تحديد التقدير عند E).",
+  "Quality.Ceiling.HddAge": "ساعات التشغيل {0} تتجاوز 45,000 (تم تحديد التقدير عند D).",
+  "Quality.Ceiling.SsdWear": "استهلاك SSD {0} % / الاحتياطي المتاح {1} % (تم تحديد التقدير عند {2})."
 }
