@@ -11,6 +11,8 @@ namespace DiskChecker.Core.Models
         public string? SerialNumber { get; set; }
         public string? FirmwareVersion { get; set; }
         public string? DeviceType { get; set; }
+        /// <summary>Reported spindle rotation rate in RPM; 0 indicates solid-state when smartctl reports it.</summary>
+        public int? RotationRate { get; set; }
         
         // Associated SmartaData (for compatibility)
         public SmartaData? SmartaData { get; set; }

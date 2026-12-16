@@ -104,19 +104,59 @@ public class QualityCalculator : IQualityCalculator
 
     private static MediaCategory GetMediaCategory(SmartaData smartaData)
     {
-        if (!string.IsNullOrWhiteSpace(smartaData.DeviceType) &&
-            smartaData.DeviceType.Contains("nvme", StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(smartaData.DeviceType))
         {
-            return MediaCategory.Nvme;
+            var declared = smartaData.DeviceType;
+            if (declared.Contains("nvme", StringComparison.OrdinalIgnoreCase))
+                return MediaCategory.Nvme;
+            if (declared.Contains("ssd", StringComparison.OrdinalIgnoreCase) ||
+                declared.Contains("solid", StringComparison.OrdinalIgnoreCase))
+                return MediaCategory.SataSsd;
+            if (declared.Contains("hdd", StringComparison.OrdinalIgnoreCase) ||
+                declared.Contains("rotational", StringComparison.OrdinalIgnoreCase))
+                return MediaCategory.Hdd;
         }
 
-        if (smartaData.AvailableSpare.HasValue || smartaData.PercentageUsed.HasValue || smartaData.WearLevelingCount.HasValue)
+        // smartctl reports rotation_rate=0 for solid-state media and >0 for spinning disks.
+        if (smartaData.RotationRate is > 0)
+            return MediaCategory.Hdd;
+        if (smartaData.RotationRate == 0)
+            return MediaCategory.SataSsd;
+
+        var names = smartaData.Attributes?
+            .Select(attribute => attribute.Name ?? string.Empty)
+            .ToArray() ?? Array.Empty<string>();
+
+        // Rotational evidence wins over vendor wear-looking attributes on HDDs.
+        if (HasAttribute(names, "Spin_Up_Time") ||
+            HasAttribute(names, "Head_Flying_Hours") ||
+            HasAttribute(names, "Seek_Error_Rate") ||
+            HasAttribute(names, "Rotation_Rate"))
+        {
+            return MediaCategory.Hdd;
+        }
+
+        if (smartaData.AvailableSpare.HasValue ||
+            smartaData.PercentageUsed.HasValue ||
+            smartaData.WearLevelingCount.HasValue ||
+            HasAttribute(names, "Media_Wearout_Indicator") ||
+            HasAttribute(names, "SSD_Life_Left") ||
+            HasAttribute(names, "Available_Reservd_Space") ||
+            HasAttribute(names, "Endurance_Remaining") ||
+            HasAttribute(names, "Total_LBAs_Written") ||
+            HasAttribute(names, "NAND_Writes_1GiB") ||
+            HasAttribute(names, "Host_Writes_32MiB") ||
+            HasAttribute(names, "Host_Reads_32MiB") ||
+            HasAttribute(names, "Percent_Lifetime_Remain"))
         {
             return MediaCategory.SataSsd;
         }
 
         return MediaCategory.Hdd;
     }
+
+    private static bool HasAttribute(IReadOnlyList<string> names, string name) =>
+        names.Any(candidate => string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase));
 
     private static void ApplyAgePenalty(SmartaData smartaData, MediaCategory category, List<string> warnings, ref double score)
     {
