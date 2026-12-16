@@ -101,6 +101,12 @@ Pravidla:
    e-maily) předává tlačítkem klasickému Settings (žádná ztráta funkcí); Zpět/Esc vrací
    do dashboardu; `TuiSettingsOverviewModel` čistě cyklí a formátuje hodnoty; testy
    `TuiSettingsNativeTests` (2/2).
+   **Nativní přehled reportů:** `TuiGuiReports` asynchronně načítá reálné uložené testy
+   z databáze (karty + sessions), filtruje podle modelu/sériového čísla/typu/známky/data,
+   zobrazuje řádky a KPI detail vybraného testu (chybějící teploty `N/A`, žádné nulové
+   náhrady); tlačítko „Klasické akce" předá řízení klasickému Report (plný report,
+   certifikát PDF, smazání), Zpět/Esc vrací do dashboardu; `TuiReportsModel` čistě filtruje
+   a formátuje; testy `TuiReportsNativeTests` (3/3), celá TUI sada 345/345.
 3. **F2 — dashboard:** živý přehled vybraného disku (identita, SMART stav, teplota,
    právě běžící test, rychlost čtení/zápisu, latence, průběh, ETA) ze skutečných
    services; prázdný stav bez fiktivních hodnot; živé grafy s ring bufferem.
