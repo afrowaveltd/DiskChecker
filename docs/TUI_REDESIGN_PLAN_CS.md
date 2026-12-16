@@ -71,9 +71,13 @@ Pravidla:
    načte reálné SMART shrnutí (teplota, zdraví přes sdílený `SafeDestructiveScoring`, hodiny
    běhu) bez blokování UI; nedostupná data se zobrazí jako `SMART data: unavailable`.
    Zbývá: živý přehled průběhu testu/rychlostí, živé grafy v `GraphView`, nativní Terminal.Gui
-   implementace jednotlivých obrazovek, command palette, vizuální acceptance v SSH/Windows
-   Terminal/Linux terminálech. **Klávesové zkratky:** F5 obnoví disky, Esc ukončí dashboard
-   (mapování testováno v `TuiDashboardTests`). **Návrat do dashboardu:** při spuštění z
+   implementace jednotlivých obrazovek, vizuální acceptance v SSH/Windows
+   Terminal/Linux terminálech. **Klávesové zkratky:** F5 obnoví disky, Esc ukončí dashboard,
+   Ctrl+P zaměří hledání obrazovek (mapování testováno v `TuiDashboardTests`).
+   **Command palette / filtr navigace:** `TuiCommandPalette.Filter` je čistý, bez diakritiky
+   a case-insensitive filtr podle názvu nebo ID obrazovky; dashboard má nad navigací
+   `TextField` (Enter otevře první výsledek, Open respektuje filtr, prázdný výsledek
+   zobrazí lokalizovanou hlášku). Testy v `TuiDashboardTests` (13/13). **Návrat do dashboardu:** při spuštění z
    dashboardu vrací `Back` na kořenové klasické obrazovce zpět do dashboardu (sentinelový
    exit kód `TuiShell.ReturnToDashboardExitCode`, `Program` smyčka dashboard ↔ shell);
    klasické spuštění `--classic`/`--screen` beze změny. **Live data foundation:** bounded
