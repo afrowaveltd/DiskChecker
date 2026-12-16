@@ -67,7 +67,11 @@ public static class TuiHost
         services.AddScoped<SurfaceTestPersistenceService>();
         services.AddScoped<ISurfaceTestService, SurfaceTestService>();
         services.AddScoped<ITestAnalysisDataService, TestAnalysisDataService>();
-        services.AddScoped<ReportGenerationService>();
+        services.AddScoped<ReportGenerationService>(sp => new ReportGenerationService(
+            sp.GetRequiredService<IDiskCardRepository>(),
+            sp.GetRequiredService<TestReportAnalysisService>(),
+            sp.GetRequiredService<ITestReportExporter>(),
+            sp.GetService<ILocaleProvider>()));
 
         // Test executors
         services.AddSingleton<SurfaceTestExecutorFactory>();
