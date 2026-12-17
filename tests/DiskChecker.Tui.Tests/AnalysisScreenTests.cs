@@ -80,6 +80,36 @@ public sealed class AnalysisScreenTests
     }
 
     [Fact]
+    public async Task CompactWorkspacePreferenceOverridesWideTerminal()
+    {
+        var fake = AnalysisFake.Create();
+        using var harness = TestHarness.Create(configure: fake.Register, terminalWidth: 170);
+        await harness.GetRequiredService<ISettingsService>()
+            .SetAnalysisWorkspaceModeAsync(AnalysisWorkspaceMode.Compact);
+        harness.Io.EnqueueChoice("back");
+
+        await new AnalysisScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.True(harness.Io.Contains("Režim: kompaktní"));
+        Assert.False(harness.Io.Contains("Teplotní trend"));
+    }
+
+    [Fact]
+    public async Task FullWorkspacePreferenceForcesFullLayoutOnNarrowTerminal()
+    {
+        var fake = AnalysisFake.Create();
+        using var harness = TestHarness.Create(configure: fake.Register, terminalWidth: 120);
+        await harness.GetRequiredService<ISettingsService>()
+            .SetAnalysisWorkspaceModeAsync(AnalysisWorkspaceMode.Full);
+        harness.Io.EnqueueChoice("back");
+
+        await new AnalysisScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.True(harness.Io.Contains("Režim: plný"));
+        Assert.True(harness.Io.Contains("Teplotní trend"));
+    }
+
+    [Fact]
     public async Task ManualZoomReloadsTelemetryForTheProgressWindow()
     {
         var fake = AnalysisFake.Create();

@@ -34,6 +34,7 @@ public sealed class AnalysisScreen : ITuiScreen
     private double _manualZoomStart;
     private double _manualZoomEnd = 10d;
     private bool _loaded;
+    private AnalysisWorkspaceMode _workspaceMode = AnalysisWorkspaceMode.Auto;
 
     /// <inheritdoc />
     public string Id => ScreenIds.Analysis;
@@ -45,6 +46,11 @@ public sealed class AnalysisScreen : ITuiScreen
     public async Task<ScreenResult> ShowAsync(TuiContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        // The workspace preference is a real consumer of the TUI Settings choice:
+        // Compact/Full override the terminal width, Auto chooses by available width.
+        _workspaceMode = await context.GetRequiredService<ISettingsService>()
+            .GetAnalysisWorkspaceModeAsync().ConfigureAwait(false);
 
         if (!_loaded)
         {
@@ -410,7 +416,12 @@ public sealed class AnalysisScreen : ITuiScreen
             return;
         }
 
-        bool full = context.Io.Width >= FullLayoutWidth;
+        bool full = _workspaceMode switch
+        {
+            AnalysisWorkspaceMode.Full => true,
+            AnalysisWorkspaceMode.Compact => false,
+            _ => context.Io.Width >= FullLayoutWidth
+        };
         context.Io.Line($"[grey]{Markup.Escape(context.L("Analysis.Status.Mode", context.L(full ? "Tui.Analysis.Layout.Full" : "Tui.Analysis.Layout.Compact")))}[/]");
         context.Io.Line($"[grey]{Markup.Escape(context.L("Analysis.Status.TelemetryLine", _data.TelemetrySamples.Count, _data.TemperatureSamples.Count, _data.SeekSamples.Count))}[/]");
         context.Io.Line($"[grey]{Markup.Escape(context.L("Analysis.Status.EventsLine", _data.AnomalyEvents.Count, _data.StallEvents.Count))}[/]");
