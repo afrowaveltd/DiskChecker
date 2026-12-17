@@ -8,6 +8,8 @@ using DiskChecker.TUI.App;
 using DiskChecker.TUI.Services;
 using DiskChecker.Tui.Tests.Support;
 using Terminal.Gui.Drawing;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 using Xunit;
 
 namespace DiskChecker.Tui.Tests;
@@ -150,6 +152,35 @@ public sealed class TuiDashboardTests
     }
 
     [Fact]
+    public void ActionFrameBodyLeavesButtonsFocusableAndUsesFlatSingleBorder()
+    {
+        var frame = new FrameView { Title = "Actions", X = 0, Y = 0, Width = 40, Height = 5 };
+        var body = TuiGuiLayout.CreateBody(frame);
+        var button = new Button { X = 1, Y = 0, Text = "Open" };
+        body.Add(button);
+
+        Assert.True(frame.CanFocus);
+        Assert.True(button.CanFocus);
+        Assert.Same(frame, button.SuperView);
+        Assert.Equal(LineStyle.Single, frame.BorderStyle);
+        Assert.Equal(new Thickness(1), frame.Border.Thickness);
+        Assert.Equal(BorderSettings.Title, frame.Border.Settings);
+        Assert.Equal(ShadowStyles.None, Button.DefaultShadow);
+        Assert.Equal(ShadowStyles.None, button.ShadowStyle);
+    }
+
+    [Fact]
+    public void KeyboardHintsMentionDiskSelectionAndActions()
+    {
+        using var harness = TestHarness.Create(language: "cs");
+        string hint = harness.Context.L("Tui.Dashboard.Hint");
+        string keys = harness.Context.L("Tui.Dashboard.HintKeys");
+        Assert.Contains("F6", hint);
+        Assert.Contains("výběr", hint);
+        Assert.Contains("Tab", keys);
+    }
+
+    [Fact]
     public void CommandPaletteFiltersScreensByLabelOrIdWithoutDiacritics()
     {
         var entries = new[]
@@ -221,6 +252,25 @@ public sealed class TuiDashboardTests
         Assert.Same(second, harness.Context.Selection.SelectedDisk);
         Assert.Equal("Second", harness.Context.Selection.SelectedDiskDisplayName);
         Assert.Null(harness.Context.Selection.SelectedDiskCardId);
+    }
+
+    [Fact]
+    public void DashboardPreservesSelectedDiskAndSupportsKeyboardFocusShortcuts()
+    {
+        var drives = new[]
+        {
+            new CoreDriveInfo { Name = "First", Path = "/dev/synth0" },
+            new CoreDriveInfo { Name = "Second", Path = "/dev/synth1" },
+            new CoreDriveInfo { Name = "Third", Path = "/dev/synth2" }
+        };
+
+        Assert.Equal(1, TuiDashboardModel.ResolveSelectedDiskIndex(drives, "/dev/synth1"));
+        Assert.Equal(2, TuiDashboardModel.ResolveSelectedDiskIndex(drives, "/DEV/SYNTH2"));
+        Assert.Equal(0, TuiDashboardModel.ResolveSelectedDiskIndex(drives, "/dev/missing"));
+        Assert.Equal(0, TuiDashboardModel.ResolveSelectedDiskIndex(drives, null));
+        Assert.Equal(-1, TuiDashboardModel.ResolveSelectedDiskIndex(Array.Empty<CoreDriveInfo>(), "/dev/x"));
+        Assert.Equal(TuiDashboardShortcut.FocusDisks, TuiDashboardShortcuts.Map(Terminal.Gui.Drivers.KeyCode.F6));
+        Assert.Equal(TuiDashboardShortcut.ToggleTheme, TuiDashboardShortcuts.Map(Terminal.Gui.Drivers.KeyCode.F2));
     }
 
     [Fact]

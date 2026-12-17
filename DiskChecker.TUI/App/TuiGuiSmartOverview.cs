@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using DiskChecker.Core.Scoring;
 using DiskChecker.TUI.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Terminal.Gui.App;
 using Terminal.Gui.Drivers;
 using Terminal.Gui.ViewBase;
@@ -129,37 +131,46 @@ public static class TuiGuiSmartOverview
         {
             Title = context.L("Tui.Smart.Overview.Attributes"),
             X = 0, Y = Pos.Bottom(summary), Width = Dim.Fill(), Height = Dim.Fill(5),
-            CanFocus = false
+            CanFocus = true
         };
-        attributesFrame.Add(attributes);
+        var attributesBody = TuiGuiLayout.CreateBody(attributesFrame);
+        attributesBody.Add(attributes);
         window.Add(header, summary, attributesFrame);
 
         var actions = new FrameView
         {
             X = 0, Y = Pos.AnchorEnd(4), Width = Dim.Fill(), Height = 4
         };
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
         var refreshButton = new Button
         {
             Text = context.L("Tui.Smart.Overview.Refresh"),
             X = 1, Y = 0
         };
+        var certificateButton = new Button
+        {
+            Text = context.L("Tui.Smart.Overview.Certificate"),
+            X = Pos.Right(refreshButton) + 1, Y = 0,
+            Enabled = false
+        };
         var classicButton = new Button
         {
             Text = context.L("Tui.Smart.Overview.MoreActions"),
-            X = Pos.Right(refreshButton) + 1, Y = 0
+            X = 1, Y = 1
         };
         var closeButton = new Button
         {
             Text = context.L("Tui.Smart.Overview.Close"),
-            X = Pos.Right(classicButton) + 1, Y = 0,
+            X = Pos.Right(classicButton) + 1, Y = 1,
             IsDefault = true
         };
-        actions.Add(refreshButton, classicButton, closeButton);
+        actionsBody.Add(refreshButton, certificateButton, classicButton, closeButton);
         window.Add(actions);
 
         string? nextScreen = null;
         int loadGeneration = 0;
         CancellationTokenSource? loadCts = null;
+        SmartaData? currentSmart = null;
 
         void Close()
         {
@@ -167,6 +178,45 @@ public static class TuiGuiSmartOverview
             app.RequestStop(window);
         }
         refreshButton.Accepted += (_, _) => LoadSmart();
+        certificateButton.Accepted += async (_, _) =>
+        {
+            var disk = context.Selection.SelectedDisk;
+            if (disk == null || currentSmart == null)
+            {
+                context.Dialogs.Warning(context.L("SMART.Title"),
+                    context.L("Tui.Smart.Overview.CertificateNeedsData"));
+                return;
+            }
+            try
+            {
+                using var scope = context.CreateScope();
+                var smartCheck = scope.ServiceProvider.GetRequiredService<SmartCheckService>();
+                var result = await smartCheck.RunAsync(disk, CancellationToken.None).ConfigureAwait(false);
+                if (result?.SmartaData == null || result.Rating == null)
+                {
+                    context.Dialogs.Warning(context.L("SMART.Title"),
+                        context.L("Tui.Smart.Overview.CertificateNeedsData"));
+                    return;
+                }
+                var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
+                var card = await cardService.GetOrCreateCardAsync(disk, result.SmartaData, CancellationToken.None).ConfigureAwait(false);
+                var session = await cardService.SaveSmartCheckAsync(
+                    card, result.SmartaData, result.Rating, TestType.SmartShort,
+                    DiskChecker.TUI.Screens.SmartCheckScreen.BuildSmartCertificateNotes(result.SmartaData),
+                    CancellationToken.None).ConfigureAwait(false);
+                context.Selection.SelectedDiskCardId = card.Id;
+                context.Selection.SelectedTestSessionId = session.Id;
+                context.Selection.SelectedCertificateId = null;
+                nextScreen = Screens.ScreenIds.Certificate;
+                app.RequestStop(window);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException
+                                       or Microsoft.EntityFrameworkCore.DbUpdateException)
+            {
+                context.Dialogs.Error(context.L("SMART.Title"),
+                    context.L("Tui.Smart.Overview.CertificateFailed", ex.Message));
+            }
+        };
         classicButton.Accepted += (_, _) =>
         {
             nextScreen = Screens.ScreenIds.SmartCheck;
@@ -182,8 +232,10 @@ public static class TuiGuiSmartOverview
             }
         };
 
-        void Apply(TuiSmartOverviewData data)
+        void Apply(TuiSmartOverviewData data, SmartaData? smart)
         {
+            currentSmart = smart;
+            certificateButton.Enabled = smart != null;
             header.Text = data.Header;
             summary.Text = string.Join(Environment.NewLine, data.SummaryLines);
             attributes.SetSource(new ObservableCollection<string>(data.AttributeRows));
@@ -197,7 +249,7 @@ public static class TuiGuiSmartOverview
             if (disk == null)
             {
                 Apply(TuiSmartOverviewModel.Build(null, null, context,
-                    TuiThemeManager.SupportsUnicode));
+                    TuiThemeManager.SupportsUnicode), null);
                 return;
             }
 
@@ -209,13 +261,13 @@ public static class TuiGuiSmartOverview
             {
                 SummaryLines = new[] { context.L("Tui.Smart.Overview.Loading") }
             };
-            Apply(loading);
+            Apply(loading, null);
 
             if (!disk.SupportsSmart ||
                 context.GetService<ISmartaProvider>() is not { } provider)
             {
                 Apply(TuiSmartOverviewModel.Build(disk, null, context,
-                    TuiThemeManager.SupportsUnicode));
+                    TuiThemeManager.SupportsUnicode), null);
                 return;
             }
 
@@ -231,7 +283,7 @@ public static class TuiGuiSmartOverview
                     {
                         if (generation != loadGeneration) return;
                         Apply(TuiSmartOverviewModel.Build(disk, smart, context,
-                            TuiThemeManager.SupportsUnicode));
+                            TuiThemeManager.SupportsUnicode), smart);
                     });
                 }
                 catch (OperationCanceledException)

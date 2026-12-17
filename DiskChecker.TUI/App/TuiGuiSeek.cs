@@ -60,19 +60,51 @@ public static class TuiSeekModel
 {
     public static SeekTestRequest BuildRequest(CoreDriveInfo disk, SeekTestRecommendation recommendation)
     {
-        ArgumentNullException.ThrowIfNull(disk);
         ArgumentNullException.ThrowIfNull(recommendation);
+        return BuildRequest(disk, recommendation, recommendation.RecommendedType);
+    }
+
+    public static SeekTestRequest BuildRequest(
+        CoreDriveInfo disk, SeekTestRecommendation? recommendation, SeekTestType selectedType)
+    {
+        ArgumentNullException.ThrowIfNull(disk);
+        int count = ResolveSeekCount(recommendation, selectedType);
+        int skip = recommendation?.RecommendedSkipSegments > 0 ? recommendation.RecommendedSkipSegments : 1000;
         return new SeekTestRequest
         {
             Drive = disk,
-            TestType = recommendation.RecommendedType,
-            SeekCount = recommendation.RecommendedSeekCount,
-            SkipSegments = recommendation.RecommendedSkipSegments,
+            TestType = selectedType,
+            SeekCount = count,
+            SkipSegments = skip,
             BlockSizeBytes = 4096,
             CollectLatencySamples = true,
-            TimeoutSeconds = Math.Max(60, recommendation.RecommendedSeekCount / 10 + 30),
+            TimeoutSeconds = Math.Max(60, count / 10 + 30),
         };
     }
+
+    public static int ResolveSeekCount(SeekTestRecommendation? recommendation, SeekTestType selectedType) =>
+        recommendation != null && recommendation.RecommendedType == selectedType
+            ? recommendation.RecommendedSeekCount
+            : DefaultSeekCount(selectedType);
+
+    public static int DefaultSeekCount(SeekTestType type) => type switch
+    {
+        SeekTestType.Random => 1500,
+        _ => 1000
+    };
+
+    public static SeekTestType NextType(SeekTestType type) => type switch
+    {
+        SeekTestType.FullStroke => SeekTestType.Random,
+        SeekTestType.Random => SeekTestType.Skip,
+        _ => SeekTestType.FullStroke
+    };
+
+    public static string TypeName(SeekTestType type, TuiContext context) =>
+        context.L("Tui.Seek.Type." + type);
+
+    public static string TypeDescription(SeekTestType type, TuiContext context) =>
+        context.L("Tui.Seek.TypeDescription." + type);
 
     public static string FormatProgress(TuiSeekProgressSnapshot progress, TuiContext context)
     {
@@ -165,41 +197,48 @@ public static class TuiGuiSeek
         };
         var resultLabel = new Label
         {
-            X = 1, Y = 9, Width = Dim.Fill(2), Height = Dim.Fill(16)
+            X = 1, Y = 9, Width = Dim.Fill(2), Height = Dim.Fill(9)
         };
         window.Add(header, recommendationLabel, progressLabel, sparklineLabel, statusLabel, resultLabel);
 
         var actions = new FrameView
         {
-            X = 0, Y = Pos.AnchorEnd(7), Width = Dim.Fill(), Height = 7
+            X = 0, Y = Pos.AnchorEnd(9), Width = Dim.Fill(), Height = 9
+        };
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
+        var selectedType = SeekTestType.FullStroke;
+        var typeButton = new Button
+        {
+            X = 1, Y = 0,
+            Text = context.L("Tui.Seek.TypeButton", TuiSeekModel.TypeName(selectedType, context))
         };
         var startButton = new Button
         {
-            X = 1, Y = 0,
+            X = 1, Y = 2,
             Text = context.L("Tui.Seek.Start")
         };
         var cancelButton = new Button
         {
-            X = Pos.Right(startButton) + 1, Y = 0,
+            X = Pos.Right(startButton) + 1, Y = 2,
             Text = context.L("Tui.Seek.Cancel")
         };
         var refreshButton = new Button
         {
-            X = 1, Y = 2,
+            X = 1, Y = 4,
             Text = context.L("Common.Refresh")
         };
         var classicButton = new Button
         {
-            X = Pos.Right(refreshButton) + 1, Y = 2,
+            X = Pos.Right(refreshButton) + 1, Y = 4,
             Text = context.L("Tui.Seek.Classic")
         };
         var backButton = new Button
         {
-            X = 1, Y = 4,
+            X = 1, Y = 6,
             Text = context.L("Tui.Seek.Back"),
             IsDefault = true
         };
-        actions.Add(startButton, cancelButton, refreshButton, classicButton, backButton);
+        actionsBody.Add(typeButton, startButton, cancelButton, refreshButton, classicButton, backButton);
         window.Add(actions);
 
         string? nextScreen = null;
@@ -224,9 +263,11 @@ public static class TuiGuiSeek
             }
             if (recommendation == null)
             {
-                recommendationLabel.Text = recommendationError != null
-                    ? context.L("Tui.Seek.Failed", recommendationError)
-                    : context.L("Tui.Seek.Loading");
+                recommendationLabel.Text = string.Join(Environment.NewLine,
+                    recommendationError != null
+                        ? context.L("Tui.Seek.Failed", recommendationError)
+                        : context.L("Tui.Seek.Loading"),
+                    TuiSeekModel.TypeDescription(selectedType, context));
                 return;
             }
 
@@ -238,26 +279,25 @@ public static class TuiGuiSeek
                     recommendation.RecommendedType,
                     recommendation.RecommendedSeekCount,
                     context.L(stateKey)),
-                TuiFormats.Ellipsis(recommendation.Rationale, Math.Max(20, context.Io.Width - 4)));
+                TuiFormats.Ellipsis(recommendation.Rationale, Math.Max(20, context.Io.Width - 4)),
+                TuiSeekModel.TypeDescription(selectedType, context));
         }
 
         void UpdateButtons()
         {
             var running = runningCts != null;
-            startButton.Enabled = disk != null && recommendation is { IsTooFragile: false } && !running;
+            startButton.Enabled = disk != null && recommendation?.IsTooFragile != true && !running;
             cancelButton.Enabled = running;
+            typeButton.Enabled = !running;
             refreshButton.Enabled = !running && disk != null;
             classicButton.Enabled = !running;
             backButton.Enabled = !running;
-            if (recommendation != null)
-            {
-                startButton.Text = context.L("Tui.Seek.StartRecommended",
-                    recommendation.RecommendedType, recommendation.RecommendedSeekCount);
-            }
-            else
-            {
-                startButton.Text = context.L("Tui.Seek.Start");
-            }
+            string typeName = TuiSeekModel.TypeName(selectedType, context);
+            int seekCount = TuiSeekModel.ResolveSeekCount(recommendation, selectedType);
+            typeButton.Text = context.L("Tui.Seek.TypeButton", typeName);
+            startButton.Text = disk == null
+                ? context.L("Tui.Seek.Start")
+                : context.L("Tui.Seek.StartSelected", typeName, seekCount);
         }
 
         void UpdateSparkline()
@@ -384,7 +424,7 @@ public static class TuiGuiSeek
 
         void StartRun()
         {
-            if (disk == null || recommendation == null || recommendation.IsTooFragile || runningCts != null)
+            if (disk == null || recommendation?.IsTooFragile == true || runningCts != null)
                 return;
             var seekService = context.GetService<SeekTestService>();
             if (seekService == null)
@@ -394,7 +434,7 @@ public static class TuiGuiSeek
                 return;
             }
 
-            var request = TuiSeekModel.BuildRequest(disk, recommendation);
+            var request = TuiSeekModel.BuildRequest(disk, recommendation, selectedType);
             var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runningCts = runCts;
             TuiMeasurementActivityTracker.Start(context.L("Tui.Seek.Title"), disk.Name);
@@ -484,6 +524,12 @@ public static class TuiGuiSeek
             }, CancellationToken.None);
         }
 
+        typeButton.Accepted += (_, _) =>
+        {
+            if (runningCts != null) return;
+            selectedType = TuiSeekModel.NextType(selectedType);
+            UpdateAll();
+        };
         startButton.Accepted += (_, _) => StartRun();
         cancelButton.Accepted += (_, _) => CancelRun();
         refreshButton.Accepted += (_, _) => LoadRecommendation();

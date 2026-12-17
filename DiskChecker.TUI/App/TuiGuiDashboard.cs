@@ -49,7 +49,9 @@ public enum TuiDashboardShortcut
     None,
     Refresh,
     Exit,
-    CommandPalette
+    CommandPalette,
+    FocusDisks,
+    ToggleTheme
 }
 
 /// <summary>One screen entry shown by the dashboard command palette / navigation filter.</summary>
@@ -102,6 +104,8 @@ public static class TuiDashboardShortcuts
         return keyCode switch
         {
             Terminal.Gui.Drivers.KeyCode.F5 => TuiDashboardShortcut.Refresh,
+            Terminal.Gui.Drivers.KeyCode.F6 => TuiDashboardShortcut.FocusDisks,
+            Terminal.Gui.Drivers.KeyCode.F2 => TuiDashboardShortcut.ToggleTheme,
             Terminal.Gui.Drivers.KeyCode.Esc => TuiDashboardShortcut.Exit,
             _ => TuiDashboardShortcut.None
         };
@@ -193,6 +197,25 @@ public static class TuiDashboardModel
 
         context.Selection.SelectedDisk = drive;
         context.Selection.SelectedDiskDisplayName = drive.Name;
+    }
+
+    /// <summary>
+    /// Resolves the disk row to preselect from the shared selection so returning from a
+    /// screen (or refreshing the inventory) keeps the operator's chosen disk.
+    /// </summary>
+    public static int ResolveSelectedDiskIndex(IReadOnlyList<CoreDriveInfo> drives, string? selectedPath)
+    {
+        ArgumentNullException.ThrowIfNull(drives);
+        if (drives.Count == 0) return -1;
+        if (!string.IsNullOrWhiteSpace(selectedPath))
+        {
+            for (int i = 0; i < drives.Count; i++)
+            {
+                if (string.Equals(drives[i].Path, selectedPath, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+        }
+        return 0;
     }
 
     public static TuiDashboardState Create(
@@ -406,11 +429,19 @@ public static class TuiGuiDashboard
             .Select(item => new TuiCommandPaletteEntry(item.Id, item.Label))
             .ToArray();
         IReadOnlyList<TuiCommandPaletteEntry> currentNavigation = allNavigation;
+        var searchLabel = new Label
+        {
+            Text = context.L("Common.Search") + ":",
+            X = 0, Y = 1, Width = 8, Height = 1
+        };
+        int navigationColumns = wide
+            ? TuiDashboardLayout.ComputeColumns(context.Io.Width).NavigationColumns
+            : Math.Max(TuiDashboardLayout.MinimumWidth, context.Io.Width);
         var searchField = new TextField
         {
-            Title = context.L("Tui.Dashboard.Search"),
-            X = 0, Y = 1,
-            Width = navWidth,
+            X = Pos.Right(searchLabel) + 1,
+            Y = 1,
+            Width = Dim.Absolute(Math.Max(5, navigationColumns - 10)),
             Height = 1,
             CanFocus = true
         };
@@ -419,11 +450,12 @@ public static class TuiGuiDashboard
             Title = context.L("Tui.Dashboard.Navigation"),
             X = 0, Y = 2,
             Width = navWidth,
-            Height = wide ? Dim.Fill(3) : Dim.Percent(35),
+            Height = wide ? Dim.Fill(8) : Dim.Absolute(6),
             CanFocus = true
         };
         navigation.SetSource(new ObservableCollection<string>(allNavigation.Select(item => item.Label)));
         navigation.SelectedItem = 0;
+        window.Add(searchLabel);
         window.Add(searchField);
         window.Add(navigation);
 
@@ -433,20 +465,15 @@ public static class TuiGuiDashboard
         {
             Title = context.L("Tui.Dashboard.Disks"),
             X = contentX, Y = contentY,
-            Width = wide ? Dim.Fill() : Dim.Fill(),
-            Height = wide ? Dim.Fill(2) : Dim.Fill(5),
-            CanFocus = false
+            Width = Dim.Fill(),
+            Height = wide ? Dim.Fill(7) : Dim.Fill(14),
+            CanFocus = true
         };
         window.Add(content);
 
-        // FrameView does not inset its children on Terminal.Gui 2.x; keep all
-        // dashboard content 1 cell inside the frame so list/detail text cannot
-        // overwrite the border glyphs.
-        var contentBody = new View
-        {
-            X = 1, Y = 1, Width = Dim.Fill(2), Height = Dim.Fill(2)
-        };
-        content.Add(contentBody);
+        // Single-line frame with a focusable parent so the disk list can be reached
+        // by keyboard (F6/Tab) as well as by mouse.
+        var contentBody = TuiGuiLayout.CreateBody(content);
 
         var diskList = new ListView
         {
@@ -456,6 +483,8 @@ public static class TuiGuiDashboard
             CanFocus = true
         };
         var currentDrives = state.Drives;
+        string? initialSelectionPath = context.Selection.SelectedDisk?.Path;
+        bool initializingDiskList = false;
         var detail = new Label
         {
             X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(43),
@@ -479,6 +508,20 @@ public static class TuiGuiDashboard
         CancellationTokenSource? smartCts = null;
         void UpdateDetail()
         {
+            if (diskList.SelectedItem is null && currentDrives.Count > 0)
+            {
+                int preferred = TuiDashboardModel.ResolveSelectedDiskIndex(
+                    currentDrives, context.Selection.SelectedDisk?.Path ?? initialSelectionPath);
+                initializingDiskList = true;
+                try
+                {
+                    diskList.SelectedItem = preferred >= 0 ? preferred : 0;
+                }
+                finally
+                {
+                    initializingDiskList = false;
+                }
+            }
             var index = diskList.SelectedItem;
             var drive = index is >= 0 && index < currentDrives.Count
                 ? currentDrives[index.Value]
@@ -521,7 +564,7 @@ public static class TuiGuiDashboard
                 }
             });
         }
-        void SetDiskRows(IReadOnlyList<TuiDashboardDisk> rows)
+        void SetDiskRows(IReadOnlyList<TuiDashboardDisk> rows, string? preferredPath)
         {
             var sep = TuiDashboardFormats.Separator(TuiThemeManager.SupportsUnicode);
             var items = rows.Count == 0
@@ -529,16 +572,54 @@ public static class TuiGuiDashboard
                 : new ObservableCollection<string>(rows.Select(row =>
                     $"{row.Name}{sep}{row.Path}{sep}{row.Capacity}{sep}{row.Serial}" +
                     (string.IsNullOrEmpty(row.Flags) ? "" : $"{sep}{row.Flags}")));
-            diskList.SetSource(items);
-            diskList.SelectedItem = rows.Count == 0 ? null : 0;
+            initializingDiskList = true;
+            try
+            {
+                diskList.SetSource(items);
+                int index = rows.Count == 0
+                    ? -1
+                    : TuiDashboardModel.ResolveSelectedDiskIndex(currentDrives, preferredPath);
+                diskList.SelectedItem = index >= 0 ? index : null;
+            }
+            finally
+            {
+                initializingDiskList = false;
+            }
         }
-        SetDiskRows(state.Rows);
-        diskList.ValueChanged += (_, _) => UpdateDetail();
+        SetDiskRows(state.Rows, initialSelectionPath);
+        diskList.ValueChanged += (_, _) =>
+        {
+            if (!initializingDiskList)
+                UpdateDetail();
+        };
         UpdateDetail();
         contentBody.Add(diskList);
         contentBody.Add(detail);
         contentBody.Add(activityLabel);
         contentBody.Add(chartLabel);
+        // Re-apply the shared selection after the first layout pass; ListView may
+        // normalise its SelectedItem while being attached to the window.
+        window.Initialized += (_, _) =>
+        {
+            if (currentDrives.Count == 0)
+                return;
+            int preferred = TuiDashboardModel.ResolveSelectedDiskIndex(
+                currentDrives, context.Selection.SelectedDisk?.Path ?? initialSelectionPath);
+            if (preferred >= 0 && diskList.SelectedItem != preferred)
+            {
+                initializingDiskList = true;
+                try
+                {
+                    diskList.SelectedItem = preferred;
+                }
+                finally
+                {
+                    initializingDiskList = false;
+                }
+            }
+            UpdateDetail();
+            app.LayoutAndDraw();
+        };
         app.AddTimeout(TimeSpan.FromSeconds(1), () =>
         {
             activityLabel.Text = TuiDashboardModel.FormatActivity(TuiMeasurementActivityTracker.Current, context);
@@ -552,14 +633,26 @@ public static class TuiGuiDashboard
         var actions = new FrameView
         {
             Title = context.L("Tui.Dashboard.Actions"),
-            X = 0, Y = Pos.Bottom(content), Width = Dim.Fill(), Height = 4
+            X = 0, Y = Pos.AnchorEnd(6), Width = Dim.Fill(), Height = 6
         };
         window.Add(actions);
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
+        var hintLabel = new Label
+        {
+            X = 1, Y = 1, Width = Dim.Fill(2), Height = 1,
+            Text = context.L("Tui.Dashboard.Hint")
+        };
+        var keysHintLabel = new Label
+        {
+            X = 1, Y = 2, Width = Dim.Fill(2), Height = 1,
+            Text = context.L("Tui.Dashboard.HintKeys")
+        };
+        actionsBody.Add(hintLabel, keysHintLabel);
 
         void OpenSelected()
         {
             var index = navigation.SelectedItem ?? 0;
-            if (index >= 0 && index < currentNavigation.Count)
+            if (currentNavigation.Count > 0 && index >= 0 && index < currentNavigation.Count)
                 chooseScreen(currentNavigation[index].Id);
         }
 
@@ -593,7 +686,7 @@ public static class TuiGuiDashboard
             Text = context.L("Tui.Dashboard.Theme"),
             X = Pos.Right(refreshButton) + 1, Y = 0
         };
-        themeButton.Accepted += (_, _) =>
+        void CycleTheme()
         {
             var next = TuiThemeManager.Current switch
             {
@@ -610,28 +703,28 @@ public static class TuiGuiDashboard
             };
             if (context.GetService<ISettingsService>() is { } themeSettings)
                 _ = themeSettings.SetTuiThemeAsync(setting);
-            var colors = TuiGuiTheme.FromTheme(next, TuiThemeManager.ColorMode);
-            window.SetScheme(TuiGuiTheme.ToTerminalScheme(colors));
+            TuiGuiLayout.ApplyTheme(window, app);
             header.Text = context.L("Tui.Dashboard.Header", context.SystemInfo.OsName,
                 context.SystemInfo.RuntimeInfo, next.ToString());
             app.LayoutAndDraw(true);
-        };
+        }
+        themeButton.Accepted += (_, _) => CycleTheme();
         var exitButton = new Button
         {
             Text = context.L("Tui.Dashboard.Exit"),
             X = Pos.Right(themeButton) + 1, Y = 0
         };
         exitButton.Accepted += (_, _) => exit();
-        actions.Add(openButton, refreshButton, themeButton, exitButton);
+        actionsBody.Add(openButton, refreshButton, themeButton, exitButton);
 
         var statusDot = TuiDashboardFormats.StatusDot(TuiThemeManager.SupportsUnicode);
         var statusSep = TuiThemeManager.SupportsUnicode ? "   ·   " : "   |   ";
         var statusLabel = new Label
         {
             Text = statusDot + " " + state.Status + statusSep + state.StatusDetail,
-            X = 1, Y = Pos.Bottom(actions), Width = Dim.Fill(1), Height = 1
+            X = 1, Y = 3, Width = Dim.Fill(2), Height = 1
         };
-        window.Add(statusLabel);
+        actionsBody.Add(statusLabel);
         refreshButton.Accepted += (_, _) => RefreshAsync();
         window.KeyDown += (_, key) =>
         {
@@ -650,6 +743,15 @@ public static class TuiGuiDashboard
                     searchField.SetFocus();
                     app.LayoutAndDraw();
                     break;
+                case TuiDashboardShortcut.FocusDisks:
+                    key.Handled = true;
+                    diskList.SetFocus();
+                    app.LayoutAndDraw();
+                    break;
+                case TuiDashboardShortcut.ToggleTheme:
+                    key.Handled = true;
+                    CycleTheme();
+                    break;
             }
         };
 
@@ -665,12 +767,16 @@ public static class TuiGuiDashboard
                     var refreshed = await context.DiskCache.GetDrivesAsync(true).ConfigureAwait(false);
                     app.Invoke(() =>
                     {
+                        var preferredPath = context.Selection.SelectedDisk?.Path
+                            ?? (diskList.SelectedItem is int idx && idx >= 0 && idx < currentDrives.Count
+                                ? currentDrives[idx].Path
+                                : null);
                         var next = TuiDashboardModel.Create(context, refreshed,
                             refreshed.Count == 0 ? context.L("Tui.Dashboard.Empty")
                                 : context.L("Tui.Dashboard.Loaded", refreshed.Count),
                             TuiThemeManager.SupportsUnicode);
                         currentDrives = next.Drives;
-                        SetDiskRows(next.Rows);
+                        SetDiskRows(next.Rows, preferredPath);
                         UpdateDetail();
                         statusLabel.Text = statusDot + " " + next.Status + statusSep + next.StatusDetail;
                         app.LayoutAndDraw();
