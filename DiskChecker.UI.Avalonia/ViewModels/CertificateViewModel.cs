@@ -1254,7 +1254,16 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
             }
          }
 
-         if(_selectedSession == null && _selectedDiskService.SelectedTestSessionId.HasValue)
+         // A persisted certificate must never borrow the previously selected test
+         // session of another measurement or disk.
+         if(selectedCert != null && _selectedSession != null &&
+            (_selectedSession.DiskCardId != selectedCert.DiskCardId ||
+             (selectedCert.TestSessionId > 0 && _selectedSession.Id != selectedCert.TestSessionId)))
+         {
+            _selectedSession = null;
+         }
+
+         if(_selectedSession == null && selectedCert == null && _selectedDiskService.SelectedTestSessionId.HasValue)
          {
             StatusMessage = L.Get("CertificateView.Status.LoadingTestDetail");
             _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(_selectedDiskService.SelectedTestSessionId.Value);
@@ -1352,9 +1361,11 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
 
             if(_selectedSession == null)
             {
-               int? initialSessionId = _selectedDiskService.SelectedTestSessionId
-                   ?? (latestCert.TestSessionId > 0 ? latestCert.TestSessionId : (int?)null)
-                   ?? AvailableSessions.FirstOrDefault()?.Id;
+               int? initialSessionId = latestCert.TestSessionId > 0
+                   ? latestCert.TestSessionId
+                   : selectedCert == null
+                       ? _selectedDiskService.SelectedTestSessionId ?? AvailableSessions.FirstOrDefault()?.Id
+                       : null;
 
                if(initialSessionId.HasValue)
                {
@@ -1490,7 +1501,10 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
       }
 
       var sessionId = certificate.TestSessionId;
-      if(sessionId <= 0 && _selectedDiskService.SelectedTestSessionId.HasValue)
+      // Only an unsaved preview may borrow the currently selected session.
+      // A persisted certificate without a linked session must not show or
+      // export another measurement's speed/seek graph.
+      if(sessionId <= 0 && certificate.Id <= 0 && _selectedDiskService.SelectedTestSessionId.HasValue)
       {
          sessionId = _selectedDiskService.SelectedTestSessionId.Value;
       }
