@@ -9,6 +9,29 @@ namespace DiskChecker.Tui.Tests;
 
 public sealed class TuiSurfaceNativeTests
 {
+    [Fact]
+    public async Task WriteVerifySeparatesReadBackSamplesEvenBelowTheSamplingInterval()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            const int size = 8192;
+            var options = new TuiSurfaceTestOptions(TuiSurfaceOperation.WriteVerify,
+                BlockSizeBytes: 4096, SampleIntervalBlocks: 64);
+            var report = await TuiSurfaceTestRunner.RunAsync(path, size, options, null,
+                TestContext.Current.CancellationToken);
+
+            Assert.True(report.Completed, report.FailureMessage);
+            Assert.Collection(report.Samples,
+                write => { Assert.Equal("Write", write.Phase); Assert.Equal(size, write.OffsetBytes); },
+                read => { Assert.Equal("Read", read.Phase); Assert.Equal(size, read.OffsetBytes); });
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static CoreDriveInfo Disk() => new()
     {
         Name = "Synthetic SSD", Path = "/dev/synth0", TotalSize = 10L * 1024 * 1024 * 1024,

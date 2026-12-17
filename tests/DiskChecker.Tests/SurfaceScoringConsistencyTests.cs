@@ -168,6 +168,23 @@ public sealed class SurfaceScoringConsistencyTests
             Assert.Empty(session.WriteSamples);
             Assert.Empty(session.ReadSamples);
             Assert.Empty(session.TemperatureSamples);
+
+            db.ChangeTracker.Clear();
+            var repository = new DiskCardRepository(db);
+            var (writes, reads) = await repository.GetSpeedSampleSeriesAsync(session.Id);
+            Assert.Empty(writes);
+            Assert.Collection(reads,
+                first => { Assert.Equal(90, first.SpeedMBps); Assert.Equal(10, first.ProgressPercent); },
+                last => { Assert.Equal(80, last.SpeedMBps); Assert.Equal(60, last.ProgressPercent); });
+            var temperatures = await repository.GetTemperatureSampleSeriesAsync(session.Id);
+            Assert.Equal(2, temperatures.Count);
+            Assert.All(temperatures, sample => Assert.Equal(41, sample.TemperatureCelsius));
+            var preview = await repository.GetSpeedSampleSeriesDownsampledAsync(
+                session.Id, 1, TestContext.Current.CancellationToken);
+            Assert.Single(preview.ReadSamples);
+            Assert.Single(await repository.GetTemperatureSampleSeriesDownsampledAsync(
+                session.Id, 1, TestContext.Current.CancellationToken));
+            Assert.Equal(legacy.Id, session.SessionId);
         }
         finally
         {

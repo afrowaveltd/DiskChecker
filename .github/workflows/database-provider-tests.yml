@@ -52,6 +52,27 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Scaffold provider baselines for review
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet tool install --tool-path "$RUNNER_TEMP/ef" dotnet-ef --version 10.0.9
+          dotnet build DiskChecker.Infrastructure -c Release
+          for provider in PostgreSql SqlServer Sqlite; do
+            context="${provider}MigrationContext"
+            dir="Persistence/Migrations/$provider"
+            if [[ "$provider" == Sqlite ]]; then context=DiskCheckerDbContext; dir=Persistence/Migrations; fi
+            "$RUNNER_TEMP/ef/dotnet-ef" migrations add SurfaceChartMetadata --project DiskChecker.Infrastructure --context "$context" --output-dir "$dir" --configuration Release --no-build
+          done
+      - name: Save generated migration source for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: surface-chart-migrations
+          path: |
+            DiskChecker.Infrastructure/Persistence/Migrations/**/*_SurfaceChartMetadata*.cs
+            DiskChecker.Infrastructure/Persistence/Migrations/**/*ModelSnapshot.cs
+          if-no-files-found: error
+          retention-days: 1
       - name: Wait for SQL Server
         shell: bash
         run: |
@@ -64,6 +85,11 @@ jobs:
           done
           echo "SQL Server did not become ready" >&2
           exit 1
+      - name: Exercise review regressions on synthetic data
+        run: |
+          dotnet test tests/DiskChecker.Tui.Tests/DiskChecker.Tui.Tests.csproj -c Release --filter "FullyQualifiedName~WriteVerifySeparatesReadBackSamples" || tui_status=$?
+          dotnet test tests/DiskChecker.Tests/DiskChecker.Tests.csproj -c Release --filter "FullyQualifiedName~PartitionRecheckUsesConfirmedCapacity|FullyQualifiedName~LegacySurfaceRecord_AndCardSession" || core_status=$?
+          exit $(( ${tui_status:-0} + ${core_status:-0} ))
       - name: Run live PostgreSQL and SQL Server integration tests
         env:
           DISKCHECKER_TEST_POSTGRES: "Host=127.0.0.1;Port=5432;Database=diskchecker_test;Username=diskchecker;Password=diskchecker_test_only;Include Error Detail=false"

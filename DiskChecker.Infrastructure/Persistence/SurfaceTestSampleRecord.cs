@@ -16,6 +16,12 @@ public class SurfaceTestSampleRecord
     public long BlockSizeBytes { get; set; }
     public DateTime? TimestampUtc { get; set; }
 
+    // Older rows predate the link between the test and its session.
+    public int? SequenceIndex { get; set; }
+    public string? Phase { get; set; }
+    public double? ProgressPercent { get; set; }
+    public long? ElapsedTicks { get; set; }
+
     // Navigation property
     public TestRecord Test { get; set; } = null!;
 }

@@ -30,6 +30,27 @@ public sealed class LinuxTargetIdentityTests
             return Task.FromResult(new CommandExecutionResult(1, "", "unexpected"));
         };
 
+    [Theory]
+    [InlineData(Capacity, true)]
+    [InlineData(Capacity * 2, false)]
+    public async Task PartitionRecheckUsesConfirmedCapacityAndFreshEnumeration(long actualSize, bool matches)
+    {
+        const string path = "/dev/sdz";
+        var detection = Substitute.For<IDiskDetectionService>();
+        detection.GetDrivesAsync(Arg.Any<CancellationToken>()).Returns(
+            Task.FromResult<IReadOnlyList<CoreDriveInfo>>(new List<CoreDriveInfo>
+            {
+                new() { Path = "/dev/sda", IsPhysical = true, IsSystemDisk = true, SerialNumber = "SYS-SYNTHETIC-01" },
+                new() { Path = path, IsPhysical = true, IsReady = true, TotalSize = actualSize }
+            }));
+        var service = new LinuxDiskSanitizationService(diskDetection: detection);
+        var target = new SanitizationTargetIdentity(path, Capacity, "", UseEliminationIdentity: true);
+        var error = await service.VerifyExpectedTargetAsync(
+            path, 0, target, TestContext.Current.CancellationToken, checkCapacity: false);
+        if (matches) Assert.Null(error);
+        else Assert.NotNull(error);
+    }
+
     [Fact]
     public async Task VerifyExpectedTarget_AcceptsMatchingFreshOsIdentity()
     {
