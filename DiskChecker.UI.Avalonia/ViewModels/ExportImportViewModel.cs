@@ -57,7 +57,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         CreateLocalBackupCommand.NotifyCanExecuteChanged();
         RestoreLocalBackupCommand.NotifyCanExecuteChanged();
     }
-    [ObservableProperty] private string _statusMessage = "Připraven k exportu/importu";
+    [ObservableProperty] private string _statusMessage = string.Empty;
 
     // Export
     [ObservableProperty] private ExportScope _exportScope = ExportScope.All;
@@ -121,6 +121,8 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         _backupService = backupService;
         _settingsService = settingsService;
 
+        StatusMessage = L.Get("ExportImport.Ui.StatusReady");
+
         ExportCommand = new AsyncRelayCommand(ExecuteExportAsync, () => !IsNavigationBlocked);
         ImportCommand = new AsyncRelayCommand(ExecuteImportAsync, () => !IsNavigationBlocked);
         CancelCommand = new RelayCommand(CancelOperation);
@@ -143,7 +145,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
     private async Task InitializeAsync()
     {
         await LoadDisksAsync();
-        StatusMessage = $"Připraveno. {AvailableDisks.Count} disků v databázi.";
+        StatusMessage = L.Get("ExportImport.Ui.StatusReadyCount", AvailableDisks.Count);
     }
 
     private async Task LoadDisksAsync()
@@ -157,7 +159,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         }
         catch (Exception ex)
         {
-            await _dialogService.ShowErrorAsync("Chyba", $"Nepodařilo se načíst disky: {ex.Message}");
+            await _dialogService.ShowErrorAsync(L.Get("ExportImport.Ui.ErrorTitle"), L.Get("ExportImport.Ui.LoadDisksFailed", ex.Message));
         }
     }
 
@@ -212,12 +214,12 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
 
             var file = await topLevel.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Uložit export dat",
+                Title = L.Get("ExportImport.Ui.SaveExportDialogTitle"),
                 SuggestedFileName = defaultFile,
                 DefaultExtension = ".json",
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType("JSON soubor") { Patterns = new[] { "*.json" } }
+                    new FilePickerFileType(L.Get("ExportImport.Ui.JsonFileType")) { Patterns = new[] { "*.json" } }
                 },
                 SuggestedStartLocation = await topLevel.StorageProvider.TryGetFolderFromPathAsync(defaultDir)
             });
@@ -230,7 +232,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         }
         catch (Exception ex)
         {
-            _log.Add($"[CHYBA] Výběr cesty exportu: {ex.Message}");
+            _log.Add(L.Get("ExportImport.Ui.LogExportPathError", ex.Message));
         }
     }
 
@@ -246,11 +248,11 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
 
             var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Vybrat soubor pro import",
+                Title = L.Get("ExportImport.Ui.SelectImportFileDialogTitle"),
                 AllowMultiple = false,
                 FileTypeFilter = new[]
                 {
-                    new FilePickerFileType("JSON soubor") { Patterns = new[] { "*.json" } }
+                    new FilePickerFileType(L.Get("ExportImport.Ui.JsonFileType")) { Patterns = new[] { "*.json" } }
                 }
             });
 
@@ -263,7 +265,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         }
         catch (Exception ex)
         {
-            _log.Add($"[CHYBA] Výběr souboru pro import: {ex.Message}");
+            _log.Add(L.Get("ExportImport.Ui.LogImportFileError", ex.Message));
         }
     }
 
@@ -271,7 +273,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
     {
         if (string.IsNullOrEmpty(ImportFilePath) || !File.Exists(ImportFilePath))
         {
-            ImportPreviewText = "Soubor neexistuje.";
+            ImportPreviewText = L.Get("ExportImport.Ui.FileNotFoundPreview");
             return;
         }
 
@@ -280,22 +282,23 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
             var meta = await _exportImportService.PeekMetadataAsync(ImportFilePath);
             if (meta == null)
             {
-                ImportPreviewText = "❌ Neplatný exportní soubor nebo chybí metadata.";
+                ImportPreviewText = L.Get("ExportImport.Ui.InvalidExportFile");
                 return;
             }
 
-            ImportPreviewText =
-                $"📦 Verze: {meta.Version}\n" +
-                $"📅 Exportováno: {meta.ExportedAt.ToLocalTime():dd.MM.yyyy HH:mm}\n" +
-                $"💿 Disky: {meta.DiskCount}\n" +
-                $"🧪 Test session: {meta.TestSessionCount}\n" +
-                $"📜 Certifikáty: {meta.CertificateCount}\n" +
-                $"📏 Velikost: {FormatBytes(meta.TotalSizeBytes)}\n" +
-                $"🎯 Rozsah: {meta.Scope}";
+            ImportPreviewText = L.Get(
+                "ExportImport.Ui.PreviewFormat",
+                meta.Version,
+                meta.ExportedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
+                meta.DiskCount,
+                meta.TestSessionCount,
+                meta.CertificateCount,
+                FormatBytes(meta.TotalSizeBytes),
+                meta.Scope);
         }
         catch (Exception ex)
         {
-            ImportPreviewText = $"❌ Chyba při čtení: {ex.Message}";
+            ImportPreviewText = L.Get("ExportImport.Ui.PreviewReadError", ex.Message);
         }
     }
 
@@ -305,30 +308,35 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
 
         if (string.IsNullOrEmpty(ExportFilePath))
         {
-            await _dialogService.ShowErrorAsync("Chyba", "Nejprve vyberte cílový soubor.");
+            await _dialogService.ShowErrorAsync(L.Get("ExportImport.Ui.ErrorTitle"), L.Get("ExportImport.Ui.SelectExportFileFirst"));
             return;
         }
 
         if (ExportScope == ExportScope.SelectedDisks && SelectedDisks.Count == 0)
         {
-            await _dialogService.ShowErrorAsync("Chyba", "Vyberte alespoň jeden disk k exportu.");
+            await _dialogService.ShowErrorAsync(L.Get("ExportImport.Ui.ErrorTitle"), L.Get("ExportImport.Ui.SelectAtLeastOneDisk"));
             return;
         }
 
+        var scopeText = ExportScope switch
+        {
+            ExportScope.All => L.Get("ExportImport.Ui.ScopeAll"),
+            ExportScope.MeasurementsAndDisks => L.Get("ExportImport.Ui.ScopeMeasurementsAndDisks"),
+            ExportScope.SelectedDisks => L.Get("ExportImport.Ui.ScopeSelectedDisks", SelectedDisks.Count),
+            _ => "?"
+        };
         var confirmed = await _dialogService.ShowConfirmationAsync(
-            "Potvrzení exportu",
-            $"Exportovat data do:\n{ExportFilePath}\n\n" +
-            $"Rozsah: {ExportScope switch { ExportScope.All => "Souhrny měření, disky a certifikáty", ExportScope.MeasurementsAndDisks => "Pouze měření a disky", ExportScope.SelectedDisks => $"Vybrané disky ({SelectedDisks.Count})", _ => "?" }}\n\n" +
-            "Pokračovat?");
+            L.Get("ExportImport.Ui.ExportConfirmTitle"),
+            L.Get("ExportImport.Ui.ExportConfirmMessage", ExportFilePath, scopeText));
 
         if (!confirmed) return;
 
         _operationCts = new CancellationTokenSource();
         Phase = ExportImportPhase.Exporting;
-        StatusMessage = "Probíhá export...";
+        StatusMessage = L.Get("ExportImport.Ui.StatusExporting");
         ExportProgress = 0;
         _log.Clear();
-        _log.Add($"[{DateTime.Now:HH:mm:ss}] Zahajuji export...");
+        _log.Add(L.Get("ExportImport.Ui.LogExportStarting", DateTime.Now.ToString("HH:mm:ss")));
 
         try
         {
@@ -340,26 +348,26 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
                 _exportImportService.ExportAsync(ExportFilePath, ExportScope, selectedIds, _operationCts.Token));
 
             ExportProgress = 100;
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] Export dokončen: {result}");
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] Velikost souboru: {FormatBytes(new FileInfo(result).Length)}");
+            _log.Add(L.Get("ExportImport.Ui.LogExportCompleted", DateTime.Now.ToString("HH:mm:ss"), result));
+            _log.Add(L.Get("ExportImport.Ui.LogFileSize", DateTime.Now.ToString("HH:mm:ss"), FormatBytes(new FileInfo(result).Length)));
 
             Phase = ExportImportPhase.Completed;
-            StatusMessage = "✅ Export dokončen!";
-            ResultText = $"Export úspěšně dokončen.\nSoubor: {result}\nVelikost: {FormatBytes(new FileInfo(result).Length)}";
+            StatusMessage = L.Get("ExportImport.Ui.StatusExportCompleted");
+            ResultText = L.Get("ExportImport.Ui.ExportResult", result, FormatBytes(new FileInfo(result).Length));
             IsResultSuccess = true;
         }
         catch (OperationCanceledException)
         {
             Phase = ExportImportPhase.Idle;
-            StatusMessage = "Export zrušen.";
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] Export zrušen.");
+            StatusMessage = L.Get("ExportImport.Ui.StatusExportCancelled");
+            _log.Add(L.Get("ExportImport.Ui.LogExportCancelled", DateTime.Now.ToString("HH:mm:ss")));
         }
         catch (Exception ex)
         {
             Phase = ExportImportPhase.Failed;
-            StatusMessage = $"❌ Export selhal: {ex.Message}";
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] CHYBA: {ex.Message}");
-            ResultText = $"Export selhal: {ex.Message}";
+            StatusMessage = L.Get("ExportImport.Ui.StatusExportFailed", ex.Message);
+            _log.Add(L.Get("ExportImport.Ui.LogError", DateTime.Now.ToString("HH:mm:ss"), ex.Message));
+            ResultText = L.Get("ExportImport.Ui.ExportFailedResult", ex.Message);
             IsResultSuccess = false;
         }
         finally
@@ -377,28 +385,26 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
 
         if (string.IsNullOrEmpty(ImportFilePath) || !File.Exists(ImportFilePath))
         {
-            await _dialogService.ShowErrorAsync("Chyba", "Nejprve vyberte platný soubor pro import.");
+            await _dialogService.ShowErrorAsync(L.Get("ExportImport.Ui.ErrorTitle"), L.Get("ExportImport.Ui.SelectValidImportFile"));
             return;
         }
 
-        var modeText = ImportMode == ImportMode.Replace ? "aktualizovat metadata disků a doplnit chybějící měření" : "přidat nová data (zachovat existující)";
+        var modeText = ImportMode == ImportMode.Replace
+            ? L.Get("ExportImport.Ui.ImportModeReplaceText")
+            : L.Get("ExportImport.Ui.ImportModeAddText");
         var confirmed = await _dialogService.ShowConfirmationAsync(
-            "Potvrzení importu",
-            $"Importovat data z:\n{ImportFilePath}\n\n" +
-            $"Režim: {modeText}\n\n" +
-            "⚠️ Import může přepsat existující data!\n\n" +
-            "Doporučujeme před importem provést zálohu databáze.\n\n" +
-            "Pokračovat?");
+            L.Get("ExportImport.Ui.ImportConfirmTitle"),
+            L.Get("ExportImport.Ui.ImportConfirmMessage", ImportFilePath, modeText));
 
         if (!confirmed) return;
 
         _operationCts = new CancellationTokenSource();
         Phase = ExportImportPhase.Importing;
-        StatusMessage = "Probíhá import...";
+        StatusMessage = L.Get("ExportImport.Ui.StatusImporting");
         ImportProgress = 0;
         _log.Clear();
-        _log.Add($"[{DateTime.Now:HH:mm:ss}] Zahajuji import...");
-        _log.Add($"[{DateTime.Now:HH:mm:ss}] Režim: {modeText}");
+        _log.Add(L.Get("ExportImport.Ui.LogImportStarting", DateTime.Now.ToString("HH:mm:ss")));
+        _log.Add(L.Get("ExportImport.Ui.LogImportMode", DateTime.Now.ToString("HH:mm:ss"), modeText));
 
         try
         {
@@ -409,28 +415,31 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
 
             if (result.Success)
             {
-                _log.Add($"[{DateTime.Now:HH:mm:ss}] Import dokončen.");
-                _log.Add($"  Disky importováno: {result.DisksImported}");
-                _log.Add($"  Disky přeskočeno: {result.DisksSkipped}");
-                _log.Add($"  Test session importováno: {result.TestSessionsImported}");
-                _log.Add($"  Test session přeskočeno: {result.TestSessionsSkipped}");
-                _log.Add($"  Certifikáty importováno: {result.CertificatesImported}");
-                _log.Add($"  Certifikáty přeskočeno: {result.CertificatesSkipped}");
+                _log.Add(L.Get("ExportImport.Ui.LogImportCompleted", DateTime.Now.ToString("HH:mm:ss")));
+                _log.Add(L.Get("ExportImport.Ui.LogDisksImported", result.DisksImported));
+                _log.Add(L.Get("ExportImport.Ui.LogDisksSkipped", result.DisksSkipped));
+                _log.Add(L.Get("ExportImport.Ui.LogTestSessionsImported", result.TestSessionsImported));
+                _log.Add(L.Get("ExportImport.Ui.LogTestSessionsSkipped", result.TestSessionsSkipped));
+                _log.Add(L.Get("ExportImport.Ui.LogCertificatesImported", result.CertificatesImported));
+                _log.Add(L.Get("ExportImport.Ui.LogCertificatesSkipped", result.CertificatesSkipped));
 
                 if (result.Warnings.Count > 0)
                 {
-                    _log.Add("  Varování:");
+                    _log.Add(L.Get("ExportImport.Ui.LogWarningsHeader"));
                     foreach (var w in result.Warnings)
-                        _log.Add($"    ⚠ {w}");
+                        _log.Add(L.Get("ExportImport.Ui.LogWarningEntry", w));
                 }
 
                 Phase = ExportImportPhase.Completed;
-                StatusMessage = "✅ Import dokončen!";
-                ResultText =
-                    $"✅ Import úspěšně dokončen.\n\n" +
-                    $"💿 Disky: {result.DisksImported} importováno, {result.DisksSkipped} přeskočeno\n" +
-                    $"🧪 Testy: {result.TestSessionsImported} importováno, {result.TestSessionsSkipped} přeskočeno\n" +
-                    $"📜 Certifikáty: {result.CertificatesImported} importováno, {result.CertificatesSkipped} přeskočeno";
+                StatusMessage = L.Get("ExportImport.Ui.StatusImportCompleted");
+                ResultText = L.Get(
+                    "ExportImport.Ui.ImportResult",
+                    result.DisksImported,
+                    result.DisksSkipped,
+                    result.TestSessionsImported,
+                    result.TestSessionsSkipped,
+                    result.CertificatesImported,
+                    result.CertificatesSkipped);
                 IsResultSuccess = true;
 
                 // Znovu načíst seznam disků
@@ -438,25 +447,25 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
             }
             else
             {
-                _log.Add($"[{DateTime.Now:HH:mm:ss}] Import selhal: {result.ErrorMessage}");
+                _log.Add(L.Get("ExportImport.Ui.LogImportFailed", DateTime.Now.ToString("HH:mm:ss"), result.ErrorMessage ?? string.Empty));
                 Phase = ExportImportPhase.Failed;
-                StatusMessage = $"❌ Import selhal";
-                ResultText = $"Import selhal: {result.ErrorMessage}";
+                StatusMessage = L.Get("ExportImport.Ui.StatusImportFailed");
+                ResultText = L.Get("ExportImport.Ui.ImportFailedResult", result.ErrorMessage ?? string.Empty);
                 IsResultSuccess = false;
             }
         }
         catch (OperationCanceledException)
         {
             Phase = ExportImportPhase.Idle;
-            StatusMessage = "Import zrušen.";
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] Import zrušen.");
+            StatusMessage = L.Get("ExportImport.Ui.StatusImportCancelled");
+            _log.Add(L.Get("ExportImport.Ui.LogImportCancelled", DateTime.Now.ToString("HH:mm:ss")));
         }
         catch (Exception ex)
         {
             Phase = ExportImportPhase.Failed;
-            StatusMessage = $"❌ Import selhal: {ex.Message}";
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] CHYBA: {ex.Message}");
-            ResultText = $"Import selhal: {ex.Message}";
+            StatusMessage = L.Get("ExportImport.Ui.StatusImportFailedWithError", ex.Message);
+            _log.Add(L.Get("ExportImport.Ui.LogError", DateTime.Now.ToString("HH:mm:ss"), ex.Message));
+            ResultText = L.Get("ExportImport.Ui.ImportFailedResult", ex.Message);
             IsResultSuccess = false;
         }
         finally
@@ -471,14 +480,14 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
     private void CancelOperation()
     {
         _operationCts?.Cancel();
-        StatusMessage = "Přerušuji operaci...";
+        StatusMessage = L.Get("ExportImport.Ui.StatusCancelling");
     }
 
     private void GoBack()
     {
         if (IsNavigationBlocked)
         {
-            _ = _dialogService.ShowErrorAsync("Operace běží", "Nelze opustit stránku během probíhající operace.");
+            _ = _dialogService.ShowErrorAsync(L.Get("ExportImport.Ui.OperationRunning"), L.Get("ExportImport.Ui.CannotLeaveDuringOperation"));
             return;
         }
         _navigationService.NavigateTo<SettingsViewModel>();
@@ -496,7 +505,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
 
             var dir = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Vybrat složku pro zálohu",
+                Title = L.Get("ExportImport.Ui.SelectBackupFolderDialogTitle"),
                 AllowMultiple = false
             });
 
@@ -508,7 +517,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         }
         catch (Exception ex)
         {
-            _log.Add($"[CHYBA] Výběr cesty zálohy: {ex.Message}");
+            _log.Add(L.Get("ExportImport.Ui.LogBackupPathError", ex.Message));
         }
     }
 
@@ -520,32 +529,31 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
             ? string.Empty
             : BackupPath;
 
+        var destinationText = string.IsNullOrEmpty(destPath)
+            ? L.Get("ExportImport.Ui.BackupDefaultDirectory")
+            : L.Get("ExportImport.Ui.BackupDestination", destPath);
         var confirmed = await _dialogService.ShowConfirmationAsync(
-            "Potvrzení zálohy",
-            "Vytvořit lokální zálohu databáze?\n\n" +
-            (string.IsNullOrEmpty(destPath)
-                ? "Použije se výchozí adresář záloh."
-                : $"Cíl: {destPath}") +
-            "\n\nZáloha obsahuje databázi a nastavení aplikace.");
+            L.Get("ExportImport.Ui.BackupConfirmTitle"),
+            L.Get("ExportImport.Ui.BackupConfirmMessage", destinationText));
 
         if (!confirmed) return;
 
         _operationCts = new CancellationTokenSource();
         Phase = ExportImportPhase.Exporting;
-        StatusMessage = "Vytvářím zálohu...";
+        StatusMessage = L.Get("ExportImport.Ui.StatusCreatingBackup");
         _log.Clear();
-        _log.Add($"[{DateTime.Now:HH:mm:ss}] Vytvářím lokální zálohu...");
+        _log.Add(L.Get("ExportImport.Ui.LogCreatingBackup", DateTime.Now.ToString("HH:mm:ss")));
 
         try
         {
             var result = await Task.Run(() => _backupService.CreateBackupAsync(destPath), _operationCts.Token);
 
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] Záloha vytvořena: {result}");
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] Velikost: {FormatBytes(new FileInfo(result).Length)}");
+            _log.Add(L.Get("ExportImport.Ui.LogBackupCreated", DateTime.Now.ToString("HH:mm:ss"), result));
+            _log.Add(L.Get("ExportImport.Ui.LogBackupSize", DateTime.Now.ToString("HH:mm:ss"), FormatBytes(new FileInfo(result).Length)));
 
             Phase = ExportImportPhase.Completed;
-            StatusMessage = "✅ Záloha vytvořena!";
-            ResultText = $"Záloha úspěšně vytvořena.\nSoubor: {result}\nVelikost: {FormatBytes(new FileInfo(result).Length)}";
+            StatusMessage = L.Get("ExportImport.Ui.StatusBackupCreated");
+            ResultText = L.Get("ExportImport.Ui.BackupCreatedResult", result, FormatBytes(new FileInfo(result).Length));
             IsResultSuccess = true;
 
             await RefreshLocalBackupsAsync();
@@ -553,14 +561,14 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         catch (OperationCanceledException)
         {
             Phase = ExportImportPhase.Idle;
-            StatusMessage = "Záloha zrušena.";
+            StatusMessage = L.Get("ExportImport.Ui.StatusBackupCancelled");
         }
         catch (Exception ex)
         {
             Phase = ExportImportPhase.Failed;
-            StatusMessage = $"❌ Záloha selhala: {ex.Message}";
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] CHYBA: {ex.Message}");
-            ResultText = $"Záloha selhala: {ex.Message}";
+            StatusMessage = L.Get("ExportImport.Ui.StatusBackupFailed", ex.Message);
+            _log.Add(L.Get("ExportImport.Ui.LogError", DateTime.Now.ToString("HH:mm:ss"), ex.Message));
+            ResultText = L.Get("ExportImport.Ui.BackupFailedResult", ex.Message);
             IsResultSuccess = false;
         }
         finally
@@ -577,45 +585,43 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         if (IsNavigationBlocked || SelectedLocalBackup == null) return;
 
         var confirmed = await _dialogService.ShowConfirmationAsync(
-            "Potvrzení obnovy",
-            $"Obnovit databázi ze zálohy?\n\n" +
-            $"Soubor: {SelectedLocalBackup.FileName}\n" +
-            $"Datum: {SelectedLocalBackup.CreatedAt:dd.MM.yyyy HH:mm}\n" +
-            $"Velikost: {FormatBytes(SelectedLocalBackup.SizeBytes)}\n\n" +
-            "⚠️ VAROVÁNÍ: Aktuální data budou přepsána!\n\n" +
-            "Doporučujeme před obnovou vytvořit aktuální zálohu.\n\n" +
-            "Pokračovat?");
+            L.Get("ExportImport.Ui.RestoreConfirmTitle"),
+            L.Get(
+                "ExportImport.Ui.RestoreConfirmMessage",
+                SelectedLocalBackup.FileName,
+                SelectedLocalBackup.CreatedAt.ToString("dd.MM.yyyy HH:mm"),
+                FormatBytes(SelectedLocalBackup.SizeBytes)));
 
         if (!confirmed) return;
 
         _operationCts = new CancellationTokenSource();
         Phase = ExportImportPhase.Importing;
-        StatusMessage = "Obnovuji ze zálohy...";
+        StatusMessage = L.Get("ExportImport.Ui.StatusRestoringBackup");
         _log.Clear();
-        _log.Add($"[{DateTime.Now:HH:mm:ss}] Obnovuji ze zálohy: {SelectedLocalBackup.FilePath}");
+        _log.Add(L.Get("ExportImport.Ui.LogRestoringBackup", DateTime.Now.ToString("HH:mm:ss"), SelectedLocalBackup.FilePath));
 
         try
         {
             await Task.Run(() => _backupService.RestoreBackupAsync(SelectedLocalBackup.FilePath), _operationCts.Token);
 
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] Obnova dokončena.");
+            _log.Add(L.Get("ExportImport.Ui.LogRestoreCompleted", DateTime.Now.ToString("HH:mm:ss")));
 
             Phase = ExportImportPhase.Completed;
-            StatusMessage = "✅ Obnova dokončena!";
-            ResultText = "Data byla úspěšně obnovena.\n\nRestartujte aplikaci pro načtení obnovených dat.";
+            StatusMessage = L.Get("ExportImport.Ui.StatusRestoreCompleted");
+            ResultText = L.Get("ExportImport.Ui.RestoreCompletedResult");
             IsResultSuccess = true;
         }
         catch (OperationCanceledException)
         {
             Phase = ExportImportPhase.Idle;
-            StatusMessage = "Obnova zrušena.";
+            StatusMessage = L.Get("ExportImport.Ui.StatusRestoreCancelled");
         }
         catch (Exception ex)
         {
             Phase = ExportImportPhase.Failed;
-            StatusMessage = $"❌ Obnova selhala: {ex.Message}";
-            _log.Add($"[{DateTime.Now:HH:mm:ss}] CHYBA: {ex.Message}");
-            ResultText = $"Obnova selhala: {ex.Message}";
+            StatusMessage = L.Get("ExportImport.Ui.StatusRestoreFailed", ex.Message);
+            _log.Add(L.Get("ExportImport.Ui.LogError", DateTime.Now.ToString("HH:mm:ss"), ex.Message));
+            ResultText = L.Get("ExportImport.Ui.RestoreFailedResult", ex.Message);
             IsResultSuccess = false;
         }
         finally
@@ -639,7 +645,7 @@ public partial class ExportImportViewModel : ViewModelBase, INavigableViewModel,
         }
         catch (Exception ex)
         {
-            _log.Add($"[CHYBA] Načtení seznamu záloh: {ex.Message}");
+            _log.Add(L.Get("ExportImport.Ui.LogBackupListError", ex.Message));
         }
         finally
         {

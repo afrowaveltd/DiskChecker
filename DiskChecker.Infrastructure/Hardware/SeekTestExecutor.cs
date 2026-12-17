@@ -470,6 +470,20 @@ public class SeekTestExecutor : ISeekTestExecutor
         var samples = new List<SeekLatencySample>(expectedSamples);
         var totalSeeks = positions.Count;
 
+        void AddErrorSamplesFrom(int startIndex, string message)
+        {
+            for (int j = Math.Max(startIndex, WarmupSeekCount); j < totalSeeks; j++)
+            {
+                samples.Add(new SeekLatencySample
+                {
+                    Index = j - WarmupSeekCount + 1,
+                    HasError = true,
+                    ErrorMessage = message,
+                    TimestampUtc = DateTime.UtcNow
+                });
+            }
+        }
+
         using var timeoutCts = timeoutSeconds > 0
             ? new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds))
             : new CancellationTokenSource();
@@ -497,278 +511,211 @@ public class SeekTestExecutor : ISeekTestExecutor
             return samples;
         }
 
+        const int perSeekTimeoutMs = 30_000;
+        var ioLease = new SeekIoLease();
+        IntPtr alignedBuffer = IntPtr.Zero;
+        byte[]? windowsBuffer = null;
+
         try
         {
-            // Allocate aligned buffer for direct I/O
-            // O_DIRECT requires memory aligned to the device's logical block size (typically 512 bytes)
-            const int alignment = 4096; // Use page-aligned for maximum compatibility
-            byte[]? windowsBuffer = null;
-
-            unsafe
+            const int alignment = 4096;
+            if (IsLinux)
             {
-                void* alignedBuffer = null;
-
-                try
+                unsafe
                 {
+                    alignedBuffer = (IntPtr)NativeMemory.AlignedAlloc((nuint)blockSizeBytes, (nuint)alignment);
+                    NativeMemory.Clear((void*)alignedBuffer, (nuint)blockSizeBytes);
+                }
+            }
+            else
+            {
+                windowsBuffer = new byte[blockSizeBytes];
+            }
+
+            // ── Pre-position head to a known sector (LBA 0) for a consistent starting point ──
+            // Best-effort, but bounded and drained safely like every other native I/O.
+            var preIo = ioLease.Run(
+                () =>
+                {
+                    SeekToLba(deviceHandle, 0);
                     if (IsLinux)
                     {
-                        // Use NativeMemory for aligned allocation (available in .NET 6+)
-                        alignedBuffer = System.Runtime.InteropServices.NativeMemory.AlignedAlloc(
-                            (nuint)blockSizeBytes, (nuint)alignment);
-                        // Zero the buffer to avoid reading stale data
-                        System.Runtime.InteropServices.NativeMemory.Clear(alignedBuffer, (nuint)blockSizeBytes);
+                        unsafe { ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes); }
                     }
                     else
                     {
-                        windowsBuffer = new byte[blockSizeBytes];
+                        ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes);
                     }
+                    return true;
+                },
+                TimeSpan.FromMilliseconds(perSeekTimeoutMs),
+                linkedCts.Token);
 
-                    // ── Pre-position head to a known sector (LBA 0) for consistent starting point ──
-                    try
-                    {
-                        SeekToLba(deviceHandle, 0);
-                        if (IsLinux)
-                            ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes);
-                        else
-                            ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes);
-                    }
-                    catch
-                    {
-                        // Pre-positioning is best-effort; ignore failures
-                    }
+            if (preIo.IsCanceled)
+            {
+                throw new OperationCanceledException(linkedCts.Token);
+            }
 
-                    var lastProgressTime = Stopwatch.StartNew();
-                    var progressInterval = TimeSpan.FromMilliseconds(200);
+            if (!preIo.Completed)
+            {
+                result.WasAborted = true;
+                result.Notes = "Seek test aborted: device did not respond to initial positioning.";
+                AddErrorSamplesFrom(WarmupSeekCount, "Skipped — device unresponsive before first seek");
+                progressCallback?.Invoke(new SeekTestProgress
+                {
+                    TestId = Guid.Parse(result.TestId),
+                    PercentComplete = 100.0,
+                    SeeksCompleted = expectedSamples,
+                    TotalSeeks = expectedSamples,
+                    CurrentAverageLatencyMs = 0,
+                    TimestampUtc = DateTime.UtcNow
+                });
+                return samples;
+            }
 
-                    // Watchdog: per-seek timeout and consecutive-error tracking
-                    const int perSeekTimeoutMs = 30_000;     // 30 s per individual seek operation
-                    const int maxConsecutiveErrors = 10;    // abort after 10 consecutive failures
-                    const int diskCheckThreshold = 5;       // after 5 consecutive errors, check if disk is still present
-                    var consecutiveErrors = 0;
-                    var diskStillPresent = true;
+            if (preIo.Error != null && _logger != null && _logger.IsEnabled(LogLevel.Debug))
+            {
+                _logger.LogDebug(preIo.Error, "Best-effort seek pre-position failed for {DevicePath}", devicePath);
+            }
 
-                    for (int i = 0; i < totalSeeks; i++)
-                    {
-                        linkedCts.Token.ThrowIfCancellationRequested();
+            var lastProgressTime = Stopwatch.StartNew();
+            var progressInterval = TimeSpan.FromMilliseconds(200);
 
-                        var (sourceLba, destLba) = positions[i];
-                        var isWarmupSeek = i < WarmupSeekCount;
-                        var sample = new SeekLatencySample
+            for (int i = 0; i < totalSeeks; i++)
+            {
+                linkedCts.Token.ThrowIfCancellationRequested();
+
+                var (sourceLba, destLba) = positions[i];
+                var isWarmupSeek = i < WarmupSeekCount;
+                var sample = new SeekLatencySample
+                {
+                    Index = isWarmupSeek ? 0 : i - WarmupSeekCount + 1,
+                    SourceLba = sourceLba,
+                    DestinationLba = destLba,
+                    SeekDistance = Math.Abs(destLba - sourceLba),
+                    TimestampUtc = DateTime.UtcNow
+                };
+
+                try
+                {
+                    // One native seek/read at a time. A timed-out P/Invoke cannot be cancelled
+                    // safely, so the loop stops here and cleanup is deferred until it drains.
+                    // The same buffer/handle is never reused or freed while I/O may still run.
+                    var io = ioLease.Run(
+                        () =>
                         {
-                            Index = isWarmupSeek ? 0 : i - WarmupSeekCount + 1,
-                            SourceLba = sourceLba,
-                            DestinationLba = destLba,
-                            SeekDistance = Math.Abs(destLba - sourceLba),
+                            SeekToLba(deviceHandle, sourceLba);
+                            SeekToLba(deviceHandle, destLba);
+                            if (IsLinux)
+                            {
+                                unsafe { return ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes); }
+                            }
+                            return ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes);
+                        },
+                        TimeSpan.FromMilliseconds(perSeekTimeoutMs),
+                        linkedCts.Token);
+
+                    if (io.IsCanceled)
+                    {
+                        throw new OperationCanceledException(linkedCts.Token);
+                    }
+
+                    if (!io.Completed)
+                    {
+                        sample.HasError = true;
+                        sample.LatencyMs = io.ElapsedMs;
+                        sample.ErrorMessage = $"Seek timed out after {perSeekTimeoutMs / 1000}s — disk unresponsive";
+                        if (!isWarmupSeek)
+                        {
+                            samples.Add(sample);
+                        }
+
+                        AddErrorSamplesFrom(i + 1,
+                            "Skipped — previous seek timed out and pending device I/O must drain");
+                        result.WasAborted = true;
+                        result.Notes = $"Aborted after seek timeout at sample {sample.Index} — device unresponsive";
+                        progressCallback?.Invoke(new SeekTestProgress
+                        {
+                            TestId = Guid.Parse(result.TestId),
+                            PercentComplete = 100.0,
+                            SeeksCompleted = expectedSamples,
+                            TotalSeeks = expectedSamples,
+                            CurrentAverageLatencyMs = 0,
+                            LatestSample = sample,
                             TimestampUtc = DateTime.UtcNow
-                        };
+                        });
+                        break;
+                    }
 
-                        try
+                    sample.LatencyMs = io.ElapsedMs;
+                    if (io.Error != null)
+                    {
+                        sample.HasError = true;
+                        sample.ErrorMessage = io.Error.Message;
+                    }
+                    else
+                    {
+                        sample.HasError = !io.Value;
+                        if (!io.Value)
                         {
-                            // ── Watchdog: run the seek + read on a background thread with a hard timeout ──
-                            // If the disk stops responding, the P/Invoke call can block for a very long time.
-                            // We run it on a thread-pool thread and impose a per-seek timeout.  If it exceeds
-                            // the timeout, we mark the seek as failed and continue — the disk is likely in
-                            // trouble but we still want to collect as many samples as possible.
-                            bool readOk = false;
-                            Exception? ioException = null;
-
-                            var seekTask = Task.Run(() =>
-                            {
-                                try
-                                {
-                                    // Seek to source position (pre-positioning)
-                                    SeekToLba(deviceHandle, sourceLba);
-
-                                    // Measure: seek to destination + read
-                                    SeekToLba(deviceHandle, destLba);
-
-                                    if (IsLinux)
-                                        return ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes);
-                                    else
-                                        return ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes);
-                                }
-                                catch (Exception ex)
-                                {
-                                    ioException = ex;
-                                    return false;
-                                }
-                            }, linkedCts.Token);
-
-                            // Wait with timeout — if the disk is stuck, we don't hang forever
-                            var seekWatch = Stopwatch.StartNew();
-                            var completed = seekTask.Wait(TimeSpan.FromMilliseconds(perSeekTimeoutMs), linkedCts.Token);
-                            seekWatch.Stop();
-
-                            if (!completed)
-                            {
-                                // The seek timed out — the disk is likely unresponsive
-                                sample.HasError = true;
-                                sample.LatencyMs = seekWatch.Elapsed.TotalMilliseconds;
-                                sample.ErrorMessage = $"Seek timed out after {perSeekTimeoutMs / 1000}s — disk unresponsive";
-                                consecutiveErrors++;
-
-                                // After a few consecutive timeouts/errors, check if the disk is still present
-                                if (consecutiveErrors >= diskCheckThreshold && diskStillPresent)
-                                {
-                                    diskStillPresent = IsDevicePresent(devicePath);
-                                    if (!diskStillPresent)
-                                    {
-                                        _logger?.LogError("Disk {DevicePath} disappeared during seek test at sample {Index}", devicePath, i + 1);
-
-                                        // Mark all remaining reported samples as errors. Warm-up seek is never exposed.
-                                        for (int j = Math.Max(i + 1, WarmupSeekCount); j < totalSeeks; j++)
-                                        {
-                                            samples.Add(new SeekLatencySample
-                                            {
-                                                Index = j - WarmupSeekCount + 1,
-                                                HasError = true,
-                                                ErrorMessage = "Disk disappeared — device no longer present",
-                                                TimestampUtc = DateTime.UtcNow
-                                            });
-                                        }
-
-                                        // Report progress with the failure
-                                        if (progressCallback != null)
-                                        {
-                                            progressCallback(new SeekTestProgress
-                                            {
-                                                TestId = Guid.Parse(result.TestId),
-                                                PercentComplete = 100.0,
-                                                SeeksCompleted = expectedSamples,
-                                                TotalSeeks = expectedSamples,
-                                                CurrentAverageLatencyMs = 0,
-                                                LatestSample = sample,
-                                                TimestampUtc = DateTime.UtcNow
-                                            });
-                                        }
-
-                                        result.WasAborted = true;
-                                        result.Notes = $"Disk disappeared at sample {i + 1} — device {devicePath} no longer present";
-                                        break;
-                                    }
-                                }
-
-                                // If we've had too many consecutive errors, abort the test
-                                if (consecutiveErrors >= maxConsecutiveErrors)
-                                {
-                                    _logger?.LogError("Aborting seek test: {Count} consecutive errors on {DevicePath}", consecutiveErrors, devicePath);
-
-                                    // Mark all remaining reported samples as errors. Warm-up seek is never exposed.
-                                    for (int j = Math.Max(i + 1, WarmupSeekCount); j < totalSeeks; j++)
-                                    {
-                                        samples.Add(new SeekLatencySample
-                                        {
-                                            Index = j - WarmupSeekCount + 1,
-                                            HasError = true,
-                                            ErrorMessage = $"Skipped — {consecutiveErrors} consecutive errors",
-                                            TimestampUtc = DateTime.UtcNow
-                                        });
-                                    }
-
-                                    result.WasAborted = true;
-                                    result.Notes = $"Aborted after {consecutiveErrors} consecutive seek errors — disk may be faulty";
-
-                                    if (progressCallback != null)
-                                    {
-                                        progressCallback(new SeekTestProgress
-                                        {
-                                            TestId = Guid.Parse(result.TestId),
-                                            PercentComplete = 100.0,
-                                            SeeksCompleted = expectedSamples,
-                                            TotalSeeks = expectedSamples,
-                                            CurrentAverageLatencyMs = 0,
-                                            LatestSample = sample,
-                                            TimestampUtc = DateTime.UtcNow
-                                        });
-                                    }
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                // Seek completed within timeout
-                                sample.LatencyMs = seekWatch.Elapsed.TotalMilliseconds;
-                                readOk = seekTask.Result;
-
-                                if (ioException != null)
-                                {
-                                    sample.HasError = true;
-                                    sample.ErrorMessage = ioException.Message;
-                                    consecutiveErrors++;
-                                }
-                                else
-                                {
-                                    sample.HasError = !readOk;
-                                    if (!readOk)
-                                    {
-                                        sample.ErrorMessage = "Read failed at destination LBA";
-                                        consecutiveErrors++;
-                                    }
-                                    else
-                                    {
-                                        consecutiveErrors = 0;  // Reset on success
-                                    }
-                                }
-                            }
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch (Exception ex)
-                        {
-                            sample.HasError = true;
-                            sample.ErrorMessage = ex.Message;
-                            consecutiveErrors++;
-                        }
-
-                        if (isWarmupSeek)
-                        {
-                            // The first direct I/O is only a warm-up. Do not add it to results,
-                            // statistics, progress callbacks, or charts. Also reset transient error
-                            // tracking so a one-off warm-up delay does not poison the real test.
-                            consecutiveErrors = 0;
-                            continue;
-                        }
-
-                        samples.Add(sample);
-
-                        // Progress reporting (includes latest reported sample for real-time UI)
-                        if (progressCallback != null && lastProgressTime.Elapsed >= progressInterval)
-                        {
-                            var successful = samples.Where(s => !s.HasError).ToList();
-                            var avgLatency = successful.Count > 0
-                                ? successful.Average(s => s.LatencyMs)
-                                : 0.0;
-                            var reportedCompleted = samples.Count;
-
-                            progressCallback(new SeekTestProgress
-                            {
-                                TestId = Guid.Parse(result.TestId),
-                                PercentComplete = expectedSamples > 0 ? (double)reportedCompleted / expectedSamples * 100.0 : 100.0,
-                                SeeksCompleted = reportedCompleted,
-                                TotalSeeks = expectedSamples,
-                                CurrentAverageLatencyMs = avgLatency,
-                                LatestSample = sample,
-                                TimestampUtc = DateTime.UtcNow
-                            });
-
-                            lastProgressTime.Restart();
+                            sample.ErrorMessage = "Read failed at destination LBA";
                         }
                     }
                 }
-                finally
+                catch (OperationCanceledException)
                 {
-                    if (alignedBuffer != null)
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    sample.HasError = true;
+                    sample.ErrorMessage = ex.Message;
+                }
+
+                if (isWarmupSeek)
+                {
+                    // The first direct I/O is only a warm-up. Do not add it to results,
+                    // statistics, progress callbacks, or charts.
+                    continue;
+                }
+
+                samples.Add(sample);
+
+                // Progress reporting (includes latest reported sample for real-time UI)
+                if (progressCallback != null && lastProgressTime.Elapsed >= progressInterval)
+                {
+                    var successful = samples.Where(s => !s.HasError).ToList();
+                    var avgLatency = successful.Count > 0
+                        ? successful.Average(s => s.LatencyMs)
+                        : 0.0;
+                    var reportedCompleted = samples.Count;
+
+                    progressCallback(new SeekTestProgress
                     {
-                        System.Runtime.InteropServices.NativeMemory.AlignedFree(alignedBuffer);
-                    }
+                        TestId = Guid.Parse(result.TestId),
+                        PercentComplete = expectedSamples > 0 ? (double)reportedCompleted / expectedSamples * 100.0 : 100.0,
+                        SeeksCompleted = reportedCompleted,
+                        TotalSeeks = expectedSamples,
+                        CurrentAverageLatencyMs = avgLatency,
+                        LatestSample = sample,
+                        TimestampUtc = DateTime.UtcNow
+                    });
+
+                    lastProgressTime.Restart();
                 }
             }
         }
         finally
         {
-            deviceHandle.Dispose();
+            ioLease.Cleanup(() =>
+            {
+                if (alignedBuffer != IntPtr.Zero)
+                {
+                    unsafe { NativeMemory.AlignedFree((void*)alignedBuffer); }
+                    alignedBuffer = IntPtr.Zero;
+                }
+                deviceHandle.Dispose();
+            });
         }
 
         return samples;

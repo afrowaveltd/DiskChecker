@@ -925,9 +925,9 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
    private async Task<DiskCertificate> BuildCombinedPartAsync(int sessionId, DiskCard card)
    {
       var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId)
-         ?? throw new InvalidOperationException($"Test {sessionId} nebyl nalezen.");
+         ?? throw new InvalidOperationException(L.Get("CertificateView.TestNotFound", sessionId));
       if(session.DiskCardId != card.Id)
-         throw new InvalidOperationException("Combined PDF: odlišná identita disku.");
+         throw new InvalidOperationException(L.Get("CertificateView.CombinedDifferentDisk"));
 
       if(session.TestType == DiskChecker.Core.Models.TestType.Seek)
       {
@@ -949,7 +949,7 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
                cert.SeekMaxLatencyMs ??= sorted[^1];
                cert.SeekP95LatencyMs ??= sorted[(int)Math.Floor(0.95 * (sorted.Length - 1))];
                cert.SeekP99LatencyMs ??= sorted[(int)Math.Floor(0.99 * (sorted.Length - 1))];
-               cert.SeekTestSummary ??= "Odhad latencí z omezeného vzorku; detailní hodnoty zůstávají v historii.";
+               cert.SeekTestSummary ??= L.Get("CertificateView.SeekEstimatedSummary");
             }
          }
          await CopyTechnicianCommentAsync(cert, sessionId);
@@ -1241,10 +1241,11 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
 
             if(selectedCert?.TestSessionId > 0)
             {
-               _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(selectedCert.TestSessionId);
-               if(_selectedSession != null)
+               var linkedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(selectedCert.TestSessionId);
+               if(linkedSession != null && linkedSession.DiskCardId == selectedCert.DiskCardId)
                {
-                  card = await _diskCardRepository.GetByIdAsync(_selectedSession.DiskCardId);
+                  _selectedSession = linkedSession;
+                  card = await _diskCardRepository.GetByIdAsync(selectedCert.DiskCardId);
                }
             }
 
@@ -1254,7 +1255,16 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
             }
          }
 
-         if(_selectedSession == null && _selectedDiskService.SelectedTestSessionId.HasValue)
+         // A persisted certificate must never borrow the previously selected test
+         // session of another measurement or disk.
+         if(selectedCert != null && _selectedSession != null &&
+            (_selectedSession.DiskCardId != selectedCert.DiskCardId ||
+             (selectedCert.TestSessionId > 0 && _selectedSession.Id != selectedCert.TestSessionId)))
+         {
+            _selectedSession = null;
+         }
+
+         if(_selectedSession == null && selectedCert == null && _selectedDiskService.SelectedTestSessionId.HasValue)
          {
             StatusMessage = L.Get("CertificateView.Status.LoadingTestDetail");
             _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(_selectedDiskService.SelectedTestSessionId.Value);
@@ -1352,13 +1362,22 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
 
             if(_selectedSession == null)
             {
-               int? initialSessionId = _selectedDiskService.SelectedTestSessionId
-                   ?? (latestCert.TestSessionId > 0 ? latestCert.TestSessionId : (int?)null)
-                   ?? AvailableSessions.FirstOrDefault()?.Id;
-
-               if(initialSessionId.HasValue)
+               if(latestCert.TestSessionId > 0)
                {
-                  _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(initialSessionId.Value);
+                  var linkedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(latestCert.TestSessionId);
+                  if(linkedSession != null && linkedSession.DiskCardId == card.Id)
+                  {
+                     _selectedSession = linkedSession;
+                  }
+               }
+               else if(selectedCert == null)
+               {
+                  int? initialSessionId = _selectedDiskService.SelectedTestSessionId
+                      ?? AvailableSessions.FirstOrDefault()?.Id;
+                  if(initialSessionId.HasValue)
+                  {
+                     _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(initialSessionId.Value);
+                  }
                }
             }
 
@@ -1490,7 +1509,10 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
       }
 
       var sessionId = certificate.TestSessionId;
-      if(sessionId <= 0 && _selectedDiskService.SelectedTestSessionId.HasValue)
+      // Only an unsaved preview may borrow the currently selected session.
+      // A persisted certificate without a linked session must not show or
+      // export another measurement's speed/seek graph.
+      if(sessionId <= 0 && certificate.Id <= 0 && _selectedDiskService.SelectedTestSessionId.HasValue)
       {
          sessionId = _selectedDiskService.SelectedTestSessionId.Value;
       }
@@ -1499,6 +1521,10 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
       {
          var matchingSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId);
          if(!ReferenceEquals(certificate, Certificate)) return;
+         if(matchingSession != null && matchingSession.DiskCardId != certificate.DiskCardId)
+         {
+            matchingSession = null;
+         }
          _selectedSession = matchingSession;
          if(_selectedSession != null)
          {
@@ -1560,12 +1586,15 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
          return;
       }
 
+      var verifiedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId);
+      if(verifiedSession == null || verifiedSession.DiskCardId != certificate.DiskCardId)
+      {
+         throw new InvalidOperationException(L.Get("CertificateView.Error.SessionMismatch"));
+      }
+
       if (DiskChecker.Core.Services.AbsoluteCertificateDetails.IsAbsolute(certificate))
       {
-         var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId);
-         if (session == null || session.DiskCardId != certificate.DiskCardId)
-            throw new InvalidOperationException("Certificate session cannot be verified.");
-         DiskChecker.Core.Services.AbsoluteCertificateDetails.Hydrate(certificate, session);
+         DiskChecker.Core.Services.AbsoluteCertificateDetails.Hydrate(certificate, verifiedSession);
          return;
       }
 
@@ -1852,7 +1881,7 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
        ChartXAxisEndLabel = graphData.ChartXAxisEndLabel;
        if(IsSeekChart &&
           !HasThroughputChart && !HasTemperatureProfile)
-          ChartSourceNote = "Seek: naměřené latence podle pořadí operací, fáze jsou oddělené.";
+          ChartSourceNote = L.Get("CertificateChart.Source.Seek");
     }
 
     private void ResetGraphToDefaults()

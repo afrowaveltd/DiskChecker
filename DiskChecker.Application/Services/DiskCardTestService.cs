@@ -42,7 +42,7 @@ public class DiskCardTestService
    private const double SignificantSpeedDropRatio = 0.55d;
    private const double CriticalSpeedDropRatio = 0.75d;
 
-   private sealed class SurfaceScoreBreakdown
+   internal sealed class SurfaceScoreBreakdown
    {
       public double Score { get; init; }
       public string Grade { get; init; } = "F";
@@ -525,11 +525,31 @@ public class DiskCardTestService
        CancellationToken cancellationToken = default)
        => SaveSurfaceTestAsync(card, result, smartaData, null, cancellationToken);
 
+   public Task<TestSession> SaveSurfaceTestAsync(
+       DiskCard card,
+       SurfaceTestResult result,
+       SmartaData? smartaData,
+       string? borrowedSmartProvenance,
+       CancellationToken cancellationToken = default)
+       => SaveSurfaceTestAsync(card, result, smartaData, borrowedSmartProvenance,
+           persistSamplesInSession: true, cancellationToken);
+
+   internal static bool IsWriteSample(SurfaceTestSample sample, SurfaceTestOperation operation) =>
+      !string.IsNullOrWhiteSpace(sample.Phase)
+         ? sample.Phase.StartsWith("Write", StringComparison.OrdinalIgnoreCase)
+         : operation != SurfaceTestOperation.ReadOnly && sample.ProgressPercent <= 50d;
+
+   /// <summary>
+   /// Saves a surface test to the card. Legacy callers that keep samples in
+   /// <c>TestRecord.SurfaceSamples</c> pass <paramref name="persistSamplesInSession"/> = false
+   /// so the same samples are not stored twice.
+   /// </summary>
    public async Task<TestSession> SaveSurfaceTestAsync(
        DiskCard card,
        SurfaceTestResult result,
        SmartaData? smartaData,
        string? borrowedSmartProvenance,
+       bool persistSamplesInSession,
        CancellationToken cancellationToken = default)
    {
       ArgumentNullException.ThrowIfNull(card);
@@ -553,49 +573,37 @@ public class DiskCardTestService
 
       List<SpeedSample> writeSamples;
       List<SpeedSample> readSamples;
-      if(result.Operation == SurfaceTestOperation.ReadOnly)
+      // Use the authoritative sample phase; legacy samples without Phase fall back to
+      // read-only detection or progress position instead of splitting by Count / 2.
+      var writeOrdered = new List<SurfaceTestSample>();
+      var readOrdered = new List<SurfaceTestSample>();
+      foreach (var sample in orderedSamples)
       {
-         writeSamples = [];
-         readSamples = orderedSamples
-             .Select(s => new SpeedSample
-             {
-                Timestamp = s.TimestampUtc,
-                ProgressPercent = s.ProgressPercent,
-                SpeedMBps = s.ThroughputMbps,
-                BytesProcessed = s.OffsetBytes,
-                Elapsed = s.Elapsed,
-                Phase = s.Phase ?? "Read"
-             })
-             .ToList();
+         (IsWriteSample(sample, result.Operation) ? writeOrdered : readOrdered).Add(sample);
       }
-      else
-      {
-         var splitIndex = orderedSamples.Count / 2;
-         writeSamples = orderedSamples
-             .Take(splitIndex)
-             .Select(s => new SpeedSample
-             {
-                Timestamp = s.TimestampUtc,
-                ProgressPercent = s.ProgressPercent,
-                SpeedMBps = s.ThroughputMbps,
-                BytesProcessed = s.OffsetBytes,
-                Elapsed = s.Elapsed,
-                Phase = s.Phase ?? "Write"
-             })
-             .ToList();
-         readSamples = orderedSamples
-             .Skip(splitIndex)
-             .Select(s => new SpeedSample
-             {
-                Timestamp = s.TimestampUtc,
-                ProgressPercent = s.ProgressPercent,
-                SpeedMBps = s.ThroughputMbps,
-                BytesProcessed = s.OffsetBytes,
-                Elapsed = s.Elapsed,
-                Phase = s.Phase ?? "Read"
-             })
-             .ToList();
-      }
+
+      writeSamples = writeOrdered
+          .Select(s => new SpeedSample
+          {
+             Timestamp = s.TimestampUtc,
+             ProgressPercent = s.ProgressPercent,
+             SpeedMBps = s.ThroughputMbps,
+             BytesProcessed = s.OffsetBytes,
+             Elapsed = s.Elapsed,
+             Phase = s.Phase ?? "Write"
+          })
+          .ToList();
+      readSamples = readOrdered
+          .Select(s => new SpeedSample
+          {
+             Timestamp = s.TimestampUtc,
+             ProgressPercent = s.ProgressPercent,
+             SpeedMBps = s.ThroughputMbps,
+             BytesProcessed = s.OffsetBytes,
+             Elapsed = s.Elapsed,
+             Phase = s.Phase ?? "Read"
+          })
+          .ToList();
 
       var temperatureSamples = orderedSamples
           .Where(s => s.TemperatureCelsius.HasValue)
@@ -640,9 +648,9 @@ public class DiskCardTestService
          AverageTemperature = result.CurrentTemperatureCelsius,
          Notes = result.Notes,
          SmartBefore = smartaData,
-         WriteSamples = writeSamples,
-         ReadSamples = readSamples,
-         TemperatureSamples = temperatureSamples
+         WriteSamples = persistSamplesInSession ? writeSamples : new List<SpeedSample>(),
+         ReadSamples = persistSamplesInSession ? readSamples : new List<SpeedSample>(),
+         TemperatureSamples = persistSamplesInSession ? temperatureSamples : new List<TemperatureSample>()
       };
 
       if(temperatureSamples.Count > 0)
@@ -1201,6 +1209,13 @@ public class DiskCardTestService
    {
       return BuildSurfaceScoreBreakdown(result).Score;
    }
+
+   /// <summary>
+   /// Shared surface score/grade evaluation used by both card persistence and the legacy
+   /// SurfaceTestRecord path so identical results never receive different grades.
+   /// </summary>
+   internal SurfaceScoreBreakdown EvaluateSurfaceScore(SurfaceTestResult result, SmartaData? smartaData = null) =>
+      BuildCombinedSurfaceScoreBreakdown(result, smartaData);
 
    private SurfaceScoreBreakdown BuildCombinedSurfaceScoreBreakdown(SurfaceTestResult result, SmartaData? smartaData)
    {
@@ -1839,6 +1854,10 @@ public class DiskCardTestService
       foreach(var warning in smartRating.Warnings.Distinct(StringComparer.Ordinal))
       {
          findings.Add($"SMART: {warning}");
+      }
+      foreach(var reason in smartRating.GradeCeilingReasons.Distinct(StringComparer.Ordinal))
+      {
+         findings.Add($"SMART: {reason}");
       }
 
       if(HasSmartFailure(smartaData))

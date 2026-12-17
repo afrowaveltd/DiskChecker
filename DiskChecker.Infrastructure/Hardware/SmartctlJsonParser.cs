@@ -146,6 +146,14 @@ public static class SmartctlJsonParser
             {
                 result.TotalSize = capDirect.GetInt64();
             }
+
+            if (root.TryGetProperty("rotation_rate", out var rotation) &&
+                rotation.ValueKind == JsonValueKind.Number &&
+                rotation.TryGetInt32(out var rotationRate) &&
+                rotationRate >= 0)
+            {
+                result.RotationRate = rotationRate;
+            }
             
             // Parse device-specific data
             switch (deviceType)
@@ -1012,6 +1020,8 @@ public static class SmartctlJsonParser
             SerialNumber = result.SerialNumber ?? "",
             FirmwareVersion = result.FirmwareVersion ?? "",
             DeviceType = result.DeviceType ?? "Unknown",
+            RotationRate = invalid ? null : result.RotationRate,
+            TotalSize = result.TotalSize > 0 ? result.TotalSize : null,
             IsDiagnosticInvalid = invalid,
             DiagnosticIssues = new List<string>(result.DiagnosticIssues),
             IsHealthy = !invalid && (result.SmartStatusKnown ? result.IsHealthy : true),

@@ -288,14 +288,14 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 }
 
                 await _dialogService.ShowMessageAsync(L.Get("History.DetailTitle"), 
-                    $"Disk: {test.DiskName}\n" +
-                    $"Typ testu: {test.TestType}\n" +
-                    $"Datum: {test.TestDate:dd.MM.yyyy HH:mm}\n" +
-                    $"Hodnocení: {test.Grade} ({test.Score}%)\n" +
-                    $"Stav: {test.HealthAssessment}\n" +
-                    $"Trvání: {test.Duration}\n" +
-                    $"Chyby: {test.ErrorCount}\n\n" +
-                    $"Poznámky: {test.Notes ?? "Žádné"}");
+                    L.Get("History.Detail.Disk", test.DiskName) + "\n" +
+                    L.Get("History.Detail.Type", test.TestType) + "\n" +
+                    L.Get("History.Detail.Date", test.TestDate.ToString("dd.MM.yyyy HH:mm")) + "\n" +
+                    L.Get("History.Detail.Rating", test.Grade, test.Score) + "\n" +
+                    L.Get("History.Detail.Health", test.HealthAssessment) + "\n" +
+                    L.Get("History.Detail.Duration", test.Duration) + "\n" +
+                    L.Get("History.Detail.Errors", test.ErrorCount) + "\n\n" +
+                    L.Get("History.Detail.Notes", test.Notes ?? L.Get("History.Detail.NoNotes")));
                 
                 StatusMessage = L.Get("History.Status.DetailShown");
             }

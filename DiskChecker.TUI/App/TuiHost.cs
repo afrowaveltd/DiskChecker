@@ -31,16 +31,20 @@ public static class TuiHost
         ArgumentNullException.ThrowIfNull(options);
 
         var services = new ServiceCollection();
+        // Settings and database are resolved once at startup; changing the
+        // database backend requires a restart, exactly like the desktop app.
+        var settingsService = new SettingsService(settingsDirectory);
         services.AddLogging(config =>
         {
-            config.SetMinimumLevel(options.Verbose ? LogLevel.Debug : LogLevel.Warning);
+            config.SetMinimumLevel(LogLevel.Trace);
+            config.AddProvider(new DiskChecker.Application.Logging.FileLoggerProvider(
+                settingsService.LogDirectory,
+                () => settingsService.LoggingEnabled,
+                () => options.Verbose ? "Debug" : settingsService.LogLevelName));
         });
 
         services.AddCoreServices();
 
-        // Settings and database are resolved once at startup; changing the
-        // database backend requires a restart, exactly like the desktop app.
-        var settingsService = new SettingsService(settingsDirectory);
         services.AddSingleton(settingsService);
         var databaseSettings = ResolveDatabaseSettings(options, settingsService);
         services.AddSingleton(databaseSettings);
@@ -54,6 +58,7 @@ public static class TuiHost
         });
 
         // Application use cases
+        services.AddSingleton<ISecretProtector, DiskChecker.Infrastructure.Security.SystemSecretProtector>();
         services.AddScoped<HistoryService>();
         services.AddScoped<TestHistoryService>();
         services.AddScoped<SmartCheckService>();
@@ -64,16 +69,24 @@ public static class TuiHost
         services.AddScoped<TestCompletionNotificationService>();
         services.AddScoped<CertificateExportService>();
         services.AddScoped<SurfaceTestPersistenceService>();
+        services.AddScoped<SeekResultPersistenceService>();
+        services.AddScoped<SafeDestructiveResultPersistenceService>();
+        services.AddScoped<SurfaceResultPersistenceService>();
         services.AddScoped<ISurfaceTestService, SurfaceTestService>();
         services.AddScoped<ITestAnalysisDataService, TestAnalysisDataService>();
-        services.AddScoped<ReportGenerationService>();
+        services.AddScoped<ReportGenerationService>(sp => new ReportGenerationService(
+            sp.GetRequiredService<IDiskCardRepository>(),
+            sp.GetRequiredService<TestReportAnalysisService>(),
+            sp.GetRequiredService<ITestReportExporter>(),
+            sp.GetService<ILocaleProvider>()));
 
         // Test executors
         services.AddSingleton<SurfaceTestExecutorFactory>();
         services.AddSingleton<ITuiSurfaceTestRunner, TuiSurfaceTestRunnerAdapter>();
         services.AddSingleton<ISeekTestExecutor, SeekTestExecutor>();
         services.AddSingleton<SeekTestService>();
-        services.AddSingleton<TestReportAnalysisService>();
+        services.AddSingleton<TestReportAnalysisService>(sp =>
+            new TestReportAnalysisService(sp.GetService<ILocaleProvider>()));
 
         // Containers wiring
         services.AddScoped<DiskCardRepository>();
@@ -140,8 +153,7 @@ public static class TuiHost
         ArgumentNullException.ThrowIfNull(provider);
         using var scope = provider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<DiskCheckerDbContext>();
-        context.Database.EnsureCreated();
-        SchemaCompatibilityPatcher.Apply(context);
+        DatabaseSchemaInitializer.Initialize(context);
     }
 
     private static DatabaseStorageSettings ResolveDatabaseSettings(TuiOptions options, SettingsService settingsService)
@@ -197,14 +209,26 @@ public static class TuiHost
     {
         if (OperatingSystem.IsLinux())
         {
-            services.AddTransient<ISmartaProvider, LinuxSmartaProvider>();
+            services.AddSingleton<ISmartaProvider>(provider =>
+            {
+                var smarta = new LinuxSmartaProvider(provider.GetService<ILogger<LinuxSmartaProvider>>());
+                SmartProviderSettings.ApplyPersisted(smarta, provider.GetRequiredService<ISettingsService>());
+                return smarta;
+            });
             services.AddSingleton<IDiskDetectionService>(provider =>
                 new LinuxDiskDetectionService(provider.GetRequiredService<ISmartaProvider>()));
             services.AddSingleton<IDiskSanitizationService, LinuxDiskSanitizationService>();
             return;
         }
 
-        services.AddTransient<ISmartaProvider, WindowsSmartaProvider>();
+        services.AddSingleton<ISmartaProvider>(provider =>
+        {
+            var options = provider.GetService<Microsoft.Extensions.Options.IOptions<SmartaCacheOptions>>()
+                ?? Microsoft.Extensions.Options.Options.Create(new SmartaCacheOptions());
+            var smarta = new WindowsSmartaProvider(provider.GetService<ILogger<WindowsSmartaProvider>>(), options);
+            SmartProviderSettings.ApplyPersisted(smarta, provider.GetRequiredService<ISettingsService>());
+            return smarta;
+        });
         services.AddSingleton<IDiskDetectionService>(provider =>
             new DiskDetectionService(provider.GetRequiredService<ISmartaProvider>()));
         services.AddSingleton<IDiskSanitizationService, WindowsDiskSanitizationService>();

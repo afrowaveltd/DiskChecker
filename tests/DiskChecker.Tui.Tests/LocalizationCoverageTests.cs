@@ -14,13 +14,22 @@ public sealed partial class LocalizationCoverageTests
     private static partial Regex LocaleKeyPattern();
 
     [Fact]
-    public void EveryReferencedKeyExistsInBothLocales()
+    public void EveryReferencedKeyExistsInAllShippedLocales()
     {
         var keys = CollectKeys();
         Assert.True(keys.Count > 20, "Expected the terminal screens to reference locale keys, found " + keys.Count);
 
+        var locales = Directory.GetFiles(TestPaths.LocalesDirectory, "*.json")
+            .Select(path => Path.GetFileNameWithoutExtension(path))
+            .Where(name => !string.Equals(name, "languages", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Contains("cs", locales);
+        Assert.Contains("en", locales);
+        Assert.Contains("ar", locales);
+
         var missing = new List<string>();
-        foreach (string locale in new[] { "cs", "en" })
+        foreach (string locale in locales)
         {
             var catalog = ReadCatalog(locale);
             foreach (string key in keys)
@@ -36,16 +45,23 @@ public sealed partial class LocalizationCoverageTests
     }
 
     [Fact]
-    public void CzechAndEnglishCatalogsHaveTheSameKeys()
+    public void AllShippedCataloguesHaveTheSameKeys()
     {
         var czech = ReadCatalog("cs");
-        var english = ReadCatalog("en");
+        var failures = new List<string>();
+        foreach (string locale in Directory.GetFiles(TestPaths.LocalesDirectory, "*.json")
+                     .Select(path => Path.GetFileNameWithoutExtension(path))
+                     .Where(name => !string.Equals(name, "languages", StringComparison.OrdinalIgnoreCase)
+                                    && !string.Equals(name, "cs", StringComparison.OrdinalIgnoreCase)))
+        {
+            var catalog = ReadCatalog(locale);
+            var onlyCzech = czech.Keys.Except(catalog.Keys).Select(key => locale + " missing:" + key);
+            var onlyOther = catalog.Keys.Except(czech.Keys).Select(key => "cs missing:" + locale + ":" + key);
+            failures.AddRange(onlyCzech);
+            failures.AddRange(onlyOther);
+        }
 
-        var onlyCzech = czech.Keys.Except(english.Keys).ToList();
-        var onlyEnglish = english.Keys.Except(czech.Keys).ToList();
-
-        Assert.True(onlyCzech.Count == 0, "Keys only in cs.json: " + string.Join(", ", onlyCzech));
-        Assert.True(onlyEnglish.Count == 0, "Keys only in en.json: " + string.Join(", ", onlyEnglish));
+        Assert.True(failures.Count == 0, "Locale key mismatches: " + string.Join(", ", failures));
     }
 
     private static HashSet<string> CollectKeys()

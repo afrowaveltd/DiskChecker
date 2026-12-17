@@ -1,3 +1,4 @@
+using System.Globalization;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using DiskChecker.Core.Services;
@@ -11,11 +12,16 @@ namespace DiskChecker.Application.Services;
 public class TestAnalysisDataService : ITestAnalysisDataService
 {
     private readonly IDiskCardRepository _repository;
+    private readonly ILocaleProvider? _locale;
 
-    public TestAnalysisDataService(IDiskCardRepository repository)
+    public TestAnalysisDataService(IDiskCardRepository repository, ILocaleProvider? locale = null)
     {
         _repository = repository;
+        _locale = locale;
     }
+
+    private string Localize(string key, string fallback) =>
+        _locale?.GetString(key, fallback) ?? fallback;
 
     public async Task<TestAnalysisData?> GetAnalysisDataAsync(int testSessionId, CancellationToken cancellationToken = default)
     {
@@ -27,21 +33,10 @@ public class TestAnalysisDataService : ITestAnalysisDataService
             return null;
         }
 
-        var telemetryTask = _repository.GetTelemetrySamplesAsync(testSessionId);
-        var anomaliesTask = _repository.GetAnomalyEventsAsync(testSessionId);
-        var stallsTask = _repository.GetStallEventsAsync(testSessionId);
-        var seekTask = _repository.GetSeekSamplesAsync(testSessionId);
-        var temperaturesTask = _repository.GetTemperatureSampleSeriesAsync(testSessionId);
-        var speedSamplesTask = _repository.GetSpeedSampleSeriesAsync(testSessionId);
-
-        await Task.WhenAll(telemetryTask, anomaliesTask, stallsTask, seekTask, temperaturesTask, speedSamplesTask);
-
-        var telemetry = telemetryTask.Result;
-        var temperatures = temperaturesTask.Result;
-
-        // The legacy SQLite rows are only an overview. If a binary archive is
-        // available, load an extremum-preserving full-range overview without
-        // materializing all raw samples in managed memory.
+        // Check the binary archive before touching SQLite telemetry: on large sessions
+        // loading the legacy rows only to discard them wastes memory and I/O.
+        List<TestTelemetrySample> telemetry = new();
+        var archiveRead = false;
         if (DiskTelemetryArchive.Exists(session.SessionId))
         {
             try
@@ -50,9 +45,19 @@ public class TestAnalysisDataService : ITestAnalysisDataService
                     cancellationToken);
                 foreach (var point in telemetry)
                     point.TestSessionId = testSessionId;
+                archiveRead = true;
             }
             catch (IOException) { /* Archive unavailable: fall back to SQLite. */ }
         }
+
+        // Each repository call shares a DbContext. Await them in sequence so a
+        // server provider never sees overlapping operations on one connection.
+        if (!archiveRead)
+            telemetry = await _repository.GetTelemetrySamplesAsync(testSessionId);
+        var anomalies = await _repository.GetAnomalyEventsAsync(testSessionId);
+        var stalls = await _repository.GetStallEventsAsync(testSessionId);
+        var seek = await _repository.GetSeekSamplesAsync(testSessionId);
+        var temperatures = await _repository.GetTemperatureSampleSeriesAsync(testSessionId);
 
         // Fallback: legacy owned speed samples (QuickRead/FullRead/FullWrite/SurfaceScan)
         // are stored in TestSessions_WriteSamples / TestSessions_ReadSamples, not in
@@ -60,25 +65,24 @@ public class TestAnalysisDataService : ITestAnalysisDataService
         // test types too.
         if (telemetry.Count == 0)
         {
-            var (writeSamples, readSamples) = speedSamplesTask.Result;
+            var (writeSamples, readSamples) = await _repository.GetSpeedSampleSeriesAsync(testSessionId);
             telemetry = ConvertLegacySpeedSamples(testSessionId, writeSamples, readSamples);
         }
 
-        // Fallback: per-sample temperature was historically not persisted; only the
-        // session-level Start/Max/Average columns are populated. Synthesize a minimal
-        // temperature line so the temperature chart is not blank.
+        // Do not invent a synthetic temperature line from Start/Max session columns.
+        // Missing per-sample measurements stay missing; the UI renders an honest empty state.
         if (temperatures.Count == 0)
         {
-            temperatures = SynthesizeTemperatureSamples(session);
+            temperatures = new List<TemperatureSample>();
         }
 
         return new TestAnalysisData
         {
             Session = session,
             TelemetrySamples = telemetry,
-            AnomalyEvents = anomaliesTask.Result,
-            StallEvents = stallsTask.Result,
-            SeekSamples = seekTask.Result,
+            AnomalyEvents = anomalies,
+            StallEvents = stalls,
+            SeekSamples = seek,
             TemperatureSamples = temperatures,
             SmartReport = BuildSmartAnalysisReport(session)
         };
@@ -208,11 +212,13 @@ public class TestAnalysisDataService : ITestAnalysisDataService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var telemetryTask = _repository.GetTelemetrySamplesAsync(session.Id);
-            var anomaliesTask = _repository.GetAnomalyEventsAsync(session.Id);
-            var stallsTask = _repository.GetStallEventsAsync(session.Id);
-            var seekTask = _repository.GetSeekSamplesAsync(session.Id);
-            await Task.WhenAll(telemetryTask, anomaliesTask, stallsTask, seekTask);
+            // Summary lists only need counts; count/projection queries avoid loading
+            // full telemetry, anomaly, stall and seek collections just to call .Count.
+            var telemetryCountTask = _repository.GetTelemetrySampleCountAsync(session.Id, cancellationToken);
+            var anomalyCountTask = _repository.GetAnomalyEventCountAsync(session.Id, cancellationToken);
+            var stallCountTask = _repository.GetStallEventCountAsync(session.Id, cancellationToken);
+            var seekCountTask = _repository.GetSeekSampleCountAsync(session.Id, cancellationToken);
+            await Task.WhenAll(telemetryCountTask, anomalyCountTask, stallCountTask, seekCountTask);
 
             summaries.Add(new TestAnalysisSummary
             {
@@ -226,16 +232,16 @@ public class TestAnalysisDataService : ITestAnalysisDataService
                 Duration = session.Duration,
                 Grade = session.Grade,
                 Score = session.Score,
-                TelemetrySampleCount = telemetryTask.Result.Count,
-                AnomalyCount = anomaliesTask.Result.Count,
-                StallCount = stallsTask.Result.Count,
-                SeekSampleCount = seekTask.Result.Count
+                TelemetrySampleCount = telemetryCountTask.Result,
+                AnomalyCount = anomalyCountTask.Result,
+                StallCount = stallCountTask.Result,
+                SeekSampleCount = seekCountTask.Result
             });
         }
 
         return summaries;
     }
-    private static SmartAnalysisReport BuildSmartAnalysisReport(TestSession session)
+    private SmartAnalysisReport BuildSmartAnalysisReport(TestSession session)
     {
         var before = ToSnapshot(session.SmartBefore);
         var after = ToSnapshot(session.SmartAfter) ?? before;
@@ -250,18 +256,29 @@ public class TestAnalysisDataService : ITestAnalysisDataService
             return report;
         }
 
-        AddDelta(report.Deltas, "Teplota", before?.Temperature, after?.Temperature, higherIsWorse: true, warningDelta: 8, criticalDelta: 15, "Nárůst teploty během testu.");
-        AddDelta(report.Deltas, "Power-on hours", before?.PowerOnHours, after?.PowerOnHours, higherIsWorse: false, warningDelta: long.MaxValue, criticalDelta: long.MaxValue, "Provozní hodiny.");
-        AddDelta(report.Deltas, "Power cycles", before?.PowerCycleCount, after?.PowerCycleCount, higherIsWorse: false, warningDelta: long.MaxValue, criticalDelta: long.MaxValue, "Počet startů.");
-        AddDelta(report.Deltas, "Reallocated sectors", before?.ReallocatedSectorCount, after?.ReallocatedSectorCount, higherIsWorse: true, warningDelta: 1, criticalDelta: 10, "Nárůst realokovaných sektorů značí degradaci povrchu.");
-        AddDelta(report.Deltas, "Pending sectors", before?.PendingSectorCount, after?.PendingSectorCount, higherIsWorse: true, warningDelta: 1, criticalDelta: 5, "Pending sektory jsou nestabilní/obtížně čitelné oblasti.");
-        AddDelta(report.Deltas, "Uncorrectable errors", before?.UncorrectableErrorCount, after?.UncorrectableErrorCount, higherIsWorse: true, warningDelta: 1, criticalDelta: 3, "Neopravitelné chyby jsou závažný signál problému média.");
-        AddDelta(report.Deltas, "Media errors", before?.MediaErrors, after?.MediaErrors, higherIsWorse: true, warningDelta: 1, criticalDelta: 10, "NVMe media/data integrity errors.");
-        AddDelta(report.Deltas, "Unsafe shutdowns", before?.UnsafeShutdowns, after?.UnsafeShutdowns, higherIsWorse: true, warningDelta: 1, criticalDelta: 10, "NVMe unsafe shutdown counter.");
+        AddDelta(report.Deltas, "Teplota", before?.Temperature, after?.Temperature, higherIsWorse: true, warningDelta: 8, criticalDelta: 15,
+            Localize("Analysis.Smart.Delta.Temperature", "Nárůst teploty během testu."));
+        AddDelta(report.Deltas, "Power-on hours", before?.PowerOnHours, after?.PowerOnHours, higherIsWorse: false, warningDelta: long.MaxValue, criticalDelta: long.MaxValue,
+            Localize("Analysis.Smart.Delta.PowerOnHours", "Provozní hodiny."));
+        AddDelta(report.Deltas, "Power cycles", before?.PowerCycleCount, after?.PowerCycleCount, higherIsWorse: false, warningDelta: long.MaxValue, criticalDelta: long.MaxValue,
+            Localize("Analysis.Smart.Delta.PowerCycles", "Počet startů."));
+        AddDelta(report.Deltas, "Reallocated sectors", before?.ReallocatedSectorCount, after?.ReallocatedSectorCount, higherIsWorse: true, warningDelta: 1, criticalDelta: 10,
+            Localize("Analysis.Smart.Delta.Reallocated", "Nárůst realokovaných sektorů značí degradaci povrchu."));
+        AddDelta(report.Deltas, "Pending sectors", before?.PendingSectorCount, after?.PendingSectorCount, higherIsWorse: true, warningDelta: 1, criticalDelta: 5,
+            Localize("Analysis.Smart.Delta.Pending", "Pending sektory jsou nestabilní/obtížně čitelné oblasti."));
+        AddDelta(report.Deltas, "Uncorrectable errors", before?.UncorrectableErrorCount, after?.UncorrectableErrorCount, higherIsWorse: true, warningDelta: 1, criticalDelta: 3,
+            Localize("Analysis.Smart.Delta.Uncorrectable", "Neopravitelné chyby jsou závažný signál problému média."));
+        AddDelta(report.Deltas, "Media errors", before?.MediaErrors, after?.MediaErrors, higherIsWorse: true, warningDelta: 1, criticalDelta: 10,
+            Localize("Analysis.Smart.Delta.MediaErrors", "NVMe media/data integrity errors."));
+        AddDelta(report.Deltas, "Unsafe shutdowns", before?.UnsafeShutdowns, after?.UnsafeShutdowns, higherIsWorse: true, warningDelta: 1, criticalDelta: 10,
+            Localize("Analysis.Smart.Delta.UnsafeShutdowns", "NVMe unsafe shutdown counter."));
 
-        AddWearIndicator(report.WearIndicators, "NVMe percentage used", after?.PercentageUsed, higherIsWorse: true, warning: 50, critical: 80, "% odhadovaného opotřebení NVMe.");
-        AddWearIndicator(report.WearIndicators, "NVMe available spare", after?.AvailableSpare, higherIsWorse: false, warning: 20, critical: 10, "% dostupné rezervy NVMe.");
-        AddWearIndicator(report.WearIndicators, "Wear leveling remaining", after?.WearLevelingCount, higherIsWorse: false, warning: 30, critical: 10, "Vendor-specific SSD wear indicator; interpretace nemusí být normalizovaná.");
+        AddWearIndicator(report.WearIndicators, "NVMe percentage used", after?.PercentageUsed, higherIsWorse: true, warning: 50, critical: 80,
+            Localize("Analysis.Smart.Wear.PercentageUsed", "% odhadovaného opotřebení NVMe."));
+        AddWearIndicator(report.WearIndicators, "NVMe available spare", after?.AvailableSpare, higherIsWorse: false, warning: 20, critical: 10,
+            Localize("Analysis.Smart.Wear.AvailableSpare", "% dostupné rezervy NVMe."));
+        AddWearIndicator(report.WearIndicators, "Wear leveling remaining", after?.WearLevelingCount, higherIsWorse: false, warning: 30, critical: 10,
+            Localize("Analysis.Smart.Wear.WearLeveling", "Vendor-specific SSD wear indicator; interpretace nemusí být normalizovaná."));
 
         if (after?.IsFailing == true)
         {
@@ -270,17 +287,23 @@ public class TestAnalysisDataService : ITestAnalysisDataService
                 Name = "SMART failure prediction",
                 After = 1,
                 Severity = SmartAnalysisSeverity.Critical,
-                Note = string.IsNullOrWhiteSpace(after.FailurePrediction) ? "SMART hlásí predikované selhání." : after.FailurePrediction
+                Note = string.IsNullOrWhiteSpace(after.FailurePrediction)
+                    ? Localize("Analysis.Smart.FailurePrediction", "SMART hlásí predikované selhání.")
+                    : after.FailurePrediction
             });
         }
 
         var critical = report.Deltas.Count(d => d.Severity == SmartAnalysisSeverity.Critical) + report.WearIndicators.Count(d => d.Severity == SmartAnalysisSeverity.Critical);
         var warnings = report.Deltas.Count(d => d.Severity == SmartAnalysisSeverity.Warning) + report.WearIndicators.Count(d => d.Severity == SmartAnalysisSeverity.Warning);
         report.Summary = critical > 0
-            ? $"SMART: {critical} kritických varování, {warnings} upozornění."
+            ? string.Format(CultureInfo.InvariantCulture,
+                Localize("Analysis.Smart.Summary.Critical", "SMART: {0} kritických varování, {1} upozornění."),
+                critical, warnings)
             : warnings > 0
-                ? $"SMART: {warnings} upozornění, bez kritických změn."
-                : "SMART: bez významných negativních změn.";
+                ? string.Format(CultureInfo.InvariantCulture,
+                    Localize("Analysis.Smart.Summary.Warnings", "SMART: {0} upozornění, bez kritických změn."),
+                    warnings)
+                : Localize("Analysis.Smart.Summary.Ok", "SMART: bez významných negativních změn.");
         return report;
     }
 

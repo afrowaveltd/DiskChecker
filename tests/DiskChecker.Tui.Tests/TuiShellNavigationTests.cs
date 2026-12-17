@@ -85,6 +85,39 @@ public sealed class TuiShellNavigationTests
     }
 
     [Fact]
+    public async Task RootBackReturnsToDashboardOnlyWhenRequested()
+    {
+        using var harness = TestHarness.Create();
+        int renders = 0;
+        ScriptedScreenA.Reset(_ => { renders++; return ScreenResult.Back(); });
+        var shell = new TuiShell(harness.Services, harness.Context, harness.Cancellation, Catalog);
+
+        int exitCode = await shell.RunAsync(
+            ScreenIds.DiskSelection,
+            returnToDashboardOnRootBack: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(TuiShell.ReturnToDashboardExitCode, exitCode);
+        Assert.Equal(1, renders);
+    }
+
+    [Fact]
+    public async Task RootBackKeepsClassicBehaviourWithoutDashboardFlag()
+    {
+        using var harness = TestHarness.Create();
+        int renders = 0;
+        ScriptedScreenA.Reset(
+            _ => { renders++; return ScreenResult.Back(); },
+            _ => { renders++; return ScreenResult.Exit(); });
+        var shell = new TuiShell(harness.Services, harness.Context, harness.Cancellation, Catalog);
+
+        int exitCode = await shell.RunAsync(ScreenIds.DiskSelection, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(2, renders);
+    }
+
+    [Fact]
     public async Task UnknownStartScreenFallsBackToDiskSelection()
     {
         using var harness = TestHarness.Create();

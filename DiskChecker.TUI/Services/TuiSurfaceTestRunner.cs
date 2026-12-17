@@ -105,7 +105,7 @@ public static class TuiSurfaceTestRunner
                     processed += read;
                     windowBytes += read;
                     blocks++;
-                    Sample();
+                    Sample("Read", processed);
                 }
             }
             else
@@ -121,7 +121,7 @@ public static class TuiSurfaceTestRunner
                         processed += toWrite;
                         windowBytes += toWrite;
                         blocks++;
-                        Sample();
+                        Sample("Write", processed);
                     }
 
                     await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -129,6 +129,9 @@ public static class TuiSurfaceTestRunner
                 }
 
                 // Verify pass: read the same region back and compare.
+                blocks = 0;
+                windowBytes = 0;
+                window.Restart();
                 long verified = 0;
                 using (var stream = OpenRead(path, blockSize))
                 {
@@ -151,7 +154,7 @@ public static class TuiSurfaceTestRunner
                         verified += read;
                         windowBytes += read;
                         blocks++;
-                        Sample();
+                        Sample("Read", verified);
                     }
                 }
             }
@@ -186,35 +189,38 @@ public static class TuiSurfaceTestRunner
 
         return report;
 
-        void Sample()
+        void Sample(string phase, long phaseBytes)
         {
-            if (blocks % sampleInterval != 0 || window.ElapsedMilliseconds <= 0)
+            // Even short passes need their final measurement. Count each phase from zero.
+            if (phaseBytes < limit && blocks % sampleInterval != 0)
             {
                 return;
             }
 
-            double speed = windowBytes / (1024d * 1024d) / window.Elapsed.TotalSeconds;
+            var seconds = window.Elapsed.TotalSeconds;
+            if (seconds <= 0) return;
+            double speed = windowBytes / (1024d * 1024d) / seconds;
             speeds.Add(speed);
-            double percent = limit <= 0 ? 100 : Math.Clamp(processed * 100d / limit, 0, 100);
+            double percent = limit <= 0 ? 100 : Math.Clamp(phaseBytes * 100d / limit, 0, 100);
             report.Samples.Add(new SurfaceTestSample
             {
-                OffsetBytes = processed,
+                OffsetBytes = phaseBytes,
                 BlockSizeBytes = blockSize,
                 ThroughputMbps = speed,
                 ProgressPercent = percent,
                 TimestampUtc = DateTime.UtcNow,
                 Elapsed = DateTime.UtcNow - started,
-                Phase = options.Operation == TuiSurfaceOperation.ReadScan ? "Read" : "Write",
+                Phase = phase,
                 ErrorCount = report.ErrorCount,
             });
 
             progress?.Report(new SurfaceTestProgress
             {
                 PercentComplete = percent,
-                BytesProcessed = processed,
+                BytesProcessed = phaseBytes,
                 CurrentThroughputMbps = speed,
                 TotalElapsed = DateTime.UtcNow - started,
-                Phase = options.Operation == TuiSurfaceOperation.ReadScan ? "Read" : "Write",
+                Phase = phase,
                 TimestampUtc = DateTime.UtcNow,
             });
 
@@ -230,23 +236,18 @@ public static class TuiSurfaceTestRunner
         new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, blockSize,
             FileOptions.SequentialScan | FileOptions.WriteThrough);
 
-    private const ulong PatternSeed = 0x9E3779B97F4A7C15UL;
-
     private static void FillPattern(byte[] buffer, int length, long offset)
     {
-        for (int index = 0; index < length; index++)
-        {
-            ulong value = unchecked(PatternSeed * (ulong)(offset + index) + PatternSeed);
-            buffer[index] = (byte)(value >> 32);
-        }
+        // Surface full test writes zeros (same contract as the destructive
+        // write/verify description in the TUI); verification compares against zeros.
+        Array.Clear(buffer, 0, length);
     }
 
     private static bool MatchesPattern(byte[] buffer, int length, long offset)
     {
         for (int index = 0; index < length; index++)
         {
-            ulong value = unchecked(PatternSeed * (ulong)(offset + index) + PatternSeed);
-            if (buffer[index] != (byte)(value >> 32))
+            if (buffer[index] != 0)
             {
                 return false;
             }

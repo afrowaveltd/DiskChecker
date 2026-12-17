@@ -1,5 +1,7 @@
-using DiskChecker.Core.Models;
+using System.Globalization;
 using System.Text;
+using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Models;
 
 namespace DiskChecker.Application.Services;
 
@@ -12,6 +14,17 @@ public class TestReportAnalysisService
     {
         WriteIndented = true
     };
+
+    private readonly ILocaleProvider? _locale;
+
+    /// <summary>Creates the analyzer; an optional locale provider localizes human-readable report text.</summary>
+    public TestReportAnalysisService(ILocaleProvider? locale = null)
+    {
+        _locale = locale;
+    }
+
+    private string L(string key, string fallback) =>
+        _locale?.GetString(key, fallback) ?? fallback;
 
     /// <summary>
     /// Detailed analytics for a test result.
@@ -113,7 +126,10 @@ public class TestReportAnalysisService
         var nonZero = samples.Where(s => s.ThroughputMbps > 0).ToList();
         if (nonZero.Count < samples.Count)
         {
-            anomalies.Add($"Removed {samples.Count - nonZero.Count} zero-speed samples (likely I/O delays)");
+            anomalies.Add(string.Format(CultureInfo.InvariantCulture,
+                L("Analysis.Report.Anomaly.ZeroSpeed",
+                    "Removed {0} zero-speed samples (likely I/O delays)"),
+                samples.Count - nonZero.Count));
         }
 
         if (!nonZero.Any())
@@ -154,9 +170,15 @@ public class TestReportAnalysisService
         }
 
         if (cacheSpikes > 0)
-            anomalies.Add($"Detected {cacheSpikes} cache spike samples (excluded from min/max)");
+            anomalies.Add(string.Format(CultureInfo.InvariantCulture,
+                L("Analysis.Report.Anomaly.CacheSpikes",
+                    "Detected {0} cache spike samples (excluded from min/max)"),
+                cacheSpikes));
         if (outliers > 0)
-            anomalies.Add($"Detected {outliers} statistical outliers (excluded from analysis)");
+            anomalies.Add(string.Format(CultureInfo.InvariantCulture,
+                L("Analysis.Report.Anomaly.Outliers",
+                    "Detected {0} statistical outliers (excluded from analysis)"),
+                outliers));
 
         return (valid, anomalies);
     }
@@ -229,13 +251,20 @@ public class TestReportAnalysisService
     /// </summary>
     private string GenerateHealthAssessment(SurfaceTestResult result, TestAnalytics analytics) => analytics.Score switch
     {
-        >= 95 => "✅ VYNIKAJÍCÍ: Disk funguje dokonale bez anomálií. Připraven na produkci.",
-        >= 90 => "✅ VELMI DOBRÝ: Disk funguje dobře s minimálními problémy. Bezpečný k použití.",
-        >= 85 => "✅ DOBRÝ: Disk je zdravý s malými variacemi rychlosti. Obecně přijatelný.",
-        >= 80 => "⚠️ PŘIJATELNÝ: Zjištěny některé problémy, disk je stále použitelný. Monitorujte.",
-        >= 70 => "⚠️ POCHYBNÝ: Zjištěny významné problémy s výkonem. Opatrně.",
-        >= 60 => "❌ ŠPATNÝ: Zjištěny vážné problémy. Nedoporučuje se pro kritická data.",
-        _ => "❌ KRITICKÝ: Disk má kritické problémy. Okamžitá výměna."
+        >= 95 => L("Analysis.Report.Health.Excellent",
+            "✅ VYNIKAJÍCÍ: Disk funguje dokonale bez anomálií. Připraven na produkci."),
+        >= 90 => L("Analysis.Report.Health.VeryGood",
+            "✅ VELMI DOBRÝ: Disk funguje dobře s minimálními problémy. Bezpečný k použití."),
+        >= 85 => L("Analysis.Report.Health.Good",
+            "✅ DOBRÝ: Disk je zdravý s malými variacemi rychlosti. Obecně přijatelný."),
+        >= 80 => L("Analysis.Report.Health.Acceptable",
+            "⚠️ PŘIJATELNÝ: Zjištěny některé problémy, disk je stále použitelný. Monitorujte."),
+        >= 70 => L("Analysis.Report.Health.Questionable",
+            "⚠️ POCHYBNÝ: Zjištěny významné problémy s výkonem. Opatrně."),
+        >= 60 => L("Analysis.Report.Health.Poor",
+            "❌ ŠPATNÝ: Zjištěny vážné problémy. Nedoporučuje se pro kritická data."),
+        _ => L("Analysis.Report.Health.Critical",
+            "❌ KRITICKÝ: Disk má kritické problémy. Okamžitá výměna.")
     };
 
     /// <summary>
@@ -244,57 +273,88 @@ public class TestReportAnalysisService
     public string GenerateTerminalReport(SurfaceTestResult result, TestAnalytics analytics)
     {
         var sb = new StringBuilder();
+        var missing = L("Report.Label.NA", "N/A");
 
         sb.AppendLine("╔════════════════════════════════════════════════════════════════════════════════╗");
-        sb.AppendLine("║                      ZPRÁVA O TESTU DISKU                                    ║");
+        sb.AppendLine(L("Report.Terminal.Title",
+            "║                      ZPRÁVA O TESTU DISKU                                    ║"));
         sb.AppendLine("╚════════════════════════════════════════════════════════════════════════════════╝");
         sb.AppendLine();
 
         // Overall Grade
-        sb.AppendLine($"📊 CELKOVÉ HODNOCENÍ: [{analytics.Grade}]  Skóre: {analytics.Score}/100");
+        sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+            L("Analysis.Report.Overall", "📊 CELKOVÉ HODNOCENÍ: [{0}]  Skóre: {1}/100"),
+            analytics.Grade, analytics.Score));
         sb.AppendLine($"   {analytics.HealthAssessment}");
         sb.AppendLine();
 
         // Disk Information
-        sb.AppendLine("╔─ INFORMACE O DISKU ────────────────────────────────────────────────────────────╗");
-        sb.AppendLine($"║ Model:              {SafeFormat(result.DriveModel, 65)}║");
-        sb.AppendLine($"║ Sériové číslo:      {SafeFormat(result.DriveSerialNumber ?? "N/A", 65)}║");
-        sb.AppendLine($"║ Výrobce:            {SafeFormat(result.DriveManufacturer ?? "N/A", 65)}║");
-        sb.AppendLine($"║ Rozhraní:           {SafeFormat(result.DriveInterface ?? "N/A", 65)}║");
-        sb.AppendLine($"║ Kapacita:           {SafeFormat(FormatBytes(result.DriveTotalBytes), 65)}║");
-        sb.AppendLine($"║ Teplota:            {SafeFormat(result.CurrentTemperatureCelsius.HasValue ? $"{result.CurrentTemperatureCelsius}°C" : "N/A", 65)}║");
-        sb.AppendLine($"║ Provozní hodiny:    {SafeFormat(result.PowerOnHours.HasValue ? $"{result.PowerOnHours} h" : "N/A", 65)}║");
+        sb.AppendLine(L("Report.Terminal.Section.DiskInfo",
+            "╔─ INFORMACE O DISKU ────────────────────────────────────────────────────────────╗"));
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Model", "Model"), result.DriveModel ?? missing);
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Serial", "Sériové číslo"), result.DriveSerialNumber ?? missing);
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Manufacturer", "Výrobce"), result.DriveManufacturer ?? missing);
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Interface", "Rozhraní"), result.DriveInterface ?? missing);
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Capacity", "Kapacita"), FormatBytes(result.DriveTotalBytes));
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Temperature", "Teplota"),
+            result.CurrentTemperatureCelsius.HasValue ? $"{result.CurrentTemperatureCelsius}°C" : missing);
+        AppendLegacyRow(sb, L("Analysis.Report.Label.PowerOn", "Provozní hodiny"),
+            result.PowerOnHours.HasValue ? $"{result.PowerOnHours} h" : missing);
         sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
         sb.AppendLine();
 
         // Performance Metrics
-        sb.AppendLine("╔─ METRIKY VÝKONU ──────────────────────────────────────────────────────────────╗");
-        sb.AppendLine($"║ Doba testu:         {SafeFormat(analytics.Duration.ToString("hh\\:mm\\:ss"), 65)}║");
-        sb.AppendLine($"║ Celkem testováno:   {SafeFormat(FormatBytes(result.TotalBytesTested), 65)}║");
-        sb.AppendLine($"║ Průměrná rychlost:  {SafeFormat($"{result.AverageSpeedMbps:F2} MB/s", 65)}║");
-        sb.AppendLine($"║ Maximální rychlost: {SafeFormat($"{result.PeakSpeedMbps:F2} MB/s (včetně cache)", 65)}║");
-        sb.AppendLine($"║ Reálná max:         {SafeFormat($"{analytics.FilteredMaxSpeedMbps:F2} MB/s (bez cache)", 65)}║");
-        sb.AppendLine($"║ Reálná min:         {SafeFormat($"{analytics.FilteredMinSpeedMbps:F2} MB/s", 65)}║");
-        sb.AppendLine($"║ Variance rychlosti: {SafeFormat($"±{analytics.SpeedStdDev:F2} MB/s", 65)}║");
+        sb.AppendLine(L("Report.Terminal.Section.Performance",
+            "╔─ METRIKY VÝKONU ──────────────────────────────────────────────────────────────╗"));
+        AppendLegacyRow(sb, L("Analysis.Report.Label.TestDuration", "Doba testu"),
+            analytics.Duration.ToString("hh\\:mm\\:ss"));
+        AppendLegacyRow(sb, L("Analysis.Report.Label.TotalTested", "Celkem testováno"),
+            FormatBytes(result.TotalBytesTested));
+        AppendLegacyRow(sb, L("Analysis.Report.Label.AverageSpeed", "Průměrná rychlost"),
+            $"{result.AverageSpeedMbps:F2} MB/s");
+        AppendLegacyRow(sb, L("Analysis.Report.Label.PeakSpeed", "Maximální rychlost"),
+            $"{result.PeakSpeedMbps:F2} MB/s ({L("Analysis.Report.WithCache", "včetně cache")})");
+        AppendLegacyRow(sb, L("Analysis.Report.Label.RealMax", "Reálná max"),
+            $"{analytics.FilteredMaxSpeedMbps:F2} MB/s ({L("Analysis.Report.WithoutCache", "bez cache")})");
+        AppendLegacyRow(sb, L("Analysis.Report.Label.RealMin", "Reálná min"),
+            $"{analytics.FilteredMinSpeedMbps:F2} MB/s");
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Variance", "Variance rychlosti"),
+            $"±{analytics.SpeedStdDev:F2} MB/s");
         sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
         sb.AppendLine();
 
         // Reliability
-        sb.AppendLine("╔─ SPOLEHLIVOST ─────────────────────────────────────────────────────────────────╗");
-        sb.AppendLine($"║ Nalezené chyby:     {SafeFormat(result.ErrorCount == 0 ? "0 ✅" : $"{result.ErrorCount} ❌", 65)}║");
-        sb.AppendLine($"║ Anomálie:           {SafeFormat($"{analytics.AnomalyPercentage:F1}% vzorků filtrováno", 65)}║");
-        sb.AppendLine($"║ Kvalita testu:      {SafeFormat(analytics.AnomalyPercentage < 5 ? "✅ Vynikající" : analytics.AnomalyPercentage < 15 ? "⚠️ Dobrá" : "❌ Slabá", 65)}║");
-        
+        sb.AppendLine(L("Analysis.Report.Section.Reliability",
+            "╔─ SPOLEHLIVOST ─────────────────────────────────────────────────────────────────╗"));
+        AppendLegacyRow(sb, L("Analysis.Report.Label.FoundErrors", "Nalezené chyby"),
+            result.ErrorCount == 0 ? "0 ✅" : $"{result.ErrorCount} ❌");
+        AppendLegacyRow(sb, L("Analysis.Report.Label.Anomalies", "Anomálie"),
+            string.Format(CultureInfo.InvariantCulture,
+                L("Analysis.Report.AnomalySummaryValue", "{0:F1}% vzorků filtrováno"),
+                analytics.AnomalyPercentage));
+        var quality = analytics.AnomalyPercentage < 5
+            ? L("Analysis.Report.Quality.Excellent", "✅ Vynikající")
+            : analytics.AnomalyPercentage < 15
+                ? L("Analysis.Report.Quality.Good", "⚠️ Dobrá")
+                : L("Analysis.Report.Quality.Weak", "❌ Slabá");
+        AppendLegacyRow(sb, L("Analysis.Report.Label.TestQuality", "Kvalita testu"), quality);
+
         if (result.ReallocatedSectors.HasValue && result.ReallocatedSectors > 0)
-            sb.AppendLine($"║ ⚠️ PŘEMÍSTĚNÉ SEKTORY: {result.ReallocatedSectors} (detekováno opotřebení)");
-        
+        {
+            sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+                L("Analysis.Report.ReallocatedWarning",
+                    "║ ⚠️ PŘEMÍSTĚNÉ SEKTORY: {0} (detekováno opotřebení)"),
+                result.ReallocatedSectors));
+        }
+
         sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
         sb.AppendLine();
 
         // Detected Issues
         if (analytics.DetectedAnomalies.Any())
         {
-            sb.AppendLine("╔─ POZNAMENANÁ ZJIŠTĚNÍ ────────────────────────────────────────────────────────╗");
+            sb.AppendLine(L("Analysis.Report.Section.DetectedIssues",
+                "╔─ POZNAMENANÁ ZJIŠTĚNÍ ────────────────────────────────────────────────────────╗"));
             foreach (var anomaly in analytics.DetectedAnomalies)
             {
                 sb.AppendLine($"║ • {SafeFormat(anomaly, 74)}║");
@@ -304,31 +364,33 @@ public class TestReportAnalysisService
         }
 
         // Recommendations
-        sb.AppendLine("╔─ DOPORUČENÍ ───────────────────────────────────────────────────────────────────╗");
-        if (analytics.Score >= 90)
-        {
-            sb.AppendLine("║ ✅ Disk je vhodný pro produkční použití a ukládání dat.                       ║");
-        }
-        else if (analytics.Score >= 80)
-        {
-            sb.AppendLine("║ ⚠️ Disk je použitelný, ale monitorujte problémy. Pravidelně zálohujte.      ║");
-        }
-        else if (analytics.Score >= 70)
-        {
-            sb.AppendLine("║ ⚠️ Disk má problémy. Zvažte výměnu. Nepoužívejte pro kritická data.         ║");
-        }
-        else
-        {
-            sb.AppendLine("║ ❌ Disk je nespolehlivý. Doporučuje se okamžitá výměna.                    ║");
-        }
+        sb.AppendLine(L("Report.Terminal.Section.Recommendations",
+            "╔─ DOPORUČENÍ ───────────────────────────────────────────────────────────────────╗"));
+        var recommendation = analytics.Score >= 90
+            ? L("Analysis.Report.Recommendation.Excellent",
+                "║ ✅ Disk je vhodný pro produkční použití a ukládání dat.                       ║")
+            : analytics.Score >= 80
+                ? L("Analysis.Report.Recommendation.Good",
+                    "║ ⚠️ Disk je použitelný, ale monitorujte problémy. Pravidelně zálohujte.      ║")
+                : analytics.Score >= 70
+                    ? L("Analysis.Report.Recommendation.Fair",
+                        "║ ⚠️ Disk má problémy. Zvažte výměnu. Nepoužívejte pro kritická data.         ║")
+                    : L("Analysis.Report.Recommendation.Poor",
+                        "║ ❌ Disk je nespolehlivý. Doporučuje se okamžitá výměna.                    ║");
+        sb.AppendLine(recommendation);
         sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
         sb.AppendLine();
 
         // Footer
-        sb.AppendLine($"Vygenerováno: {DateTime.Now:yyyy-MM-dd HH:mm:ss} (ID testu: {result.TestId})");
+        sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
+            L("Analysis.Report.Generated", "Vygenerováno: {0:yyyy-MM-dd HH:mm:ss} (ID testu: {1})"),
+            DateTime.Now, result.TestId));
 
         return sb.ToString();
     }
+
+    private static void AppendLegacyRow(StringBuilder sb, string label, string value) =>
+        sb.AppendLine($"║ {label,-20}{SafeFormat(value, 65)}║");
 
     /// <summary>
     /// Generates exportable JSON report.

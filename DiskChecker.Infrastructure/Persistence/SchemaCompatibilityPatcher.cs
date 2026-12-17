@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Linq;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -85,6 +90,7 @@ public static class SchemaCompatibilityPatcher
         EnsureTelemetrySamplesTable(dbContext);
         EnsureSeekSamplesTable(dbContext);
         EnsureTemperatureSamplesTable(dbContext);
+        EnsureNullableSurfaceSampleTemperature(dbContext);
 
         if (TableExists(dbContext, "DiskCertificates"))
         {
@@ -130,6 +136,130 @@ public static class SchemaCompatibilityPatcher
             EnsureColumn(dbContext, "DiskCertificates", "TechnicianAssessment");
             EnsureColumn(dbContext, "DiskCertificates", "TechnicianAssessmentUpdatedAtUtc");
             EnsureColumn(dbContext, "DiskCertificates", "Status");
+        }
+    }
+
+    /// <summary>
+    /// Older databases store SurfaceTestSamples.Temperature as INTEGER NOT NULL, forcing
+    /// missing temperatures to be persisted as a fake 0. SQLite cannot drop NOT NULL with
+    /// ALTER TABLE, so rebuild the table in place once, preserving rows, foreign keys and
+    /// indexes, to make the column nullable.
+    /// </summary>
+    private static void EnsureNullableSurfaceSampleTemperature(DiskCheckerDbContext dbContext)
+    {
+        const string table = "SurfaceTestSamples";
+        if (!TableExists(dbContext, table))
+        {
+            return;
+        }
+
+        var connection = dbContext.Database.GetDbConnection();
+        if (connection.State != ConnectionState.Open)
+        {
+            connection.Open();
+        }
+
+        bool? temperatureNotNull = null;
+        var columns = new List<string>();
+        using (var info = connection.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(\"SurfaceTestSamples\");";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+            {
+                var name = reader.GetString(1);
+                columns.Add(name);
+                if (string.Equals(name, "Temperature", StringComparison.OrdinalIgnoreCase))
+                {
+                    temperatureNotNull = reader.GetInt64(3) != 0;
+                }
+            }
+        }
+
+        if (temperatureNotNull is null)
+        {
+            dbContext.Database.ExecuteSqlRaw(
+                "ALTER TABLE \"SurfaceTestSamples\" ADD COLUMN \"Temperature\" INTEGER NULL;");
+            return;
+        }
+
+        if (!temperatureNotNull.Value)
+        {
+            return;
+        }
+
+        string? createSql = null;
+        using (var tableCommand = connection.CreateCommand())
+        {
+            tableCommand.CommandText =
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'SurfaceTestSamples';";
+            createSql = tableCommand.ExecuteScalar() as string;
+        }
+
+        if (string.IsNullOrWhiteSpace(createSql))
+        {
+            throw new InvalidOperationException(
+                "Cannot migrate SurfaceTestSamples.Temperature: table definition is unavailable.");
+        }
+
+        var indexSqls = new List<string>();
+        using (var indexCommand = connection.CreateCommand())
+        {
+            indexCommand.CommandText =
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'SurfaceTestSamples' " +
+                "AND sql IS NOT NULL ORDER BY name;";
+            using var reader = indexCommand.ExecuteReader();
+            while (reader.Read())
+            {
+                var sql = reader.GetString(0);
+                if (!string.IsNullOrWhiteSpace(sql)) indexSqls.Add(sql);
+            }
+        }
+
+        var newCreateSql = Regex.Replace(
+            createSql,
+            "(?is)^(\\s*CREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?)(?:\"SurfaceTestSamples\"|SurfaceTestSamples)",
+            "$1\"SurfaceTestSamples_new\"",
+            RegexOptions.None,
+            TimeSpan.FromSeconds(5));
+        newCreateSql = Regex.Replace(
+            newCreateSql,
+            "(?is)(\"?Temperature\"?\\s+INTEGER)\\s+NOT\\s+NULL",
+            "$1 NULL",
+            RegexOptions.None,
+            TimeSpan.FromSeconds(5));
+        if (!Regex.IsMatch(newCreateSql, "(?is)\"?Temperature\"?\\s+INTEGER\\s+NULL",
+                RegexOptions.None, TimeSpan.FromSeconds(5)))
+        {
+            throw new InvalidOperationException(
+                "Cannot migrate SurfaceTestSamples.Temperature to nullable: unexpected table definition.");
+        }
+
+        var quotedColumns = string.Join(", ",
+            columns.Select(c => "\"" + c.Replace("\"", "\"\"") + "\""));
+
+        using var transaction = dbContext.Database.BeginTransaction();
+        try
+        {
+            dbContext.Database.ExecuteSqlRaw(
+                "ALTER TABLE \"SurfaceTestSamples\" RENAME TO \"SurfaceTestSamples_old\";");
+            dbContext.Database.ExecuteSqlRaw(newCreateSql);
+            var insertSql = "INSERT INTO \"SurfaceTestSamples_new\" (" + quotedColumns +
+                            ") SELECT " + quotedColumns + " FROM \"SurfaceTestSamples_old\";";
+            dbContext.Database.ExecuteSqlRaw(insertSql);
+            dbContext.Database.ExecuteSqlRaw("DROP TABLE \"SurfaceTestSamples_old\";");
+            dbContext.Database.ExecuteSqlRaw(
+                "ALTER TABLE \"SurfaceTestSamples_new\" RENAME TO \"SurfaceTestSamples\";");
+            foreach (var indexSql in indexSqls)
+            {
+                dbContext.Database.ExecuteSqlRaw(indexSql);
+            }
+            transaction.Commit();
+        }
+        catch
+        {
+            transaction.Rollback();
+            throw;
         }
     }
 

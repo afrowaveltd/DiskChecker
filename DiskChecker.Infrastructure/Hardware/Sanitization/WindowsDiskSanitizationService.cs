@@ -1,10 +1,12 @@
 ﻿using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DiskChecker.Core.Interfaces;
@@ -13,6 +15,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 
 namespace DiskChecker.Infrastructure.Hardware.Sanitization;
+
+// CA1068: expectedTarget follows the existing CancellationToken parameter for source compatibility.
+#pragma warning disable CA1068
 
 /// <summary>
 /// Windows implementation of disk sanitization service.
@@ -24,20 +29,39 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
     private readonly ILogger<WindowsDiskSanitizationService>? _logger;
     private readonly ISettingsService? _settingsService;
     private readonly ISmartaProvider? _smartaProvider;
+    private readonly SanitizationCommandRunnerAsync _runInspectionCommand;
+    private readonly IDiskDetectionService? _diskDetection;
     private const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x70140;
     private const int BUFFER_SIZE = 64 * 1024 * 1024; // 64 MB buffer
     private const int DefaultUsbRecoveryMaxRetries = 2;
     private const int InitialRawOpenMaxRetries = 6;
     private const int InitialRawOpenDelayMs = 400;
 
+    private static readonly Regex PhysicalDrivePathRegex = new(
+        @"^\\\\\.\\PHYSICALDRIVE(\d+)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     public WindowsDiskSanitizationService(
         ILogger<WindowsDiskSanitizationService>? logger = null,
         ISettingsService? settingsService = null,
-        ISmartaProvider? smartaProvider = null)
+        ISmartaProvider? smartaProvider = null,
+        IDiskDetectionService? diskDetection = null)
+        : this(logger, settingsService, smartaProvider, RunInspectionCommandAsync, diskDetection)
+    {
+    }
+
+    internal WindowsDiskSanitizationService(
+        ILogger<WindowsDiskSanitizationService>? logger,
+        ISettingsService? settingsService,
+        ISmartaProvider? smartaProvider,
+        SanitizationCommandRunnerAsync runInspectionCommand,
+        IDiskDetectionService? diskDetection = null)
     {
         _logger = logger;
         _settingsService = settingsService;
         _smartaProvider = smartaProvider;
+        _runInspectionCommand = runInspectionCommand ?? throw new ArgumentNullException(nameof(runInspectionCommand));
+        _diskDetection = diskDetection;
     }
 
     /// <summary>
@@ -51,9 +75,10 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         bool format = true,
         string volumeLabel = "SCCM",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
         => SanitizeDiskCoreAsync(devicePath, diskSize, createPartition, format, volumeLabel,
-            null, progress, cancellationToken);
+            null, progress, cancellationToken, expectedTarget);
 
     public Task<SanitizationResult> SanitizeDiskPacedAsync(
         string devicePath,
@@ -63,12 +88,13 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         string volumeLabel,
         SanitizationWritePacing pacing,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         ArgumentNullException.ThrowIfNull(pacing);
         _ = new SanitizationWritePacingController(pacing); // fail before any destructive I/O
         return SanitizeDiskCoreAsync(devicePath, diskSize, createPartition, format, volumeLabel,
-            pacing, progress, cancellationToken);
+            pacing, progress, cancellationToken, expectedTarget);
     }
 
     private async Task<SanitizationResult> SanitizeDiskCoreAsync(
@@ -79,13 +105,20 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         string volumeLabel,
         SanitizationWritePacing? pacing,
         IProgress<SanitizationProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget)
     {
         var result = new SanitizationResult();
         var stopwatch = Stopwatch.StartNew();
 
         try
         {
+            if (!TryNormalizeVolumeLabel(volumeLabel, out volumeLabel, out var labelError))
+            {
+                result.ErrorMessage = labelError;
+                return result;
+            }
+
             // Phase 0: Verify administrator privileges
             progress?.Report(new SanitizationProgress
             {
@@ -97,6 +130,17 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
             {
                 result.ErrorMessage = "Sanitizace vyžaduje správcovská práva. Spusťte aplikaci jako správce.";
                 return result;
+            }
+
+            if (expectedTarget is { UseEliminationIdentity: true })
+            {
+                var eliminationError = await ValidateEliminationIdentityAsync(
+                    devicePath, diskSize, expectedTarget, cancellationToken);
+                if (eliminationError != null)
+                {
+                    result.ErrorMessage = eliminationError;
+                    return result;
+                }
             }
 
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
@@ -122,7 +166,13 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                 ProgressPercent = 0
             });
 
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value.ToString(CultureInfo.InvariantCulture);
             var dismountResult = await DismountAllVolumesAsync(driveNumber, cancellationToken);
             result.ErrorDetails.AddRange(dismountResult.ErrorDetails);
             if (!dismountResult.Success)
@@ -151,7 +201,52 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                         0, diskSize, 0, elapsed, elapsed, stall),
                     progress, _logger, "USB recovery identity", 0, cancellationToken,
                     operationTimeout: TimeSpan.FromSeconds(15), drainOnCancellation: true)).Value;
-                var reopenIdentity = usbDescriptor != null && originalSmart is { IsFromCache: false, IsDiagnosticInvalid: false }
+
+                // Fail closed before the first write: the open handle must expose a reliable
+                // media identity matching fresh SMART data and the requested capacity.
+                var expectedError = EvaluateExpectedTarget(devicePath, diskSize, expectedTarget, usbDescriptor, originalSmart);
+                if (expectedError != null)
+                {
+                    result.ErrorMessage = expectedError;
+                    return result;
+                }
+
+                var identityError = EvaluateInitialIdentity(usbDescriptor, originalSmart, diskSize, expectedTarget);
+                if (identityError != null)
+                {
+                    result.ErrorMessage = identityError;
+                    return result;
+                }
+
+                if ((originalSmart == null || originalSmart.IsFromCache || originalSmart.IsDiagnosticInvalid) &&
+                    expectedTarget is { SerialFromSmart: false })
+                {
+                    if (_logger != null && _logger.IsEnabled(LogLevel.Warning))
+                    {
+                        _logger.LogWarning(
+                            "SMART identity is unavailable for {DevicePath}; sanitization is bound by reliable OS serial and capacity only.",
+                            devicePath);
+                    }
+                }
+
+                // WMI can report a slightly smaller capacity than the open handle for the
+                // same USB bridge (observed ~2.5 MiB on WDC USB-SATA). The descriptor
+                // capacity was verified to cover the confirmed target within tolerance;
+                // sanitize the complete handle extent so the tail is not left unwiped.
+                if (usbDescriptor != null && usbDescriptor.Capacity > diskSize)
+                {
+                    if (_logger != null && _logger.IsEnabled(LogLevel.Information))
+                    {
+                        _logger.LogInformation(
+                            "Using open-handle capacity {HandleCapacity} instead of reported target capacity {TargetCapacity}",
+                            usbDescriptor.Capacity, diskSize);
+                    }
+                    diskSize = usbDescriptor.Capacity;
+                }
+
+                var isUsb = usbDescriptor is { IsUsb: true };
+                var reopenIdentity = usbDescriptor is { IsUsb: true } &&
+                    originalSmart is { IsFromCache: false, IsDiagnosticInvalid: false }
                     ? UsbReadIdentity.Bind(usbDescriptor.Serial, usbDescriptor.Capacity,
                         originalSmart.SerialNumber, originalSmart.TotalSize, diskSize)
                     : null;
@@ -191,7 +286,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     TotalBytes = diskSize
                 });
 
-                var readResult = await ReadAndVerifyAsync(rawHandle, devicePath, diskSize, usbDescriptor != null,
+                var readResult = await ReadAndVerifyAsync(rawHandle, devicePath, diskSize, isUsb,
                     reopenIdentity, progress, cancellationToken);
                 reopened = readResult.Reopened;
                 result.ErrorDetails.AddRange(readResult.ErrorDetails);
@@ -227,7 +322,7 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
                     ProgressPercent = 0
                 });
 
-                var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format);
+                var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format, volumeLabel);
                 result.ErrorDetails.AddRange(partitionResult.ErrorDetails);
                 if (!partitionResult.Success)
                 {
@@ -292,6 +387,383 @@ public class WindowsDiskSanitizationService : IDiskSanitizationService
         }
 
         return result;
+    }
+
+    internal static bool TryNormalizeVolumeLabel(string? input, out string normalized, out string? error)
+    {
+        const string forbidden = "\"/\\:;,*?<>|+=[]";
+        var label = string.IsNullOrWhiteSpace(input) ? "SCCM" : input.Trim();
+        if (label.Length > 32)
+        {
+            normalized = string.Empty;
+            error = "Štítek svazku může mít nejvýše 32 znaků.";
+            return false;
+        }
+
+        foreach (var ch in label)
+        {
+            if (char.IsControl(ch) || forbidden.Contains(ch))
+            {
+                normalized = string.Empty;
+                error = "Štítek svazku obsahuje nepovolený znak; použijte písmena, číslice, mezery a -_.().";
+                return false;
+            }
+        }
+
+        normalized = label;
+        error = null;
+        return true;
+    }
+
+    internal static string BuildDiskpartPartitionScript(int driveNumber, bool format, string normalizedLabel)
+    {
+        var drive = driveNumber.ToString(CultureInfo.InvariantCulture);
+        return $@"select disk {drive}
+online disk
+attributes disk clear readonly
+clean
+convert gpt
+create partition primary" +
+               (format ? $"\nformat quick fs=ntfs label=\"{normalizedLabel}\"\nassign" : string.Empty);
+    }
+
+    internal static ProcessStartInfo BuildFormatStartInfo(char volumeLetter, string normalizedLabel)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "format.com",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add($"{volumeLetter}:");
+        psi.ArgumentList.Add("/FS:NTFS");
+        psi.ArgumentList.Add($"/V:{normalizedLabel}");
+        psi.ArgumentList.Add("/Q");
+        psi.ArgumentList.Add("/Y");
+        return psi;
+    }
+
+    /// <summary>
+    /// Validates the caller-confirmed target snapshot against the open handle descriptor and
+    /// fresh SMART data. Missing snapshot, path/capacity/serial mismatch refuses the operation.
+    /// </summary>
+    internal static string? EvaluateExpectedTarget(
+        string devicePath,
+        long diskSize,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget,
+        WindowsUsbReadRecovery.Descriptor? descriptor,
+        DiskChecker.Core.Models.SmartaData? freshSmart)
+    {
+        if (expectedTarget == null)
+        {
+            return "Potvrzená identita cíle chybí; operace odmítnuta.";
+        }
+
+        if (!string.Equals(expectedTarget.Path, devicePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Cesta zařízení ({devicePath}) neodpovídá potvrzenému cíli ({expectedTarget.Path}); operace odmítnuta.";
+        }
+
+        if (diskSize <= 0 || expectedTarget.Capacity != diskSize)
+        {
+            return $"Velikost cíle ({diskSize}) neodpovídá potvrzené kapacitě ({expectedTarget.Capacity}); operace odmítnuta.";
+        }
+
+        if (expectedTarget.UseEliminationIdentity)
+        {
+            return expectedTarget.SerialFromSmart
+                ? "Vylučovací identifikace cíle nemůže být založena na SMART; operace odmítnuta."
+                : null;
+        }
+
+        var expectedSerial = DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+        if (expectedSerial.Length == 0)
+        {
+            return "Potvrzený cíl nemá spolehlivé sériové číslo; operace odmítnuta.";
+        }
+
+        if (expectedTarget.SerialFromSmart &&
+            (freshSmart == null || freshSmart.IsFromCache || freshSmart.IsDiagnosticInvalid))
+        {
+            return "Čerstvá SMART identita cíle není dostupná; operace odmítnuta.";
+        }
+
+        var freshSerial = expectedTarget.SerialFromSmart ? freshSmart?.SerialNumber : descriptor?.Serial;
+        if (string.IsNullOrWhiteSpace(freshSerial))
+        {
+            return "Čerstvou identitu cíle nelze načíst (chybí sériové číslo); operace odmítnuta.";
+        }
+
+        if (!string.Equals(
+                DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(freshSerial),
+                expectedSerial,
+                StringComparison.Ordinal))
+        {
+            return "Čerstvá identita zařízení se změnila (sériové číslo neodpovídá potvrzenému cíli); operace odmítnuta.";
+        }
+
+        return null;
+    }
+
+    private async Task<string?> ValidateEliminationIdentityAsync(
+        string devicePath,
+        long diskSize,
+        DiskChecker.Core.Models.SanitizationTargetIdentity expectedTarget,
+        CancellationToken cancellationToken)
+    {
+        if (expectedTarget.SerialFromSmart)
+        {
+            return "Vylučovací identifikace odmítnuta: cíl je vázán na SMART sériové číslo.";
+        }
+
+        if (expectedTarget.Capacity <= 0 || diskSize != expectedTarget.Capacity ||
+            !string.Equals(expectedTarget.Path, devicePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return "Vylučovací identifikace odmítnuta: cesta nebo kapacita cíle neodpovídá potvrzenému cíli.";
+        }
+
+        if (_diskDetection == null)
+        {
+            return "Vylučovací identifikace cíle není dostupná (chybí služba detekce disků); operace odmítnuta.";
+        }
+
+        try
+        {
+            var drives = await _diskDetection.GetDrivesAsync(cancellationToken);
+            return UnidentifiedTargetElimination.Validate(
+                devicePath, diskSize, expectedTarget.Serial, drives);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return "Nelze čerstvě ověřit vylučovací identitu cíle: " +
+                   PowerSessionGuard.Describe(ex) + "; operace odmítnuta.";
+        }
+    }
+
+    internal async Task<string?> ValidateExpectedTargetAsync(
+        string devicePath,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget,
+        CancellationToken cancellationToken)
+    {
+        if (expectedTarget == null)
+        {
+            return "Potvrzená identita cíle chybí; operace odmítnuta.";
+        }
+
+        if (!string.Equals(expectedTarget.Path, devicePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Cesta zařízení ({devicePath}) neodpovídá potvrzenému cíli ({expectedTarget.Path}); operace odmítnuta.";
+        }
+
+        if (expectedTarget.Capacity <= 0)
+        {
+            return "Potvrzený cíl nemá platnou kapacitu; operace odmítnuta.";
+        }
+
+        if (expectedTarget.UseEliminationIdentity)
+        {
+            return await ValidateEliminationIdentityAsync(
+                devicePath, expectedTarget.Capacity, expectedTarget, cancellationToken);
+        }
+
+        var expectedSerial = DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+        if (expectedSerial.Length == 0)
+        {
+            return "Potvrzený cíl nemá spolehlivé sériové číslo; operace odmítnuta.";
+        }
+
+        if (!expectedTarget.SerialFromSmart)
+        {
+            return null;
+        }
+
+        if (_smartaProvider == null)
+        {
+            return "Nelze ověřit čerstvou SMART identitu cíle: poskytovatel SMART není dostupný; operace odmítnuta.";
+        }
+
+        try
+        {
+            var fresh = await _smartaProvider.GetFreshSmartaDataAsync(devicePath, cancellationToken);
+            if (fresh == null || fresh.IsFromCache || fresh.IsDiagnosticInvalid)
+            {
+                return "Čerstvá SMART identita cíle není dostupná; operace odmítnuta.";
+            }
+
+            if (!UsbReadIdentity.CapacitiesMatch(fresh.TotalSize ?? 0, expectedTarget.Capacity))
+            {
+                return "Čerstvá velikost zařízení neodpovídá potvrzené kapacitě; operace odmítnuta.";
+            }
+
+            if (!string.Equals(
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(fresh.SerialNumber),
+                    expectedSerial,
+                    StringComparison.Ordinal))
+            {
+                return "Čerstvá identita zařízení se změnila (sériové číslo neodpovídá potvrzenému cíli); operace odmítnuta.";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return $"Nelze načíst čerstvá SMART data cíle: {ex.Message}; operace odmítnuta.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Evaluates the open handle identity against fresh SMART data before any write.
+    /// Returns null only when both identities are present, reliable and match the requested
+    /// capacity; any mismatch or missing evidence refuses the operation (fail closed).
+    /// </summary>
+    internal static string? EvaluateInitialIdentity(
+        WindowsUsbReadRecovery.Descriptor? descriptor,
+        DiskChecker.Core.Models.SmartaData? freshSmart,
+        long diskSize)
+        => EvaluateInitialIdentity(descriptor, freshSmart, diskSize, expectedTarget: null);
+
+    /// <summary>
+    /// Evaluates the open handle identity against fresh SMART data before any write.
+    /// For USB bridges the descriptor may expose the bridge/OS serial while SMART exposes
+    /// the media serial; in that case the handle is still bound to the confirmed target
+    /// through the captured OS serial (or the target's own OS serial) and capacity, while
+    /// serial equality with SMART remains mandatory for non-USB devices and USB reconnect.
+    /// </summary>
+    internal static string? EvaluateInitialIdentity(
+        WindowsUsbReadRecovery.Descriptor? descriptor,
+        DiskChecker.Core.Models.SmartaData? freshSmart,
+        long diskSize,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget)
+    {
+        if (descriptor == null)
+        {
+            return "Počáteční identitu disku nelze ověřit (handle neposkytl sériové číslo/velikost); zápis odmítnut.";
+        }
+
+        if (diskSize <= 0 || descriptor.Capacity < diskSize ||
+            !UsbReadIdentity.CapacitiesMatch(descriptor.Capacity, diskSize))
+        {
+            return $"Počáteční identitu disku nelze ověřit: velikost handle ({descriptor.Capacity}) neodpovídá cíli ({diskSize}); zápis odmítnut.";
+        }
+
+        if (expectedTarget is { UseEliminationIdentity: true })
+        {
+            if (expectedTarget.SerialFromSmart)
+            {
+                return "Počáteční identitu disku nelze ověřit: vylučovací identita nemůže být založena na SMART; zápis odmítnut.";
+            }
+
+            if (UsbReadIdentity.IsReliableSerial(descriptor.Serial))
+            {
+                return "Počáteční identitu disku nelze ověřit: handle nyní poskytuje spolehlivé sériové číslo, " +
+                       "ale cíl byl potvrzen vylučovací metodou; zápis odmítnut.";
+            }
+
+            var expectedRaw =
+                DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+            var actualRaw = UsbReadIdentity.Normalize(descriptor.Serial);
+            if (expectedRaw.Length > 0 && actualRaw != expectedRaw)
+            {
+                return "Počáteční identitu disku nelze ověřit: nespolehlivé sériové číslo handle se změnilo; zápis odmítnut.";
+            }
+
+            return null;
+        }
+
+        if (freshSmart == null || freshSmart.IsFromCache || freshSmart.IsDiagnosticInvalid)
+        {
+            return EvaluateOsOnlyIdentityWithoutSmart(descriptor, expectedTarget);
+        }
+
+        if (!UsbReadIdentity.CapacitiesMatch(freshSmart.TotalSize ?? 0, descriptor.Capacity))
+        {
+            return "Počáteční identitu disku nelze ověřit: velikost čerstvých SMART dat neodpovídá velikosti handle; zápis odmítnut.";
+        }
+
+        var descriptorSerial = UsbReadIdentity.Normalize(descriptor.Serial);
+        var smartSerial = UsbReadIdentity.Normalize(freshSmart.SerialNumber);
+        if (!UsbReadIdentity.IsReliableSerial(descriptor.Serial) ||
+            !UsbReadIdentity.IsReliableSerial(freshSmart.SerialNumber))
+        {
+            return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+        }
+
+        if (descriptorSerial != smartSerial)
+        {
+            if (!descriptor.IsUsb || expectedTarget == null)
+            {
+                return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+            }
+
+            var expectedSerial =
+                DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+            if (expectedTarget.SerialFromSmart)
+            {
+                if (smartSerial != expectedSerial)
+                {
+                    return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+                }
+
+                var expectedOs =
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.OsSerial);
+                if (expectedOs.Length == 0 || descriptorSerial != expectedOs)
+                {
+                    return "Počáteční identitu disku nelze ověřit: sériové číslo handle neodpovídá OS identitě potvrzeného cíle; zápis odmítnut.";
+                }
+            }
+            else if (descriptorSerial != expectedSerial)
+            {
+                return "Počáteční identita disku neodpovídá čerstvým SMART datům (sériové číslo); zápis odmítnut.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Hardware without SMART (old drives or USB bridges blocking SMART) cannot be bound
+    /// through a media serial. Such a target is accepted only when it was confirmed via a
+    /// reliable OS/bus serial, the open handle exposes the same reliable serial and its
+    /// capacity matches the confirmed target (checked by the caller). SMART-derived targets
+    /// without fresh SMART data remain refused.
+    /// </summary>
+    private static string? EvaluateOsOnlyIdentityWithoutSmart(
+        WindowsUsbReadRecovery.Descriptor descriptor,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget)
+    {
+        if (expectedTarget == null)
+        {
+            return "Počáteční identitu disku nelze ověřit: čerstvá SMART data nejsou dostupná; zápis odmítnut.";
+        }
+
+        if (expectedTarget.SerialFromSmart)
+        {
+            return "Počáteční identitu disku nelze ověřit: cíl byl potvrzen podle SMART sériového čísla, ale čerstvá SMART data nejsou dostupná; zápis odmítnut.";
+        }
+
+        var descriptorSerial = UsbReadIdentity.Normalize(descriptor.Serial);
+        var expectedSerial =
+            DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.Serial);
+        var expectedOs =
+            DiskChecker.Core.Models.SanitizationTargetIdentity.NormalizeSerial(expectedTarget.OsSerial);
+        if (!UsbReadIdentity.IsReliableSerial(descriptor.Serial) ||
+            expectedSerial.Length == 0 || descriptorSerial != expectedSerial ||
+            (expectedOs.Length > 0 && descriptorSerial != expectedOs))
+        {
+            return "Počáteční identitu disku nelze ověřit bez SMART: sériové číslo handle neodpovídá potvrzené OS identitě cíle; zápis odmítnut.";
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -382,7 +854,7 @@ offline disk";
             }
             finally
             {
-                try { File.Delete(tempScriptPath); } catch { }
+                try { File.Delete(tempScriptPath); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Temp script cleanup failed: {ex.Message}"); }
             }
         }
         catch (Exception ex)
@@ -934,23 +1406,29 @@ offline disk";
     private async Task<SanitizationPhaseResult> CreateGptPartitionAsync(
         string devicePath,
         CancellationToken cancellationToken,
-        bool format = true)
+        bool format = true,
+        string volumeLabel = "SCCM")
     {
         var result = new SanitizationPhaseResult();
 
         try
         {
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            if (!TryNormalizeVolumeLabel(volumeLabel, out var normalizedLabel, out var labelError))
+            {
+                result.ErrorMessage = labelError;
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value.ToString(CultureInfo.InvariantCulture);
 
             // Respect format=false: writing a partition table must not silently
-            // format the volume. The Windows format and label remain NTFS/SCCM.
-            var diskpartScript = $@"select disk {driveNumber}
-online disk
-attributes disk clear readonly
-clean
-convert gpt
-create partition primary" +
-                (format ? "\nformat quick fs=ntfs label=\"SCCM\"\nassign" : string.Empty);
+            // format the volume. When formatting, apply the validated requested label.
+            var diskpartScript = BuildDiskpartPartitionScript(parsedDriveNumber.Value, format, normalizedLabel);
 
             var tempScriptPath = Path.Combine(Path.GetTempPath(), $"diskpart_{Guid.NewGuid():N}.txt");
             try
@@ -960,12 +1438,13 @@ create partition primary" +
                 var psi = new ProcessStartInfo
                 {
                     FileName = "diskpart.exe",
-                    Arguments = $"/s \"{tempScriptPath}\"",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
                     CreateNoWindow = true
                 };
+                psi.ArgumentList.Add("/s");
+                psi.ArgumentList.Add(tempScriptPath);
 
                 using var process = Process.Start(psi);
                 if (process == null)
@@ -1005,7 +1484,7 @@ create partition primary" +
             }
             finally
             {
-                try { File.Delete(tempScriptPath); } catch { }
+                try { File.Delete(tempScriptPath); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Temp script cleanup failed: {ex.Message}"); }
             }
         }
         catch (Exception ex)
@@ -1026,7 +1505,13 @@ create partition primary" +
 
         try
         {
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value;
 
             // First, ensure the partition has a drive letter assigned
             // diskpart create partition primary doesn't always assign a letter automatically
@@ -1068,7 +1553,7 @@ assign";
             }
             finally
             {
-                try { File.Delete(tempScriptPath); } catch { }
+                try { File.Delete(tempScriptPath); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[Sanitization] Temp script cleanup failed: {ex.Message}"); }
             }
 
             // Wait for the volume to be recognized by Windows
@@ -1116,21 +1601,24 @@ assign";
                 return result;
             }
 
+            if (!await VerifyVolumeBelongsToDiskAsync(volumeLetter, driveNumber, cancellationToken))
+            {
+                result.ErrorMessage = $"Svazek {volumeLetter}: nepatří disku {driveNumber}; formátování odmítnuto.";
+                return result;
+            }
+
             if (_logger != null && _logger.IsEnabled(LogLevel.Information))
             {
                 _logger.LogInformation("Found volume letter: {VolumeLetter}", volumeLetter);
             }
 
-            // Format as NTFS
-            var psi = new ProcessStartInfo
+            // Format as NTFS using a validated label and ArgumentList (never a command string).
+            if (volumeLetter.Length != 1 || !char.IsLetter(volumeLetter[0]))
             {
-                FileName = "format.com",
-                Arguments = $"{volumeLetter}: /FS:NTFS /V:{volumeLabel} /Q /Y",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
+                result.ErrorMessage = $"Neplatné písmeno svazku: {volumeLetter}";
+                return result;
+            }
+            var psi = BuildFormatStartInfo(char.ToUpperInvariant(volumeLetter[0]), volumeLabel);
 
             using var process = Process.Start(psi);
             if (process == null)
@@ -1169,12 +1657,25 @@ assign";
         return result;
     }
 
-    private async Task<string?> FindNewVolumeAsync(string driveNumber, CancellationToken cancellationToken)
+    internal static int? ParsePhysicalDriveNumber(string? devicePath)
     {
-        try
+        if (string.IsNullOrWhiteSpace(devicePath))
         {
-            // Method 1: Use PowerShell to find volumes on the specific disk
-            var script = $@"
+            return null;
+        }
+
+        var match = PhysicalDrivePathRegex.Match(devicePath);
+        return match.Success &&
+               int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            ? number
+            : null;
+    }
+
+    internal static string BuildVolumeLookupScript(int driveNumber)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(driveNumber);
+
+        return $@"
 $disk = Get-Disk -Number {driveNumber} -ErrorAction SilentlyContinue
 if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
     $partitions = Get-Partition -DiskNumber {driveNumber} -ErrorAction SilentlyContinue
@@ -1183,103 +1684,200 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
             Write-Output $part.DriveLetter
         }}
     }}
-}}
-";
+}}";
+    }
 
-            var psi = new ProcessStartInfo
+    internal static string BuildVolumeMembershipScript(char volumeLetter)
+    {
+        if (!IsAsciiDriveLetter(volumeLetter))
+        {
+            throw new ArgumentOutOfRangeException(nameof(volumeLetter), volumeLetter, "Volume drive letter must be A-Z.");
+        }
+
+        var letter = char.ToUpperInvariant(volumeLetter);
+        return $"$p = Get-Partition -DriveLetter '{letter}' -ErrorAction SilentlyContinue; if ($p) {{ $p.DiskNumber }}";
+    }
+
+    internal static string? ParseSingleVolumeLetter(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var letters = new HashSet<char>();
+        foreach (var rawLine in output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length != 1)
             {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -Command \"{script.Trim().Replace("\r", "").Replace("\n", " ")}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var process = Process.Start(psi);
-            if (process == null) return null;
-
-            // Read output and wait for exit in parallel to avoid deadlock
-            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-
-            var output = await outputTask;
-            var error = await errorTask;
-
-            if (_logger != null && _logger.IsEnabled(LogLevel.Debug))
-            {
-                _logger.LogDebug("FindNewVolume PowerShell output: {Output}, error: {Error}", output, error);
+                return null;
             }
 
-            var letters = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            var letter = letters.FirstOrDefault()?.Trim();
-
-            if (!string.IsNullOrEmpty(letter))
+            var letter = char.ToUpperInvariant(line[0]);
+            if (!IsAsciiDriveLetter(letter))
             {
-                return letter;
+                return null;
             }
 
-            // Method 2: Use diskpart to list volumes and find unformatted ones
-            var diskpartScript = $@"list volume";
-            var tempScriptPath = Path.Combine(Path.GetTempPath(), $"diskpart_list_{Guid.NewGuid():N}.txt");
+            letters.Add(letter);
+        }
 
-            try
+        return letters.Count == 1 ? letters.First().ToString() : null;
+    }
+
+    internal static int? ParseSingleDiskNumber(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var numbers = new HashSet<int>();
+        foreach (var rawLine in output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0)
             {
-                await File.WriteAllTextAsync(tempScriptPath, diskpartScript, cancellationToken);
+                continue;
+            }
 
-                var psiDp = new ProcessStartInfo
-                {
-                    FileName = "diskpart.exe",
-                    Arguments = $"/s \"{tempScriptPath}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
+            if (!int.TryParse(line, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            {
+                return null;
+            }
 
-                using var processDp = Process.Start(psiDp);
-                if (processDp == null) return null;
+            numbers.Add(number);
+        }
 
-                var dpOutput = await processDp.StandardOutput.ReadToEndAsync(cancellationToken);
-                await processDp.WaitForExitAsync(cancellationToken);
+        return numbers.Count == 1 ? numbers.First() : null;
+    }
 
+    private static bool IsAsciiDriveLetter(char value)
+    {
+        var upper = char.ToUpperInvariant(value);
+        return upper is >= 'A' and <= 'Z';
+    }
+
+    internal async Task<string?> FindNewVolumeAsync(int driveNumber, CancellationToken cancellationToken)
+    {
+        if (driveNumber < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var script = BuildVolumeLookupScript(driveNumber);
+            var result = await _runInspectionCommand(
+                "powershell.exe",
+                new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script },
+                cancellationToken);
+
+            if (result.ExitCode != 0)
+            {
                 if (_logger != null && _logger.IsEnabled(LogLevel.Debug))
                 {
-                    _logger.LogDebug("diskpart list volume output:\n{Output}", dpOutput);
+                    _logger.LogDebug(
+                        "FindNewVolume PowerShell failed (exit {ExitCode}): {Error}",
+                        result.ExitCode, result.StandardError);
                 }
 
-                // Parse output to find RAW volumes (no filesystem)
-                // Format: Volume ###  Lttr  Label  Fs Type    Size     Status
-                // Example: Volume 1     E           RAW    Primary  500 GB  Healthy
-                var lines = dpOutput.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                foreach (var line in lines)
-                {
-                    if (line.Contains("RAW") || line.Contains("Ostatní") || line.Contains("Unknown"))
-                    {
-                        var parts = line.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length >= 3)
-                        {
-                            var potentialLetter = parts[2].Trim();
-                            if (potentialLetter.Length == 1 && char.IsLetter(potentialLetter[0]))
-                            {
-                                return potentialLetter;
-                            }
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                try { File.Delete(tempScriptPath); } catch { }
+                return null;
             }
 
-            return null;
+            // Only a single, unambiguous drive letter returned by the disk-scoped
+            // Win32 partition query is accepted. Never scan diskpart "list volume"
+            // output for RAW volumes: that could belong to another disk.
+            return ParseSingleVolumeLetter(result.StandardOutput);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Error finding new volume");
             return null;
+        }
+    }
+
+    internal async Task<bool> VerifyVolumeBelongsToDiskAsync(
+        string? volumeLetter, int driveNumber, CancellationToken cancellationToken)
+    {
+        if (driveNumber < 0 || string.IsNullOrWhiteSpace(volumeLetter))
+        {
+            return false;
+        }
+
+        var trimmed = volumeLetter.Trim();
+        if (trimmed.Length != 1 || !IsAsciiDriveLetter(trimmed[0]))
+        {
+            return false;
+        }
+
+        try
+        {
+            var script = BuildVolumeMembershipScript(trimmed[0]);
+            var result = await _runInspectionCommand(
+                "powershell.exe",
+                new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script },
+                cancellationToken);
+
+            if (result.ExitCode != 0)
+            {
+                return false;
+            }
+
+            return ParseSingleDiskNumber(result.StandardOutput) == driveNumber;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Error verifying volume ownership before formatting.");
+            return false;
+        }
+    }
+
+    private static async Task<CommandExecutionResult> RunInspectionCommandAsync(
+        string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (var argument in arguments)
+            {
+                psi.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(psi);
+            if (process == null)
+            {
+                return new CommandExecutionResult(-1, string.Empty, $"Nelze spustit {fileName}.");
+            }
+
+            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            return new CommandExecutionResult(process.ExitCode, await outputTask, await errorTask);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new CommandExecutionResult(-1, string.Empty, ex.Message);
         }
     }
 
@@ -1556,12 +2154,13 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         string fileSystem,
         string volumeLabel = "SCCM",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         if (!string.Equals(fileSystem, "NTFS", StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(new SanitizationResult { ErrorMessage = "Windows supports NTFS only." });
 
-        return CreatePartitionAsync(devicePath, "SCCM", true, progress, cancellationToken);
+        return CreatePartitionAsync(devicePath, volumeLabel, true, progress, cancellationToken, expectedTarget);
     }
 
     /// <summary>
@@ -1573,13 +2172,20 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
         string volumeLabel = "SCCM",
         bool format = true,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         var result = new SanitizationResult();
         var stopwatch = Stopwatch.StartNew();
 
         try
         {
+            if (!TryNormalizeVolumeLabel(volumeLabel, out volumeLabel, out var labelError))
+            {
+                result.ErrorMessage = labelError;
+                return result;
+            }
+
             // Phase 1: Verify administrator privileges
             progress?.Report(new SanitizationProgress
             {
@@ -1593,7 +2199,20 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
                 return result;
             }
 
-            var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
+            var expectedError = await ValidateExpectedTargetAsync(devicePath, expectedTarget, cancellationToken);
+            if (expectedError != null)
+            {
+                result.ErrorMessage = expectedError;
+                return result;
+            }
+
+            var parsedDriveNumber = ParsePhysicalDriveNumber(devicePath);
+            if (parsedDriveNumber == null)
+            {
+                result.ErrorMessage = $"Neplatná cesta fyzického disku: {devicePath}";
+                return result;
+            }
+            var driveNumber = parsedDriveNumber.Value.ToString(CultureInfo.InvariantCulture);
 
             // Phase 2: Dismount all volumes on the disk
             progress?.Report(new SanitizationProgress
@@ -1617,7 +2236,7 @@ if ($disk -and $disk.PartitionStyle -eq 'GPT') {{
                 ProgressPercent = 50
             });
 
-            var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format);
+            var partitionResult = await CreateGptPartitionAsync(devicePath, cancellationToken, format, volumeLabel);
             result.ErrorDetails.AddRange(partitionResult.ErrorDetails);
             if (!partitionResult.Success)
             {

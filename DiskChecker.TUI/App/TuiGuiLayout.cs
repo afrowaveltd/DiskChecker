@@ -1,0 +1,57 @@
+using System.Runtime.CompilerServices;
+using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+
+namespace DiskChecker.TUI.App;
+
+/// <summary>Shared layout helpers for the native Terminal.Gui screens.</summary>
+public static class TuiGuiLayout
+{
+    /// <summary>
+    /// Terminal.Gui 2.x defaults FrameView to a rounded tab-style title and gives
+    /// buttons an opaque shadow that overlaps adjacent rows. DiskChecker uses
+    /// compact single-line frames and flat buttons everywhere so layouts and mouse
+    /// hit boxes stay predictable.
+    /// </summary>
+    [ModuleInitializer]
+    internal static void InitializeTerminalGuiDefaults()
+    {
+        FrameView.DefaultBorderStyle = LineStyle.Single;
+        Button.DefaultShadow = ShadowStyles.None;
+    }
+
+    /// <summary>Configures a frame for compact single-line title rendering and keyboard focus.</summary>
+    public static void ConfigureFrame(FrameView frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        frame.BorderStyle = LineStyle.Single;
+        frame.Border.Thickness = new Thickness(1);
+        frame.Border.Settings = BorderSettings.Title;
+        // A non-focusable parent makes Terminal.Gui refuse SetFocus for every
+        // descendant, silently disabling Tab/Enter/Space and mouse activation.
+        frame.CanFocus = true;
+        frame.TabStop = TabBehavior.NoStop;
+    }
+
+    /// <summary>
+    /// Creates the inner content body for an action FrameView. Keeping one focusable
+    /// container with direct children keeps mouse hit-testing and Tab focus working.
+    /// </summary>
+    public static View CreateBody(FrameView frame)
+    {
+        ConfigureFrame(frame);
+        return frame;
+    }
+
+    /// <summary>Applies the active theme to a window and forces a full redraw.</summary>
+    public static void ApplyTheme(Window window, IApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(app);
+        var colors = TuiGuiTheme.FromTheme(TuiThemeManager.Current, TuiThemeManager.ColorMode);
+        window.SetScheme(TuiGuiTheme.ToTerminalScheme(colors));
+        app.LayoutAndDraw(true);
+    }
+}

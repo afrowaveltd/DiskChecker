@@ -12,7 +12,7 @@ namespace DiskChecker.Infrastructure.Hardware.Sanitization;
 /// <summary>Device-scoped Windows USB read recovery; never resets a hub or bus.</summary>
 internal static class WindowsUsbReadRecovery
 {
-    internal sealed record Descriptor(string? Serial, long Capacity);
+    internal sealed record Descriptor(string? Serial, long Capacity, bool IsUsb = true);
 
     // Query only an already-open handle. This is not a path-based identity.
     internal static Descriptor? QueryDescriptor(SafeFileHandle handle)
@@ -24,10 +24,10 @@ internal static class WindowsUsbReadRecovery
             for (var i = 0; i < 12; i++) Marshal.WriteByte(query, i, 0);
             if (!Win32DiskInterop.DeviceIoControl(handle, Win32DiskInterop.IOCTL_STORAGE_QUERY_PROPERTY,
                     query, 12, output, 1024, out var returned, IntPtr.Zero)
-                || returned < 32 || returned > 1024
-                || Marshal.ReadInt32(output, 28) != Win32DiskInterop.BusTypeUsb)
+                || returned < 32 || returned > 1024)
                 return null;
 
+            var isUsb = Marshal.ReadInt32(output, 28) == Win32DiskInterop.BusTypeUsb;
             string? serial = null;
             var serialOffset = Marshal.ReadInt32(output, 24);
             if (serialOffset >= 32 && serialOffset < (int)returned)
@@ -42,7 +42,7 @@ internal static class WindowsUsbReadRecovery
             var capacity = Win32DiskInterop.DeviceIoControl(handle, Win32DiskInterop.IOCTL_DISK_GET_LENGTH_INFO,
                 IntPtr.Zero, 0, output, 8, out returned, IntPtr.Zero) && returned >= 8
                 ? Marshal.ReadInt64(output) : 0;
-            return new Descriptor(serial, capacity);
+            return new Descriptor(serial, capacity, isUsb);
         }
         finally
         {

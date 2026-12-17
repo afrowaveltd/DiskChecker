@@ -1,10 +1,14 @@
 using Avalonia.Controls;
+using Avalonia.Media;
+using DiskChecker.UI.Avalonia.Services;
 using DiskChecker.UI.Avalonia.ViewModels;
 
 namespace DiskChecker.UI.Avalonia.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly LocaleService? _localeService;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -15,5 +19,20 @@ public partial class MainWindow : Window
             if (DataContext is MainWindowViewModel vm && !vm.TryClose())
                 args.Cancel = true;
         };
+
+        // RTL layout is driven by languages.json metadata for the active dictionary.
+        _localeService = App.GetService<LocaleService>();
+        if (_localeService != null)
+        {
+            _localeService.LocaleChanged += ApplyFlowDirection;
+            ApplyFlowDirection();
+            Closed += (_, _) => _localeService.LocaleChanged -= ApplyFlowDirection;
+        }
+    }
+
+    private void ApplyFlowDirection()
+    {
+        if (_localeService != null)
+            _localeService.ApplyFlowDirection(this);
     }
 }

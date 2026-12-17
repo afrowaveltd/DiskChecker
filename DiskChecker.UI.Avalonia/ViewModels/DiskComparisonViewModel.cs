@@ -31,7 +31,7 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
     private ObservableCollection<DiskComparisonResult> _comparisonResults = new();
     private DiskCard? _bestDisk;
     private bool _isLoading;
-    private string _statusMessage = "Porovnání disků";
+    private string _statusMessage = string.Empty;
     private int _selectionGeneration;
 
     public DiskComparisonViewModel(
@@ -45,8 +45,9 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
         _navigationService = navigationService;
         _dialogService = dialogService;
 
-        ComparisonChartModel = new PlotModel { Title = "Skóre zdraví (0–100)" };
-        SpeedChartModel = new PlotModel { Title = "Naměřená rychlost (MB/s)" };
+        ComparisonChartModel = new PlotModel { Title = L.Get("DiskComparison.ScoreChart") };
+        SpeedChartModel = new PlotModel { Title = L.Get("DiskComparison.SpeedChart") };
+        StatusMessage = L.Get("Comparison.Title");
     }
 
     #region Properties
@@ -133,7 +134,7 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
         try
         {
             IsLoading = true;
-            StatusMessage = "Načítám disky...";
+            StatusMessage = L.Get("Status.LoadingDisks");
 
             var disks = await _diskCardRepository.GetActiveAsync();
             
@@ -148,12 +149,13 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
 
             SelectionChanged();
 
-            StatusMessage = $"Nalezeno {testedDisks.Count} testovaných disků";
+            StatusMessage = L.Get("DiskComparison.FoundTested", testedDisks.Count);
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba: {ex.Message}";
-            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se načíst disky: {ex.Message}");
+            StatusMessage = L.Get("Common.ErrorWithDetail", ex.Message);
+            await _dialogService.ShowErrorAsync(L.Get("Common.Error"),
+                L.Get("DiskComparison.LoadError", ex.Message));
         }
         finally
         {
@@ -168,7 +170,7 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
         if (SelectedDisks.Any(d => d.Disk.Id == disk.Id)) return;
         if (SelectedDisks.Count >= 5)
         {
-            StatusMessage = "Maximálně 5 disků pro porovnání";
+            StatusMessage = L.Get("DiskComparison.MaxFive");
             return;
         }
 
@@ -196,7 +198,7 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
         try
         {
             IsLoading = true;
-            StatusMessage = "Porovnávám disky...";
+            StatusMessage = L.Get("Comparison.Running");
 
             var diskIds = SelectedDisks.Select(d => d.Disk.Id).ToList();
             int generation = _selectionGeneration;
@@ -216,12 +218,13 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
             BestDisk = results.OrderBy(r => r.Rank).FirstOrDefault()?.Disk;
             OnPropertyChanged(nameof(HasComparison));
             OnPropertyChanged(nameof(CanExport));
-            StatusMessage = "Porovnání dokončeno";
+            StatusMessage = L.Get("Comparison.Completed");
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba: {ex.Message}";
-            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se porovnat disky: {ex.Message}");
+            StatusMessage = L.Get("Common.ErrorWithDetail", ex.Message);
+            await _dialogService.ShowErrorAsync(L.Get("Common.Error"),
+                L.Get("DiskComparison.CompareError", ex.Message));
         }
         finally
         {
@@ -235,7 +238,7 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
         try
         {
             IsLoading = true;
-            StatusMessage = "Hledám nejlepší disk...";
+            StatusMessage = L.Get("Tui.Comparison.Status.SearchingBest");
 
             var testedDisks = await _diskCardRepository.GetBestDisksAsync(1);
             BestDisk = testedDisks.FirstOrDefault();
@@ -249,16 +252,17 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
                     SelectionChanged();
                 }
 
-                StatusMessage = $"Nejlepší disk: {BestDisk.ModelName} (Skóre: {BestDisk.OverallScore:F0})";
+                StatusMessage = L.Get("DiskComparison.BestDiskFound", BestDisk.ModelName,
+                    BestDisk.OverallScore.ToString("F0", CultureInfo.InvariantCulture));
             }
             else
             {
-                StatusMessage = "Žádné testované disky nenalezeny";
+                StatusMessage = L.Get("DiskComparison.NoTestedDisks");
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba: {ex.Message}";
+            StatusMessage = L.Get("Common.ErrorWithDetail", ex.Message);
         }
         finally
         {
@@ -271,33 +275,36 @@ public partial class DiskComparisonViewModel : ViewModelBase, INavigableViewMode
     {
         if (SelectedDisks.Count != 2)
         {
-            StatusMessage = "Vyberte přesně 2 disky pro porovnání výkonu";
+            StatusMessage = L.Get("DiskComparison.SelectExactlyTwo");
             return;
         }
 
         try
         {
             IsLoading = true;
-            StatusMessage = "Porovnávám výkon...";
+            StatusMessage = L.Get("Tui.Comparison.Status.ComparingPerformance");
 
             var comparison = await _comparisonService.ComparePerformanceAsync(
                 SelectedDisks[0].Disk.Id,
                 SelectedDisks[1].Disk.Id);
 
             // Show detailed comparison dialog
-            var message = $"Porovnání výkonu:\n\n" +
-                         $"Rychlejší disk: {comparison.FasterDisk}\n" +
-                         $"Rozdíl zápisu: {comparison.WriteSpeedDifference:F1} MB/s ({comparison.SpeedAdvantagePercent}%)\n" +
-                         $"Rozdíl čtení: {comparison.ReadSpeedDifference:F1} MB/s\n\n" +
-                         $"Spolehlivější: {comparison.MoreReliableDisk}\n\n" +
-                         $"Doporučení: {comparison.RecommendedDisk}\n\n" +
-                         $"{comparison.Summary}";
+            var message = L.Get("Comparison.PerformanceDetail") +
+                         L.Get("DiskComparison.Perf.Faster", comparison.FasterDisk) + "\n" +
+                         L.Get("DiskComparison.Perf.WriteDiff",
+                             comparison.WriteSpeedDifference.ToString("F1", CultureInfo.InvariantCulture),
+                             comparison.SpeedAdvantagePercent.ToString(CultureInfo.InvariantCulture)) + "\n" +
+                         L.Get("DiskComparison.Perf.ReadDiff",
+                             comparison.ReadSpeedDifference.ToString("F1", CultureInfo.InvariantCulture)) + "\n\n" +
+                         L.Get("DiskComparison.Perf.MoreReliable", comparison.MoreReliableDisk) + "\n\n" +
+                         L.Get("DiskComparison.Perf.Recommended", comparison.RecommendedDisk) + "\n\n" +
+                         comparison.Summary;
 
             await _dialogService.ShowMessageAsync(L.Get("Common.Comparison"), message);
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Chyba: {ex.Message}";
+            StatusMessage = L.Get("Common.ErrorWithDetail", ex.Message);
         }
         finally
         {

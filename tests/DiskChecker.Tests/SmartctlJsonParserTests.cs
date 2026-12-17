@@ -332,6 +332,28 @@ public class SmartctlJsonParserTests
     }
 
     [Fact]
+    public void ToSmartaData_PreservesRotationRateFromSmartctlJson()
+    {
+        var ssd = SmartctlJsonParser.Parse("""{"smart_status":{"passed":true},"rotation_rate":0}""");
+        var hdd = SmartctlJsonParser.Parse("""{"smart_status":{"passed":true},"rotation_rate":7200}""");
+
+        Assert.NotNull(ssd);
+        Assert.NotNull(hdd);
+        Assert.Equal(0, SmartctlJsonParser.ToSmartaData(ssd!).RotationRate);
+        Assert.Equal(7200, SmartctlJsonParser.ToSmartaData(hdd!).RotationRate);
+    }
+
+    [Fact]
+    public void ToSmartaData_PreservesUserCapacityTotalSize()
+    {
+        var result = SmartctlJsonParser.Parse(
+            """{"smart_status":{"passed":true},"user_capacity":{"bytes":2000398934016,"blocks":3907029168}}""");
+        Assert.NotNull(result);
+        Assert.Equal(2000398934016L, result.TotalSize);
+        Assert.Equal(2000398934016L, SmartctlJsonParser.ToSmartaData(result).TotalSize);
+    }
+
+    [Fact]
     public void Parse_AtaHealthFailure_IsNotAnActiveSelfTest()
     {
         var result = SmartctlJsonParser.Parse("""{"smart_status":{"passed":false}}""");

@@ -44,6 +44,16 @@ public static class CertificateGenerator
          sb.AppendLine();
       }
 
+      if(rating.GradeCeilingReasons.Count > 0)
+      {
+         sb.AppendLine("Grade ceiling reasons (score is not altered):");
+         foreach(var reason in rating.GradeCeilingReasons)
+         {
+            sb.AppendLine($"  • {reason}");
+         }
+         sb.AppendLine();
+      }
+
       sb.AppendLine("────────────────────────────────────────────────────────────────");
       sb.AppendLine("                       SMART ATTRIBUTES                         ");
       sb.AppendLine("────────────────────────────────────────────────────────────────");

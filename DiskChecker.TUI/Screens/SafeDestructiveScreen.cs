@@ -475,14 +475,14 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             catch (Exception ex)
             {
                 aborted = true;
-                failure = ex.Message;
+                failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
                 if (_destructivePhaseStarted && !_restoreCompleted)
                 {
                     await EmergencyRestoreAsync(context, state, weights, bases,
-                        context.L("SafeDestructive.Emergency.ErrorAfterDestructive", ex.Message)).ConfigureAwait(false);
+                        context.L("SafeDestructive.Emergency.ErrorAfterDestructive", failure)).ConfigureAwait(false);
                 }
 
-                state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", ex.Message));
+                state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", failure));
             }
         }, cancellationToken).ConfigureAwait(false);
 
@@ -624,6 +624,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             throw new InvalidOperationException(context.L("Tui.SafeDestructive.Error.NoDisk"));
         }
+        if (_backup is null || !_backup.Verified || string.IsNullOrWhiteSpace(_backup.Sha256))
+        {
+            throw new InvalidOperationException(context.L("SafeDestructive.Error.BackupNotVerified"));
+        }
 
         state.SetPhaseState(PhaseTest, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.Test"));
         state.Phase = context.L("Tui.SafeDestructive.Phase.Test");
@@ -679,7 +683,9 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         try
         {
             _sanitize = await Task.Run(
-                    () => SafeSanitizationPass.RunAsync(sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken),
+                    () => SafeSanitizationPass.RunAsync(
+                        sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken,
+                        ExpectedSanitizationTarget()),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -744,19 +750,34 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             throw new InvalidOperationException(context.L("Tui.SafeDestructive.Error.NoBackup"));
         }
+        if (!backup.Verified || string.IsNullOrWhiteSpace(backup.Sha256))
+        {
+            throw new InvalidOperationException(context.L("SafeDestructive.Error.BackupNotVerified"));
+        }
 
         state.SetPhaseState(PhaseRestore, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.Restore"));
         state.Phase = context.L("Tui.SafeDestructive.Phase.Restore");
 
         await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
         var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, series, null);
-        var restored = await Workflow.RestoreAsync(
-                backup.ImagePath,
-                disk.Path,
-                backup.TotalBytes,
-                reporter,
-                cancellationToken)
-            .ConfigureAwait(false);
+        TuiSafeRestoreResult restored;
+        try
+        {
+            restored = await Workflow.RestoreVerifiedAsync(
+                    backup.ImagePath,
+                    disk.Path,
+                    backup.TotalBytes,
+                    backup.Sha256,
+                    reporter,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (InvalidDataException)
+        {
+            string message = context.L("Tui.SafeDestructive.Error.BackupChanged");
+            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, message);
+            throw new IOException(message);
+        }
 
         state.SetPhaseState(
             PhaseRestore,
@@ -860,6 +881,13 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
     }
 
+    private DiskChecker.Core.Models.SanitizationTargetIdentity? ExpectedSanitizationTarget() =>
+        _confirmedTarget is { } target
+            ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
+                target.Path, target.Capacity, target.Serial, target.SerialFromSmart, target.OsSerial,
+                target.UseEliminationIdentity)
+            : null;
+
     private async Task EmergencyRestoreAsync(
         TuiContext context,
         TuiProgress state,
@@ -884,7 +912,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
             var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, null, null);
-            await Workflow.RestoreAsync(backup.ImagePath, disk.Path, backup.TotalBytes, reporter, CancellationToken.None)
+            await Workflow.RestoreVerifiedAsync(backup.ImagePath, disk.Path, backup.TotalBytes, backup.Sha256, reporter, CancellationToken.None)
                 .ConfigureAwait(false);
 
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
@@ -909,8 +937,9 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         }
         catch (Exception ex)
         {
-            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, ex.Message);
-            state.AddLog(context.L("Tui.SafeDestructive.Emergency.Failed", ex.Message));
+            string message = ex is InvalidDataException ? context.L("Tui.SafeDestructive.Error.BackupChanged") : ex.Message;
+            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, message);
+            state.AddLog(context.L("Tui.SafeDestructive.Emergency.Failed", message));
         }
     }
 
@@ -928,15 +957,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
 
         var smart = _smartAfter ?? _smartBefore;
         using var scope = context.CreateScope();
-        var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
-        var repository = scope.ServiceProvider.GetRequiredService<IDiskCardRepository>();
-        var certificateGenerator = scope.ServiceProvider.GetRequiredService<ICertificateGenerator>();
-
-        var card = await cardService.GetOrCreateCardAsync(disk, smart, cancellationToken).ConfigureAwait(false);
+        var persistence = scope.ServiceProvider.GetRequiredService<SafeDestructiveResultPersistenceService>();
 
         var session = new TestSession
         {
-            DiskCardId = card.Id,
             SessionId = Guid.NewGuid(),
             TestType = TestType.AbsoluteDestructive,
             StartedAt = startedAt,
@@ -968,39 +992,44 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 : _smartAfter?.Temperature,
         };
 
-        session = await repository.CreateTestSessionAsync(session).ConfigureAwait(false);
+        var outcome = await persistence.PersistAsync(
+            disk,
+            smart,
+            session,
+            (savedSession, card, certificate) =>
+            {
+                certificate.CertificateNumber = BuildCertificateNumber();
+                certificate.TestType = context.L("Tui.SafeDestructive.Certificate.TestType");
+                certificate.Grade = _grade;
+                certificate.Score = _score;
+                certificate.TestDuration = savedSession.Duration;
+                certificate.SanitizationPerformed = _sanitize is not null;
+                certificate.SanitizationMethod = _sanitize is null ? null : context.L("Tui.SafeDestructive.Certificate.SanitizeMethod");
+                certificate.DataVerified = _backup?.Verified ?? false;
+                certificate.Recommended = _score >= 70;
+                certificate.Notes = BuildNotes(context, smart);
+                certificate.TemperatureRange = _maxTemperature > 0
+                    ? string.Create(CultureInfo.InvariantCulture, $"{_minTemperature}-{_maxTemperature}°C")
+                    : "N/A";
+                certificate.ErrorCount = _sanitize?.ErrorsDetected ?? 0;
+                certificate.SeekAvgLatencyMs = _seeks.Count == 0
+                    ? null
+                    : _seeks.Values.SelectMany(result => result.Samples).Select(sample => sample.LatencyMs).DefaultIfEmpty(0).Average();
+                certificate.SeekTestSummary = _seeks.Count == 0
+                    ? null
+                    : string.Join(" | ", _seeks.Select(pair => string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{pair.Key}: {pair.Value.AverageLatencyMs:F2} ms")));
+                certificate.RecommendationNotes = _results;
+                return certificate;
+            },
+            cancellationToken).ConfigureAwait(false);
 
-        var certificate = await certificateGenerator.GenerateCertificateAsync(session, card).ConfigureAwait(false);
-        certificate.CertificateNumber = BuildCertificateNumber();
-        certificate.TestType = context.L("Tui.SafeDestructive.Certificate.TestType");
-        certificate.Grade = _grade;
-        certificate.Score = _score;
-        certificate.TestDuration = session.Duration;
-        certificate.SanitizationPerformed = _sanitize is not null;
-        certificate.SanitizationMethod = _sanitize is null ? null : context.L("Tui.SafeDestructive.Certificate.SanitizeMethod");
-        certificate.DataVerified = _backup?.Verified ?? false;
-        certificate.Recommended = _score >= 70;
-        certificate.Notes = BuildNotes(context, smart);
-        certificate.TemperatureRange = _maxTemperature > 0
-            ? string.Create(CultureInfo.InvariantCulture, $"{_minTemperature}-{_maxTemperature}°C")
-            : "N/A";
-        certificate.ErrorCount = _sanitize?.ErrorsDetected ?? 0;
-        certificate.SeekAvgLatencyMs = _seeks.Count == 0
-            ? null
-            : _seeks.Values.SelectMany(result => result.Samples).Select(sample => sample.LatencyMs).DefaultIfEmpty(0).Average();
-        certificate.SeekTestSummary = _seeks.Count == 0
-            ? null
-            : string.Join(" | ", _seeks.Select(pair => string.Create(
-                CultureInfo.InvariantCulture,
-                $"{pair.Key}: {pair.Value.AverageLatencyMs:F2} ms")));
-        certificate.RecommendationNotes = _results;
-
-        certificate = await repository.CreateCertificateAsync(certificate).ConfigureAwait(false);
-
+        var certificate = outcome.Certificate;
         _certificate = certificate;
-        _sessionId = session.Id;
-        context.Selection.SelectedDiskCardId = card.Id;
-        context.Selection.SelectedTestSessionId = session.Id;
+        _sessionId = outcome.SessionId;
+        context.Selection.SelectedDiskCardId = outcome.CardId;
+        context.Selection.SelectedTestSessionId = outcome.SessionId;
         context.Selection.SelectedCertificateId = certificate.Id;
         _status = context.L("Tui.SafeDestructive.Status.Saved", certificate.CertificateNumber, _grade, _score);
     }
@@ -1019,46 +1048,11 @@ public sealed class SafeDestructiveScreen : ITuiScreen
     private int CalculateSafeScore()
     {
         double averageWrite = _sanitize?.WriteSpeedMBps ?? _backupSpeedMBps;
-        double score = averageWrite switch
-        {
-            >= 250 => 95,
-            >= 200 => 85,
-            >= 150 => 70,
-            >= 100 => 55,
-            >= 60 => 40,
-            >= 30 => 25,
-            _ => 10,
-        };
-
-        var smart = _smartAfter ?? _smartBefore;
-        if (smart is not null)
-        {
-            int reallocated = smart.ReallocatedSectorCount ?? 0;
-            int pending = smart.PendingSectorCount ?? 0;
-            int uncorrectable = smart.UncorrectableErrorCount ?? 0;
-            int media = smart.MediaErrors ?? 0;
-
-            score -= Math.Min(40, reallocated * 3.0);
-            score -= Math.Min(55, pending * 18.0);
-            score -= Math.Min(55, uncorrectable * 15.0);
-            score -= Math.Min(55, media * 15.0);
-
-            if (pending > 0 || uncorrectable > 0 || media > 0 || smart.IsFailing)
-            {
-                score = Math.Min(score, 34);
-            }
-            else if (reallocated > 50)
-            {
-                score = Math.Min(score, 49);
-            }
-            else if (reallocated > 0)
-            {
-                score = Math.Min(score, 79);
-            }
-        }
-
-        return (int)Math.Clamp(score, 0, 100);
+        return DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateScore(
+            averageWrite, _smartAfter ?? _smartBefore);
     }
+
+    private string CalculateSafeGrade() => DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateGrade(CalculateSafeScore());
 
     private string BuildResults(TuiContext context, DateTime startedAt)
     {

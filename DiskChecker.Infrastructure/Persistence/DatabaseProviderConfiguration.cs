@@ -1,3 +1,4 @@
+using System.Data.Common;
 using DiskChecker.Core.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
@@ -6,6 +7,20 @@ namespace DiskChecker.Infrastructure.Persistence;
 
 public static class DatabaseProviderConfiguration
 {
+    /// <summary>
+    /// Returns the provider-specific row-limit clause for raw sampling SQL. SQL Server
+    /// requires OFFSET/FETCH (the queries already have ORDER BY); SQLite and PostgreSQL
+    /// use LIMIT.
+    /// </summary>
+    public static string RowLimitClause(DbConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var fullName = connection.GetType().FullName ?? string.Empty;
+        bool isSqlServer = fullName.StartsWith("Microsoft.Data.SqlClient.", StringComparison.Ordinal);
+        return isSqlServer
+            ? " OFFSET 0 ROWS FETCH NEXT @maxPoints ROWS ONLY"
+            : " LIMIT @maxPoints";
+    }
     public static void Configure(DbContextOptionsBuilder options, DatabaseStorageSettings settings)
     {
         settings ??= DatabaseStorageSettings.Default;

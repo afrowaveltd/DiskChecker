@@ -343,7 +343,14 @@ public class SettingsServiceTests
         var service = CreateService();
         var result = await service.GetLockedDisksAsync();
         Assert.NotNull(result);
-        Assert.Contains(@"\\.\PhysicalDrive0", result);
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Contains(@"\\.\PhysicalDrive0", result);
+        }
+        else
+        {
+            Assert.DoesNotContain(@"\\.\PhysicalDrive0", result);
+        }
     }
 
     [Fact]
@@ -434,21 +441,28 @@ public class SettingsServiceTests
             await settings.SetLanguageAsync("en");
             Assert.Equal("follow", await settings.GetReportLanguageAsync());
             await settings.SetReportLanguageAsync("cs");
+            Assert.Equal("auto", await settings.GetTuiThemeAsync());
+            await settings.SetTuiThemeAsync("light");
             await settings.SetEnableLoggingAsync(false);
             await settings.SetLogLevelAsync("Debug");
             await settings.SetEmailSendOnlyForLongRunningTestsAsync(false);
             await settings.SetUsbRecoveryRetryCountAsync(7);
+            await settings.SetSmartCacheTtlMinutesAsync(25);
             var second = new SettingsService(path);
             Assert.Equal(12, await second.GetAutoSaveIntervalAsync());
             Assert.Equal(Path.Combine(path, "exports"), await second.GetDefaultExportPathAsync());
             Assert.Equal("en", await second.GetLanguageAsync());
             Assert.Equal("cs", await second.GetReportLanguageAsync());
+            Assert.Equal("light", await second.GetTuiThemeAsync());
             Assert.False(await second.GetEnableLoggingAsync());
             Assert.Equal("Debug", await second.GetLogLevelAsync());
             Assert.False(await second.GetEmailSendOnlyForLongRunningTestsAsync());
             Assert.Equal(7, await second.GetUsbRecoveryRetryCountAsync());
+            Assert.Equal(25, await second.GetSmartCacheTtlMinutesAsync());
             await second.ResetToDefaultsAsync();
+            Assert.Equal(10, await second.GetSmartCacheTtlMinutesAsync());
             Assert.Equal("follow", await second.GetReportLanguageAsync());
+            Assert.Equal("auto", await second.GetTuiThemeAsync());
         }
         finally
         {

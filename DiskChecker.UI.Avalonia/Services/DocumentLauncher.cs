@@ -23,7 +23,7 @@ internal static class DocumentLauncher
     {
         if (string.IsNullOrWhiteSpace(filePath))
         {
-            throw new ArgumentException("Cesta k souboru nesmí být prázdná.", nameof(filePath));
+            throw new ArgumentException(UiText.Loc("Service.Open.EmptyFilePath", "Cesta k souboru nesmí být prázdná."), nameof(filePath));
         }
 
         if (!File.Exists(filePath))
@@ -51,7 +51,7 @@ internal static class DocumentLauncher
             return;
         }
 
-        throw new InvalidOperationException($"Soubor se nepodařilo otevřít výchozí aplikací. {errors}");
+        throw new InvalidOperationException(UiText.Loc("Service.Open.FileFailed", "Soubor se nepodařilo otevřít výchozí aplikací. {0}", errors.ToString()));
     }
 
     /// <summary>
@@ -61,7 +61,7 @@ internal static class DocumentLauncher
     public static void OpenFolder(string folderPath)
     {
         if (string.IsNullOrWhiteSpace(folderPath))
-            throw new ArgumentException("Cesta ke složce nesmí být prázdná.", nameof(folderPath));
+            throw new ArgumentException(UiText.Loc("Service.Open.EmptyFolderPath", "Cesta ke složce nesmí být prázdná."), nameof(folderPath));
         if (!Directory.Exists(folderPath))
             throw new DirectoryNotFoundException(folderPath);
 
@@ -74,7 +74,7 @@ internal static class DocumentLauncher
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) &&
             TryOpenWithWindowsStart(folderPath, errors))
             return;
-        throw new InvalidOperationException($"Složku se nepodařilo otevřít. {errors}");
+        throw new InvalidOperationException(UiText.Loc("Service.Open.FolderFailed", "Složku se nepodařilo otevřít. {0}", errors.ToString()));
     }
 
     /// <summary>

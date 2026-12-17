@@ -14,10 +14,10 @@ namespace DiskChecker.Application.Services;
 /// </summary>
 public class DiskDetectionService : IDiskDetectionService
 {
-    // Cache for system disk path
     private string? _systemDiskPath;
     private int? _systemDiskNumber;
     private readonly ISmartaProvider? _smartaProvider;
+    private readonly SystemCommandRunnerAsync _commandRunner;
 
     /// <summary>
     /// Creates a new DiskDetectionService.
@@ -25,40 +25,41 @@ public class DiskDetectionService : IDiskDetectionService
     /// initial disk detection and stored in CoreDriveInfo.SupportsSmart.
     /// </summary>
     public DiskDetectionService(ISmartaProvider? smartaProvider = null)
+        : this(smartaProvider, SystemCommandRunner.RunAsync)
+    {
+    }
+
+    internal DiskDetectionService(ISmartaProvider? smartaProvider, SystemCommandRunnerAsync commandRunner)
     {
         _smartaProvider = smartaProvider;
+        _commandRunner = commandRunner ?? throw new ArgumentNullException(nameof(commandRunner));
     }
 
     public async Task<IReadOnlyList<CoreDriveInfo>> GetDrivesAsync(CancellationToken cancellationToken = default)
     {
         var drives = new List<CoreDriveInfo>();
-        
-        // Detect system disk path/number (C: drive physical disk)
-        (_systemDiskPath, _systemDiskNumber) = await GetSystemDiskIdentityAsync();
-        
+        var systemRoot = GetCurrentSystemDriveRoot();
+
+        // Resolve the system disk from the actual Windows installation drive; never assume C:.
+        (_systemDiskPath, _systemDiskNumber) = await ResolveSystemDiskIdentityAsync(systemRoot, cancellationToken);
+
         // Get physical drives on Windows
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             var physicalDrives = await GetPhysicalDrivesWindowsAsync(cancellationToken);
-            
-            // Mark system disk
-            foreach (var drive in physicalDrives)
-            {
-                drive.IsSystemDisk = IsSystemDisk(drive.Path, drive.Name);
-            }
-            
             drives.AddRange(physicalDrives);
         }
-        
+
         // If no physical drives found, try fallback
         if (drives.Count == 0)
         {
             var wmiDrives = await GetPhysicalDrivesWmiAsync(cancellationToken);
-            foreach (var drive in wmiDrives)
-            {
-                drive.IsSystemDisk = IsSystemDisk(drive.Path, drive.Name);
-            }
             drives.AddRange(wmiDrives);
+        }
+
+        if (drives.Count > 0)
+        {
+            ApplySystemDiskProtection(drives, _systemDiskNumber);
         }
         
         // For each physical drive, try to enumerate its volumes (partitions)
@@ -92,7 +93,7 @@ public class DiskDetectionService : IDiskDetectionService
                                         name = !string.IsNullOrEmpty(di.VolumeLabel) ? di.VolumeLabel : driveLetter;
                                     }
                                 }
-                                catch { }
+                                catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
                             }
 
                             phys.Volumes.Add(new CoreDriveInfo
@@ -108,10 +109,10 @@ public class DiskDetectionService : IDiskDetectionService
                                 VolumeInfo = fs
                             });
                         }
-                        catch { }
+                        catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
                     }
                 }
-                catch { }
+                catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             }
         }
 
@@ -133,15 +134,15 @@ public class DiskDetectionService : IDiskDetectionService
             }
         }, CancellationToken.None);
         
-        // If still no drives, add a placeholder for system disk
-        if (drives.Count == 0)
+        // If still no drives, only expose the real resolved system disk. Never invent a guessed target.
+        if (drives.Count == 0 && _systemDiskNumber.HasValue && !string.IsNullOrWhiteSpace(_systemDiskPath))
         {
             drives.Add(new CoreDriveInfo
             {
                 Id = Guid.NewGuid(),
-                Path = _systemDiskPath ?? @"\\.\PHYSICALDRIVE0",
-                Name = "System Drive (C:)",
-                TotalSize = GetSystemDriveSize(),
+                Path = _systemDiskPath,
+                Name = string.IsNullOrWhiteSpace(systemRoot) ? "System Drive" : $"System Drive ({systemRoot})",
+                TotalSize = GetSystemDriveSize(systemRoot),
                 IsPhysical = true,
                 IsSystemDisk = true,
                 IsReady = true
@@ -179,78 +180,166 @@ public class DiskDetectionService : IDiskDetectionService
         return drives.AsReadOnly();
     }
     
-    private bool IsSystemDisk(string devicePath, string? name)
+    /// <summary>Resolves the current Windows installation drive root (e.g. "D:") without assuming C:.</summary>
+    internal static string? GetCurrentSystemDriveRoot()
     {
-        if (!string.IsNullOrEmpty(devicePath))
+        var windowsRoot = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var root = GetSystemDriveRoot(windowsRoot);
+        return root ?? GetSystemDriveRoot(Environment.SystemDirectory);
+    }
+
+    internal static string? GetSystemDriveRoot(string? systemDirectoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(systemDirectoryPath) || systemDirectoryPath.Length < 2)
         {
-            if (!string.IsNullOrEmpty(_systemDiskPath) && 
-                devicePath.Equals(_systemDiskPath, StringComparison.OrdinalIgnoreCase))
+            return null;
+        }
+
+        var letter = systemDirectoryPath[0];
+        if (!IsAsciiDriveLetter(letter) || systemDirectoryPath[1] != ':')
+        {
+            return null;
+        }
+
+        // Must be a rooted drive path like D:\, not a relative string such as "D:foo".
+        if (systemDirectoryPath.Length > 2 &&
+            systemDirectoryPath[2] is not ('\\' or '/'))
+        {
+            return null;
+        }
+
+        return $"{char.ToUpperInvariant(letter)}:";
+    }
+
+    internal static string BuildSystemDiskLookupScript(char driveLetter)
+    {
+        if (!IsAsciiDriveLetter(driveLetter))
+        {
+            throw new ArgumentOutOfRangeException(nameof(driveLetter), driveLetter, "System drive letter must be A-Z.");
+        }
+
+        var letter = char.ToUpperInvariant(driveLetter);
+        return $"$p = Get-Partition -DriveLetter '{letter}' -ErrorAction SilentlyContinue; if ($p) {{ $d = $p | Get-Disk -ErrorAction SilentlyContinue; if ($d) {{ $d.Number }} }}";
+    }
+
+    internal static int? ParseSystemDiskNumber(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var numbers = new HashSet<int>();
+        foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0)
             {
-                return true;
+                continue;
             }
 
-            if (_systemDiskNumber.HasValue)
+            if (!int.TryParse(trimmed, out var number))
             {
-                var match = System.Text.RegularExpressions.Regex.Match(devicePath, @"PHYSICALDRIVE(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (match.Success && int.TryParse(match.Groups[1].Value, out var n) && n == _systemDiskNumber.Value)
+                return null;
+            }
+
+            if (number < 0)
+            {
+                return null;
+            }
+
+            numbers.Add(number);
+        }
+
+        return numbers.Count == 1 ? numbers.First() : null;
+    }
+
+    internal static bool MatchesPhysicalDriveNumber(string? devicePath, int number)
+    {
+        if (string.IsNullOrWhiteSpace(devicePath))
+        {
+            return false;
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            devicePath, @"PHYSICALDRIVE(\d+)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return match.Success &&
+               int.TryParse(match.Groups[1].Value, out var parsed) &&
+               parsed == number;
+    }
+
+    /// <summary>
+    /// Marks drives matching the resolved system disk number. When the identity is
+    /// unknown or not found among detected drives, protects every drive (fail closed).
+    /// </summary>
+    internal static void ApplySystemDiskProtection(IReadOnlyList<CoreDriveInfo> drives, int? systemDiskNumber)
+    {
+        if (drives.Count == 0)
+        {
+            return;
+        }
+
+        var marked = 0;
+        if (systemDiskNumber.HasValue)
+        {
+            foreach (var drive in drives)
+            {
+                if (MatchesPhysicalDriveNumber(drive.Path, systemDiskNumber.Value))
                 {
-                    return true;
+                    drive.IsSystemDisk = true;
+                    marked++;
                 }
             }
-            
-            if (string.IsNullOrEmpty(_systemDiskPath) && 
-                (devicePath.Contains("PhysicalDrive0", StringComparison.OrdinalIgnoreCase) ||
-                 devicePath.Contains("PHYSICALDRIVE0", StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
         }
-        
-        if (!string.IsNullOrEmpty(name) && name.Contains("C:", StringComparison.OrdinalIgnoreCase))
+
+        if (marked == 0)
         {
-            return true;
+            foreach (var drive in drives)
+            {
+                drive.IsSystemDisk = true;
+            }
+
+            Debug.WriteLine(
+                $"[DiskDetectionService] System disk identity could not be matched (number={systemDiskNumber?.ToString() ?? "unknown"}); protecting all detected drives.");
         }
-        
-        return false;
     }
-    
-    private async Task<(string? Path, int? Number)> GetSystemDiskIdentityAsync()
+
+    internal async Task<(string? Path, int? Number)> ResolveSystemDiskIdentityAsync(
+        string? systemDriveRoot, CancellationToken cancellationToken)
     {
+        var root = GetSystemDriveRoot(systemDriveRoot);
+        if (root == null)
+        {
+            return (null, null);
+        }
+
+        var script = BuildSystemDiskLookupScript(root[0]);
+        string? output;
         try
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "powershell.exe",
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"$p = Get-Partition -DriveLetter C -ErrorAction SilentlyContinue; if ($p) { $d = $p | Get-Disk -ErrorAction SilentlyContinue; if ($d) { $d.Number } }\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                
-                using var process = Process.Start(psi);
-                if (process == null) return (null, null);
-                
-                var output = await process.StandardOutput.ReadToEndAsync();
-                await process.WaitForExitAsync();
-                
-                var lines = output.Trim().Split('\n');
-                foreach (var line in lines)
-                {
-                    var trimmed = line.Trim();
-                    if (int.TryParse(trimmed, out var number))
-                    {
-                        return ($@"\\.\PHYSICALDRIVE{number}", number);
-                    }
-                }
-            }
+            output = await _commandRunner(
+                "powershell.exe",
+                new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script },
+                cancellationToken);
         }
-        catch { }
-        
-        return (null, null);
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return (null, null);
+        }
+
+        var number = ParseSystemDiskNumber(output);
+        return number.HasValue
+            ? ($@"\\.\PHYSICALDRIVE{number.Value}", number)
+            : (null, null);
     }
+
+    private static bool IsAsciiDriveLetter(char value) =>
+        (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z');
 
     private static int GetBusTypeSortOrder(CoreBusType busType)
     {
@@ -265,54 +354,17 @@ public class DiskDetectionService : IDiskDetectionService
         };
     }
 
-    private async Task<string?> GetSystemDiskPathAsync()
+    private static long GetSystemDriveSize(string? systemDriveRoot)
     {
         try
         {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            var root = GetSystemDriveRoot(systemDriveRoot);
+            if (root == null)
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = "powershell.exe",
-                    Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"Get-Partition | Where-Object { $_.DriveLetter -eq 'C' } | Get-Disk | Select-Object -ExpandProperty DeviceId\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                
-                using var process = Process.Start(psi);
-                if (process == null) return null;
-                
-                var output = await process.StandardOutput.ReadToEndAsync();
-                await process.WaitForExitAsync();
-                
-                var lines = output.Trim().Split('\n');
-                foreach (var line in lines)
-                {
-                    var trimmed = line.Trim();
-                    if (!string.IsNullOrEmpty(trimmed))
-                    {
-                        var match = System.Text.RegularExpressions.Regex.Match(trimmed, @"PHYSICALDRIVE(\d+)", 
-                            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                        if (match.Success)
-                        {
-                            return $@"\\.\PHYSICALDRIVE{match.Groups[1].Value}";
-                        }
-                    }
-                }
+                return 0;
             }
-        }
-        catch { }
-        
-        return null;
-    }
-    
-    private static long GetSystemDriveSize()
-    {
-        try
-        {
-            var systemDrive = new DriveInfo("C");
+
+            var systemDrive = new DriveInfo(root[..1]);
             return systemDrive.TotalSize;
         }
         catch
@@ -507,6 +559,7 @@ public class DiskDetectionService : IDiskDetectionService
                 IsPhysical = true,
                 IsReady = true,
                 SerialNumber = serialNumber,
+                OsSerialNumber = serialNumber,
                 MediaType = mediaType,
                 Interface = interfaceType ?? "Unknown",
                 BusType = busType,
@@ -624,7 +677,7 @@ public class DiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (32000, "NVMe (až 32 000 Mbps, ~7 000 MB/s)");
         }
 
@@ -656,7 +709,7 @@ public class DiskDetectionService : IDiskDetectionService
                         return (12, "USB 1.1 Full-Speed (12 Mbps, ~1 MB/s)");
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
 
             // Fallback: try to detect via USB hub properties
             try
@@ -679,7 +732,7 @@ public class DiskDetectionService : IDiskDetectionService
                         return (5000, "USB 3.x SuperSpeed (až 5 000 Mbps)");
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
 
             // Default USB assumption: USB 2.0 (most common for external adapters)
             return (480, "USB 2.0 Hi-Speed (480 Mbps) – předpokládáno");
@@ -752,7 +805,7 @@ public class DiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (32000, "NVMe (až 32 000 Mbps)");
         }
 
@@ -828,9 +881,9 @@ public class DiskDetectionService : IDiskDetectionService
                         }
                     }
                 }
-                catch { }
+                catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (480, "USB 2.0 Hi-Speed (480 Mbps) – předpokládáno");
         }
 
@@ -852,7 +905,7 @@ public class DiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[DiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (6000, "SATA 6 Gb/s (6 000 Mbps)");
         }
 

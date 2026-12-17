@@ -78,6 +78,7 @@ public static class Program
 
         var settingsLanguage = ResolvePersistedLanguage(provider);
         locale.SetLocale(options.Language ?? settingsLanguage ?? "cs");
+        ApplyPersistedTheme(provider);
 
         var cancellation = provider.GetRequiredService<TuiCancellation>();
         Console.CancelKeyPress += (_, eventArgs) =>
@@ -98,6 +99,146 @@ public static class Program
 
         var context = provider.GetRequiredService<TuiContext>();
         var shell = new TuiShell(provider, context, cancellation);
+
+        // Interactive default: modern Terminal.Gui dashboard backed by real detected disks.
+        // Scripted/redirected runs and explicit --screen/--classic stay on the legacy shell.
+        if (options.StartScreen == null && !options.ClassicUi && io.IsInteractive)
+        {
+            try
+            {
+                while (true)
+                {
+                    var target = await TuiGuiDashboard.RunAsync(context, cancellation.AppToken).ConfigureAwait(false);
+                    if (target == null || cancellation.AppToken.IsCancellationRequested)
+                        return 0;
+
+                    if (target == ScreenIds.About)
+                    {
+                        await TuiGuiAbout.RunAsync(context, cancellation.AppToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (target == ScreenIds.SmartCheck)
+                    {
+                        var smartAction = await TuiGuiSmartOverview.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (smartAction == null)
+                            continue;
+                        target = smartAction;
+                    }
+
+                    if (target == ScreenIds.Settings)
+                    {
+                        var settingsAction = await TuiGuiSettings.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (settingsAction == null)
+                            continue;
+                        target = settingsAction;
+                    }
+
+                    if (target == ScreenIds.Report)
+                    {
+                        var reportAction = await TuiGuiReports.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (reportAction == null)
+                            continue;
+                        target = reportAction;
+                    }
+
+                    if (target == ScreenIds.SeekTest)
+                    {
+                        var seekAction = await TuiGuiSeek.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (seekAction == null)
+                            continue;
+                        target = seekAction;
+                    }
+
+                    if (target == ScreenIds.SurfaceTest)
+                    {
+                        var surfaceAction = await TuiGuiSurface.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (surfaceAction == null)
+                            continue;
+                        target = surfaceAction;
+                    }
+
+                    if (target == ScreenIds.Certificates)
+                    {
+                        var certificateAction = await TuiGuiCertificates.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (certificateAction == null)
+                            continue;
+                        target = certificateAction;
+                    }
+
+                    if (target == ScreenIds.DiskCards)
+                    {
+                        var cardsAction = await TuiGuiCards.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (cardsAction == null)
+                            continue;
+                        target = cardsAction;
+                    }
+
+                    if (target == ScreenIds.History)
+                    {
+                        var historyAction = await TuiGuiHistory.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (historyAction == null)
+                            continue;
+                        target = historyAction;
+                    }
+
+                    if (target == ScreenIds.Restore)
+                    {
+                        var restoreAction = await TuiGuiRestore.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (restoreAction == null)
+                            continue;
+                        target = restoreAction;
+                    }
+
+                    if (target == ScreenIds.Comparison)
+                    {
+                        var comparisonAction = await TuiGuiComparison.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (comparisonAction == null)
+                            continue;
+                        target = comparisonAction;
+                    }
+
+                    if (target == ScreenIds.Analysis)
+                    {
+                        var analysisAction = await TuiGuiAnalysis.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (analysisAction == null)
+                            continue;
+                        target = analysisAction;
+                    }
+
+                    if (target == ScreenIds.Backup)
+                    {
+                        var backupAction = await TuiGuiBackup.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (backupAction == null)
+                            continue;
+                        target = backupAction;
+                    }
+
+                    var result = await shell.RunAsync(
+                        target, returnToDashboardOnRootBack: true, cancellationToken: cancellation.AppToken).ConfigureAwait(false);
+                    if (result != TuiShell.ReturnToDashboardExitCode)
+                        return result;
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or PlatformNotSupportedException)
+            {
+                // Never trap the user in a broken dashboard on an unusual terminal; fall back to classic.
+                context.StatusMessage = ex.Message;
+            }
+        }
+
         string startScreen = options.StartScreen ?? ScreenIds.DiskSelection;
         return await shell.RunAsync(startScreen, cancellation.AppToken).ConfigureAwait(false);
     }
@@ -112,6 +253,22 @@ public static class Program
     {
         Console.SetOut(TextWriter.Null);
         Console.SetError(TextWriter.Null);
+    }
+
+    /// <summary>Reads the persisted TUI theme preference and applies it before the first frame.</summary>
+    private static void ApplyPersistedTheme(IServiceProvider provider)
+    {
+        try
+        {
+            var settings = provider.GetRequiredService<DiskChecker.Core.Interfaces.ISettingsService>();
+            string preference = settings.GetTuiThemeAsync().GetAwaiter().GetResult();
+            var requested = preference is "dark" or "light" or "contrast" ? preference : null;
+            TuiThemeManager.SetVariant(TuiThemeEngine.ResolveVariant(requested, Environment.GetEnvironmentVariable));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            // Invalid persisted theme falls back to environment/default detection.
+        }
     }
 
     /// <summary>Reads the persisted UI language so the terminal starts in the user's language.</summary>

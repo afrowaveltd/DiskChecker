@@ -66,6 +66,59 @@ public sealed class TuiLocaleServiceTests
     }
 
     [Fact]
+    public void ExplicitLocaleLookupDoesNotChangeActiveLocale()
+    {
+        var locale = new TuiLocaleService(TestPaths.LocalesDirectory);
+        locale.SetLocale("cs");
+        string english = locale.GetString("en", "Notification.Email.Title", "fallback");
+        string czech = locale.GetString("cs", "Notification.Email.Title", "fallback");
+
+        Assert.Contains("Disk Test Report", english);
+        Assert.Contains("Zpráva o Testu Disku", czech);
+        Assert.Equal("cs", locale.CurrentLocale);
+    }
+
+    [Fact]
+    public void DiscoversNewDictionariesAutomaticallyWithNativeNamesAndRtlMetadata()
+    {
+        string directory = Directory.CreateTempSubdirectory("dc-tui-locales-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "cs.json"), "{\"Common.OK\":\"OK\"}");
+            File.WriteAllText(Path.Combine(directory, "en.json"), "{\"Common.OK\":\"OK-EN\"}");
+            File.WriteAllText(Path.Combine(directory, "ar.json"), "{\"Common.OK\":\"موافق\"}");
+            File.WriteAllText(Path.Combine(directory, "languages.json"), """
+            [
+              {"code":"cs","name":"Czech","native":"Česky"},
+              {"code":"en","name":"English","native":"English"},
+              {"code":"ar","name":"Arabic","native":"العربية","rtl":1}
+            ]
+            """);
+
+            var locale = new TuiLocaleService(directory);
+
+            Assert.Equal(new[] { "cs", "en", "ar" }, locale.AvailableLocales);
+            Assert.DoesNotContain("languages", locale.AvailableLocales);
+            var arabic = Assert.Single(locale.AvailableLanguages, item => item.Code == "ar");
+            Assert.Equal("العربية", arabic.NativeName);
+            Assert.True(arabic.IsRightToLeft);
+            Assert.Equal("العربية (RTL)", locale.GetLanguageDisplayName("ar"));
+
+            locale.SetLocale("ar");
+            Assert.True(locale.IsRightToLeft);
+            Assert.Equal("موافق", locale.GetString("Common.OK"));
+
+            locale.SetLocale("cs");
+            Assert.False(locale.IsRightToLeft);
+            Assert.Equal("OK", locale.GetString("Common.OK"));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void TerminalKeysUsedByTheShellExist()
     {
         var locale = new TuiLocaleService(TestPaths.LocalesDirectory);

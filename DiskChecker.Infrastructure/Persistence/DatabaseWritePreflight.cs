@@ -17,14 +17,23 @@ namespace DiskChecker.Infrastructure.Persistence;
 public sealed record DatabaseWritePreflightResult(bool IsReady, string Detail);
 
 /// <summary>
-/// Proves the configured SQLite database can perform a real transactional write.
+/// Proves the configured database provider can perform a real transactional write.
 /// The schema and inserted row are rolled back. No physical disk is modified.
-/// Other EF providers are currently limited to connectivity checks.
+/// SQLite also checks free space/page quota; server providers use a rollback-only
+/// create+insert probe.
 /// </summary>
 public static class DatabaseWritePreflight
 {
     private const long MinimumFreeBytes = 128L * 1024 * 1024;
     private const long MinimumSqliteHeadroomBytes = 32L * 1024 * 1024;
+
+    /// <summary>Provider-safe transactional write-probe statements (rolled back).</summary>
+    public static (string CreateTable, string InsertRow) BuildWriteProbeSql(bool isSqlServer) =>
+        isSqlServer
+            ? ("CREATE TABLE [__diskchecker_write_probe] ([value] INT NOT NULL)",
+               "INSERT INTO [__diskchecker_write_probe] ([value]) VALUES (1)")
+            : ("CREATE TABLE \"__diskchecker_write_probe\" (value INTEGER NOT NULL)",
+               "INSERT INTO \"__diskchecker_write_probe\" (value) VALUES (1)");
 
     /// <summary>
     /// Checks accessible disk space, SQLite page quota and rollback-only
@@ -38,10 +47,27 @@ public static class DatabaseWritePreflight
         {
             if (!context.Database.IsSqlite())
             {
-                var connected = await context.Database.CanConnectAsync(cancellationToken);
-                return connected
-                    ? new(true, "Non-SQLite provider is reachable (write access not verified).")
-                    : new(false, "The configured database provider could not be reached.");
+                if (!await context.Database.CanConnectAsync(cancellationToken).ConfigureAwait(false))
+                    return new(false, "The configured database provider could not be reached.");
+
+                try
+                {
+                    var (createTable, insertRow) = BuildWriteProbeSql(context.Database.IsSqlServer());
+                    await using var probeTransaction =
+                        await context.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                    await context.Database.ExecuteSqlRawAsync(createTable, cancellationToken).ConfigureAwait(false);
+                    await context.Database.ExecuteSqlRawAsync(insertRow, cancellationToken).ConfigureAwait(false);
+                    await probeTransaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    return new(true, "Non-SQLite provider transactional write/rollback successful.");
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    return new(false, $"{ex.GetType().Name}: database transactional write probe failed.");
+                }
             }
 
             // SQLite may create temporary sort/journal files on the OS TEMP

@@ -1,3 +1,9 @@
+using DiskChecker.Core.Models;
+
+// CA1068: expectedTarget is appended after the existing CancellationToken parameter to keep
+// source compatibility for existing positional callers of this public interface.
+#pragma warning disable CA1068
+
 namespace DiskChecker.Core.Interfaces;
 
 /// <summary>
@@ -25,7 +31,8 @@ public interface IDiskSanitizationService
         bool format = true,
         string volumeLabel = "Sanitized",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null);
 
     /// <summary>
     /// Destructive sanitization with pauses every N bytes during the WRITE phase.
@@ -39,7 +46,8 @@ public interface IDiskSanitizationService
         string volumeLabel,
         SanitizationWritePacing pacing,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null)
         => throw new NotSupportedException("This sanitizer does not implement paced writes.");
 
     /// <summary>
@@ -57,7 +65,8 @@ public interface IDiskSanitizationService
         string volumeLabel = "Tested",
         bool format = true,
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null);
 
     /// <summary>File systems this installation can really format (no disk writes).</summary>
     Task<IReadOnlyList<string>> GetSupportedFileSystemsAsync(CancellationToken cancellationToken = default)
@@ -76,13 +85,14 @@ public interface IDiskSanitizationService
         string fileSystem,
         string volumeLabel = "SCCM",
         IProgress<SanitizationProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        SanitizationTargetIdentity? expectedTarget = null)
     {
         string nativeFormat = OperatingSystem.IsWindows() ? "NTFS" : "ext4";
         if (!string.Equals(fileSystem, nativeFormat, StringComparison.OrdinalIgnoreCase))
             return Task.FromResult(new SanitizationResult { ErrorMessage = $"Unsupported file system: {fileSystem}" });
 
-        return CreatePartitionAsync(devicePath, volumeLabel, true, progress, cancellationToken);
+        return CreatePartitionAsync(devicePath, volumeLabel, true, progress, cancellationToken, expectedTarget);
     }
 }
 

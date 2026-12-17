@@ -11,6 +11,77 @@ namespace DiskChecker.Tests;
 public class SchemaCompatibilityPatcherTests
 {
     [Fact]
+    public void Apply_MigratesLegacyNotNullSurfaceSampleTemperatureToNullableAndPreservesData()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                CREATE TABLE Tests (Id TEXT NOT NULL PRIMARY KEY);
+                CREATE TABLE SurfaceTestSamples (
+                    Id TEXT NOT NULL PRIMARY KEY,
+                    TestId TEXT NOT NULL,
+                    ThroughputMbps REAL NOT NULL,
+                    Temperature INTEGER NOT NULL,
+                    ErrorCount INTEGER NOT NULL,
+                    BytesProcessed INTEGER NOT NULL,
+                    OffsetBytes INTEGER NOT NULL,
+                    BlockSizeBytes INTEGER NOT NULL,
+                    TimestampUtc TEXT NULL,
+                    CONSTRAINT FK_SurfaceTestSamples_Tests_TestId FOREIGN KEY (TestId) REFERENCES Tests (Id) ON DELETE CASCADE
+                );
+                CREATE INDEX IX_SurfaceTestSamples_TestId ON SurfaceTestSamples (TestId);
+                INSERT INTO Tests (Id) VALUES ('test-1');
+                INSERT INTO SurfaceTestSamples
+                    (Id, TestId, ThroughputMbps, Temperature, ErrorCount, BytesProcessed, OffsetBytes, BlockSizeBytes, TimestampUtc)
+                VALUES ('sample-1', 'test-1', 120.5, 35, 0, 100, 0, 4096, NULL);
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var options = new DbContextOptionsBuilder<DiskCheckerDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        using (var context = new DiskCheckerDbContext(options))
+        {
+            SchemaCompatibilityPatcher.Apply(context);
+        }
+
+        using (var nullability = connection.CreateCommand())
+        {
+            nullability.CommandText = "SELECT \"notnull\" FROM pragma_table_info('SurfaceTestSamples') WHERE name = 'Temperature';";
+            Assert.Equal(0L, Convert.ToInt64(nullability.ExecuteScalar()));
+        }
+
+        using (var row = connection.CreateCommand())
+        {
+            row.CommandText = "SELECT Temperature, ThroughputMbps FROM SurfaceTestSamples WHERE Id = 'sample-1';";
+            using var reader = row.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(35L, reader.GetInt64(0));
+            Assert.Equal(120.5, reader.GetDouble(1));
+        }
+
+        using (var index = connection.CreateCommand())
+        {
+            index.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'IX_SurfaceTestSamples_TestId';";
+            Assert.Equal(1L, Convert.ToInt64(index.ExecuteScalar()));
+        }
+
+        using (var nullableInsert = connection.CreateCommand())
+        {
+            nullableInsert.CommandText = """
+                INSERT INTO SurfaceTestSamples
+                    (Id, TestId, ThroughputMbps, Temperature, ErrorCount, BytesProcessed, OffsetBytes, BlockSizeBytes, TimestampUtc)
+                VALUES ('sample-2', 'test-1', 95.0, NULL, 0, 100, 0, 4096, NULL);
+                """;
+            Assert.Equal(1, nullableInsert.ExecuteNonQuery());
+        }
+    }
+
+    [Fact]
     public void Apply_AddsIsStalledToExistingSpeedSampleTables()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");

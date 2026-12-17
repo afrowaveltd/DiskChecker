@@ -112,9 +112,10 @@ public sealed class CertificateScreen : ITuiScreen
                 certificate = await repository.GetCertificateAsync(certificateId).ConfigureAwait(false);
                 if (certificate is not null && certificate.TestSessionId > 0)
                 {
-                    session = await repository.GetTestSessionWithoutSamplesAsync(certificate.TestSessionId).ConfigureAwait(false);
-                    if (session is not null)
+                    var linkedSession = await repository.GetTestSessionWithoutSamplesAsync(certificate.TestSessionId).ConfigureAwait(false);
+                    if (linkedSession is not null && linkedSession.DiskCardId == certificate.DiskCardId)
                     {
+                        session = linkedSession;
                         card = await repository.GetByIdAsync(session.DiskCardId).ConfigureAwait(false);
                     }
                 }
@@ -125,7 +126,16 @@ public sealed class CertificateScreen : ITuiScreen
                 }
             }
 
-            if (session is null && context.Selection.SelectedTestSessionId is int sessionId)
+            // A persisted certificate must never borrow the previously selected test
+            // session of another measurement or disk.
+            if (certificate is not null && session is not null &&
+                (session.DiskCardId != certificate.DiskCardId ||
+                 (certificate.TestSessionId > 0 && session.Id != certificate.TestSessionId)))
+            {
+                session = null;
+            }
+
+            if (session is null && certificate is null && context.Selection.SelectedTestSessionId is int sessionId)
             {
                 session = await repository.GetTestSessionWithoutSamplesAsync(sessionId).ConfigureAwait(false);
                 if (session is not null)
@@ -154,9 +164,14 @@ public sealed class CertificateScreen : ITuiScreen
                 certificate = await repository.GetLatestCertificateAsync(card.Id).ConfigureAwait(false);
             }
 
-            if (certificate is not null && session is null && certificate.TestSessionId > 0)
+            if (certificate is not null && session is null &&
+                certificate.TestSessionId > 0 && certificate.TestSessionId != session?.Id)
             {
                 session = await repository.GetTestSessionWithoutSamplesAsync(certificate.TestSessionId).ConfigureAwait(false);
+                if (session is not null && session.DiskCardId != certificate.DiskCardId)
+                {
+                    session = null;
+                }
             }
 
             var sessions = await repository.GetTestSessionsAsync(card.Id).ConfigureAwait(false);
@@ -164,7 +179,8 @@ public sealed class CertificateScreen : ITuiScreen
             _card = card;
             _certificate = certificate;
             _sessions = sessions.OrderByDescending(candidate => candidate.StartedAt).ToList();
-            _sessionId = session?.Id ?? _sessions.FirstOrDefault()?.Id;
+            _sessionId = session?.Id
+                ?? (certificate is null ? _sessions.FirstOrDefault()?.Id : null);
 
             if (_certificate is not null)
             {

@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using NSubstitute;
 using Xunit;
 
@@ -50,7 +53,7 @@ public class TestAnalysisDataServiceTests
     }
 
     [Fact]
-    public async Task GetAnalysisDataAsync_SynthesizesTemperature_WhenNoSamples()
+    public async Task GetAnalysisDataAsync_DoesNotSynthesizeTemperature_WhenNoSamplesExist()
     {
         var repository = Substitute.For<IDiskCardRepository>();
         var session = new TestSession
@@ -74,9 +77,83 @@ public class TestAnalysisDataServiceTests
         var data = await service.GetAnalysisDataAsync(6, TestContext.Current.CancellationToken);
 
         Assert.NotNull(data);
-        Assert.Equal(2, data!.TemperatureSamples.Count);
-        Assert.Equal(30, data.TemperatureSamples[0].TemperatureCelsius);
-        Assert.Equal(44, data.TemperatureSamples[1].TemperatureCelsius);
+        // Unknown per-sample temperature must stay unknown, never fabricated from Start/Max.
+        Assert.Empty(data!.TemperatureSamples);
+        Assert.Equal(30, data.Session.StartTemperature);
+        Assert.Equal(44, data.Session.MaxTemperature);
+    }
+
+    [Fact]
+    public async Task GetAnalysisDataAsync_ReadsArchiveWithoutLoadingSqliteTelemetry()
+    {
+        var sessionId = Guid.NewGuid();
+        var archivePath = DiskTelemetryArchive.GetSessionPath(sessionId);
+        try
+        {
+            using (var archive = new DiskTelemetryArchive())
+            {
+                archive.Append(new SpeedSample
+                {
+                    Timestamp = DateTime.UtcNow, ProgressPercent = 10, SpeedMBps = 321, Phase = "Write"
+                });
+                archive.Append(new SpeedSample
+                {
+                    Timestamp = DateTime.UtcNow.AddSeconds(1), ProgressPercent = 60, SpeedMBps = 299, Phase = "Read"
+                });
+                archive.Complete(sessionId);
+            }
+
+            var repository = Substitute.For<IDiskCardRepository>();
+            var session = new TestSession { Id = 21, SessionId = sessionId, TestType = TestType.Sanitization };
+            repository.GetTestSessionWithoutSamplesAsync(21).Returns(session);
+            repository.GetTelemetrySamplesAsync(21).Returns(new List<TestTelemetrySample>
+            {
+                new() { SpeedMBps = 1, Phase = TelemetrySamplePhase.Write }
+            });
+            repository.GetAnomalyEventsAsync(21).Returns(new List<TestAnomalyEvent>());
+            repository.GetStallEventsAsync(21).Returns(new List<TestStallEvent>());
+            repository.GetSeekSamplesAsync(21).Returns(new List<SeekSampleRecord>());
+            repository.GetTemperatureSampleSeriesAsync(21).Returns(new List<TemperatureSample>());
+            repository.GetSpeedSampleSeriesAsync(21).Returns((new List<SpeedSample>(), new List<SpeedSample>()));
+
+            var service = new TestAnalysisDataService(repository);
+            var data = await service.GetAnalysisDataAsync(21, TestContext.Current.CancellationToken);
+
+            Assert.NotNull(data);
+            Assert.Contains(data!.TelemetrySamples, sample => sample.SpeedMBps == 321);
+            await repository.DidNotReceive().GetTelemetrySamplesAsync(Arg.Any<int>(), Arg.Any<TelemetrySamplePhase?>());
+        }
+        finally
+        {
+            if (File.Exists(archivePath)) File.Delete(archivePath);
+        }
+    }
+
+    [Fact]
+    public async Task GetDiskAnalysisSummariesAsync_UsesCountQueriesWithoutLoadingCollections()
+    {
+        var repository = Substitute.For<IDiskCardRepository>();
+        var card = new DiskCard { Id = 7, ModelName = "Test Disk", SerialNumber = "SYNTH-007" };
+        var session = new TestSession { Id = 42, DiskCardId = 7, TestType = TestType.Sanitization };
+        repository.GetByIdAsync(7).Returns(card);
+        repository.GetTestSessionsAsync(7).Returns(new List<TestSession> { session });
+        repository.GetTelemetrySampleCountAsync(42, Arg.Any<CancellationToken>()).Returns(123);
+        repository.GetAnomalyEventCountAsync(42, Arg.Any<CancellationToken>()).Returns(4);
+        repository.GetStallEventCountAsync(42, Arg.Any<CancellationToken>()).Returns(2);
+        repository.GetSeekSampleCountAsync(42, Arg.Any<CancellationToken>()).Returns(55);
+
+        var service = new TestAnalysisDataService(repository);
+        var summaries = await service.GetDiskAnalysisSummariesAsync(7, TestContext.Current.CancellationToken);
+
+        var summary = Assert.Single(summaries);
+        Assert.Equal(123, summary.TelemetrySampleCount);
+        Assert.Equal(4, summary.AnomalyCount);
+        Assert.Equal(2, summary.StallCount);
+        Assert.Equal(55, summary.SeekSampleCount);
+        await repository.DidNotReceive().GetTelemetrySamplesAsync(Arg.Any<int>(), Arg.Any<TelemetrySamplePhase?>());
+        await repository.DidNotReceive().GetAnomalyEventsAsync(Arg.Any<int>(), Arg.Any<TelemetrySamplePhase?>());
+        await repository.DidNotReceive().GetStallEventsAsync(Arg.Any<int>(), Arg.Any<TelemetrySamplePhase?>());
+        await repository.DidNotReceive().GetSeekSamplesAsync(Arg.Any<int>(), Arg.Any<SeekTestType?>());
     }
 
     [Fact]

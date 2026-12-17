@@ -341,8 +341,6 @@ public sealed class SettingsServiceFake : ISettingsService
 
     public Task SetSmartProbeParallelismAsync(int parallelism) => Task.CompletedTask;
 
-    public Task SetSmartCacheTtlMinutesAsyncPersistent(int minutes) => Task.CompletedTask;
-
     public Task<List<string>> GetLockedDisksAsync() => Task.FromResult(LockedDisks.ToList());
 
     public Task SetLockedDisksAsync(List<string> lockedPaths)

@@ -88,9 +88,10 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
     private readonly List<string> _restoreLog = new();
 
     private static readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly Lazy<LocaleService> _fallbackLocale = new(() => new LocaleService());
 
     [ObservableProperty] private RestorePhase _phase = RestorePhase.Idle;
-    [ObservableProperty] private string _statusMessage = "Připraven k obnově";
+    [ObservableProperty] private string _statusMessage = string.Empty;
     [ObservableProperty] private DiscoveredBackup? _selectedBackup;
     [ObservableProperty] private bool _hasSelectedBackup;
 
@@ -130,6 +131,8 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         _diskCacheService = diskCacheService;
         _diskDetectionService = diskDetectionService;
 
+        StatusMessage = L.Get("Restore.Ui.Status.Ready");
+
         ScanForBackupsCommand = new AsyncRelayCommand(ScanForBackupsAsync);
         SelectBackupFileCommand = new AsyncRelayCommand(SelectBackupFileAsync);
         SelectRestoreTargetFileCommand = new AsyncRelayCommand(SelectRestoreTargetFileAsync);
@@ -139,6 +142,9 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         GoBackCommand = new RelayCommand(GoBack);
         SelectBackupCommand = new RelayCommand(SelectBackup);
     }
+
+    private static string LocalizeStatic(string key, params object[] args) =>
+        (App.GetService<LocaleService>() ?? _fallbackLocale.Value).Get(key, args);
 
     public void OnNavigatedTo()
     {
@@ -154,8 +160,8 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
 
         Phase = RestorePhase.Ready;
         StatusMessage = DiscoveredBackups.Count > 0
-            ? $"Nalezeno {DiscoveredBackups.Count} záloh. Vyberte zálohu a cílový disk, nebo zvolte manifest ručně."
-            : "Automaticky nebyly nalezeny žádné zálohy. Můžete ručně vybrat backup_manifest.json / VHDx / IMG / RAW soubor.";
+            ? L.Get("Restore.Ui.Status.BackupsFoundSelectManual", DiscoveredBackups.Count)
+            : L.Get("Restore.Ui.Status.NoBackupsManualHint");
     }
 
     private async Task ScanForBackupsAsync()
@@ -219,8 +225,8 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         {
             Phase = RestorePhase.Ready;
             StatusMessage = DiscoveredBackups.Count > 0
-                ? $"Nalezeno {DiscoveredBackups.Count} záloh. Vyberte zálohu a cílový disk."
-                : "Automaticky nebyly nalezeny žádné zálohy. Použijte ruční výběr zálohy.";
+                ? L.Get("Restore.Ui.Status.BackupsFoundSelect", DiscoveredBackups.Count)
+                : L.Get("Restore.Ui.Status.NoBackupsUseManual");
         }
     }
 
@@ -303,9 +309,13 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             var firstSource = folders.FirstOrDefault() ?? files.FirstOrDefault();
             var foldersSummary = sourceCount switch
             {
-                0 => mode == "RawImage" ? "Raw obraz disku" : mode == "VhdxImage" ? "VHDx obraz disku" : "—",
+                0 => mode == "RawImage"
+                    ? LocalizeStatic("Restore.Ui.Backup.RawImageDisk")
+                    : mode == "VhdxImage"
+                        ? LocalizeStatic("Restore.Ui.Backup.VhdxImageDisk")
+                        : "—",
                 1 => Path.GetFileName(firstSource) ?? "—",
-                _ => $"{Path.GetFileName(firstSource) ?? "—"} + {sourceCount - 1} dalších"
+                _ => LocalizeStatic("Restore.Ui.Backup.FoldersMore", Path.GetFileName(firstSource) ?? "—", sourceCount - 1)
             };
 
             // Parse date for display
@@ -364,7 +374,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
                 TotalSize = drive.TotalSize,
                 TotalSizeText = FormatBytesLong(drive.TotalSize),
                 IsSourceDisk = isSource,
-                Warning = isSource ? "⚠️ Toto je původní disk! Obnova na něj může přepsat data." : "Obnova na kořen svazku / souborový cíl",
+                Warning = isSource ? L.Get("Restore.Ui.Target.SourceDiskWarning") : L.Get("Restore.Ui.Target.VolumeRootHint"),
                 IsSelected = false
             });
         }
@@ -387,14 +397,14 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
                     TotalSize = disk.TotalSize,
                     TotalSizeText = disk.TotalSize > 0 ? FormatBytesLong(disk.TotalSize) : "?",
                     IsSourceDisk = isSource,
-                    Warning = isSource ? "⚠️ Toto je původní fyzický disk! Obnova jej přepíše." : "Fyzický disk — raw/VHDx obnova přepíše data",
+                    Warning = isSource ? L.Get("Restore.Ui.Target.SourcePhysicalDiskWarning") : L.Get("Restore.Ui.Target.PhysicalDiskHint"),
                     IsSelected = false
                 });
             }
         }
         catch (Exception ex)
         {
-            _restoreLog.Add($"[TARGET SCAN] Fyzické disky se nepodařilo načíst: {ex.Message}");
+            _restoreLog.Add(L.Get("Restore.Ui.Log.TargetScanFailed", ex.Message));
         }
 
         StartRestoreCommand.NotifyCanExecuteChanged();
@@ -409,7 +419,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
 
     private async Task SelectBackupFileAsync()
     {
-        var paths = await _dialogService.PickFilesAsync("Vyberte backup_manifest.json, .vhdx, .img nebo .raw zálohu", allowMultiple: false);
+        var paths = await _dialogService.PickFilesAsync(L.Get("Restore.Ui.Dialog.SelectBackupTitle"), allowMultiple: false);
         var path = paths.Count > 0 ? paths[0] : null;
         if (string.IsNullOrWhiteSpace(path)) return;
 
@@ -428,7 +438,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
 
             if (backup == null)
             {
-                await _dialogService.ShowErrorAsync("Záloha", "Vybraný soubor nelze načíst jako zálohu DiskChecker.");
+                await _dialogService.ShowErrorAsync(L.Get("Restore.Ui.Dialog.BackupTitle"), L.Get("Restore.Ui.Error.BackupLoadFailed"));
                 return;
             }
 
@@ -436,13 +446,13 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             SelectedBackup = DiscoveredBackups.FirstOrDefault(b => string.Equals(b.ManifestPath, backup.ManifestPath, StringComparison.OrdinalIgnoreCase)) ?? backup;
             HasSelectedBackup = true;
             Phase = RestorePhase.Ready;
-            StatusMessage = $"Ručně vybrána záloha: {SelectedBackup.SourceModel} ({SelectedBackup.TotalBytesText}).";
+            StatusMessage = L.Get("Restore.Ui.Status.BackupManuallySelected", SelectedBackup.SourceModel, SelectedBackup.TotalBytesText);
             await ScanTargetDisksAsync();
             StartRestoreCommand.NotifyCanExecuteChanged();
         }
         catch (Exception ex)
         {
-            await _dialogService.ShowErrorAsync("Chyba výběru zálohy", ex.Message);
+            await _dialogService.ShowErrorAsync(L.Get("Restore.Ui.Dialog.BackupSelectionErrorTitle"), ex.Message);
         }
     }
 
@@ -474,7 +484,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             TotalBytes = totalBytes,
             TotalBytesText = FormatBytesLong(totalBytes),
             Parts = (int)parts,
-            FoldersSummary = isVhdx ? "Ručně vybraný VHDx obraz" : "Ručně vybraný RAW/IMG obraz",
+            FoldersSummary = isVhdx ? LocalizeStatic("Restore.Ui.Backup.ManualVhdxImage") : LocalizeStatic("Restore.Ui.Backup.ManualRawImage"),
             ImagePathOverride = imagePath
         };
     }
@@ -482,7 +492,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
     private async Task SelectRestoreTargetFileAsync()
     {
         var suggested = SelectedBackup?.Mode == "VHDx obraz" ? "restored_disk.img" : "restored_disk.img";
-        var path = await _dialogService.PickSaveFileAsync("Vyberte cílový IMG soubor pro testovací obnovu", suggested);
+        var path = await _dialogService.PickSaveFileAsync(L.Get("Restore.Ui.Dialog.SelectTargetImageTitle"), suggested);
         if (string.IsNullOrWhiteSpace(path)) return;
 
         var size = File.Exists(path) ? new FileInfo(path).Length : 0;
@@ -492,10 +502,10 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             TargetDisks.Add(new RestoreTargetItem
             {
                 DrivePath = path,
-                DisplayName = $"Testovací IMG soubor — {path}",
+                DisplayName = L.Get("Restore.Ui.Target.TestImageDisplayName", path),
                 TotalSize = size,
-                TotalSizeText = size > 0 ? FormatBytesLong(size) : "bude vytvořen/zvětšen dle zálohy",
-                Warning = "Souborový cíl pro bezpečné testování obnovy",
+                TotalSizeText = size > 0 ? FormatBytesLong(size) : L.Get("Restore.Ui.Target.WillBeCreatedOrExpanded"),
+                Warning = L.Get("Restore.Ui.Target.FileTargetHint"),
                 IsSelected = true
             });
         }
@@ -513,7 +523,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         if (SelectedBackup != null)
         {
             HasSelectedBackup = true;
-            StatusMessage = $"Vybrána záloha: {SelectedBackup.SourceModel} ({SelectedBackup.BackupDate}) — {SelectedBackup.TotalBytesText}";
+            StatusMessage = L.Get("Restore.Ui.Status.BackupSelected", SelectedBackup.SourceModel, SelectedBackup.BackupDate, SelectedBackup.TotalBytesText);
             _ = ScanTargetDisksAsync();
         }
     }
@@ -540,9 +550,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             if (deficit <= maxSafeDeficit)
             {
                 var allow = await _dialogService.ShowConfirmationAsync(L.Get("Common.TargetDiskSlightlySmaller"),
-                    $"Cílový disk je menší o {FormatBytesLong(deficit)}.\n\n" +
-                    "Mohu provést ZKRÁCENOU obnovu jen do konce cílového disku. Používejte pouze pokud rozdíl odpovídá koncové recovery/OEM partition nebo nevyužitému konci disku. " +
-                    "GPT záložní hlavičku může být nutné opravit nástroji Windows/Linux po obnově.\n\nPokračovat?");
+                    L.Get("Restore.Ui.Dialog.TruncatedRestorePrompt", FormatBytesLong(deficit)));
                 if (!allow) return;
                 _isTruncatedRestore = true;
                 _truncatedRestoreBytes = targetDisk.TotalSize;
@@ -550,7 +558,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             else
             {
                 await _dialogService.ShowErrorAsync(L.Get("Common.TargetDiskSmall"),
-                    $"Cílový disk má {targetDisk.TotalSizeText}, ale záloha obsahuje {SelectedBackup.TotalBytesText}. Vyberte dostatečně velký disk.");
+                    L.Get("Restore.Ui.Error.TargetDiskTooSmall", targetDisk.TotalSizeText, SelectedBackup.TotalBytesText));
                 return;
             }
         }
@@ -560,21 +568,19 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         {
             var confirmed = await _dialogService.ShowConfirmationAsync(
                 L.Get("Restore.WarningOriginalDisk"),
-                $"Vybraný cílový disk je PŮVODNÍ disk, ze kterého byla záloha vytvořena!\n\n" +
-                $"Obnova na tento disk PŘEPÍŠE všechna data na něm.\n\n" +
-                $"OPRAVDU chcete pokračovat?");
+                L.Get("Restore.Ui.Dialog.OriginalDiskConfirmMessage"));
             if (!confirmed) return;
         }
 
         // General confirmation
         var generalConfirm = await _dialogService.ShowConfirmationAsync(
             L.Get("Restore.ConfirmTitle"),
-            $"Obnova bude provedena na disk: {targetDisk.DisplayName}\n\n" +
-            $"Zdrojová záloha: {SelectedBackup.SourceModel}\n" +
-            $"Datum zálohy: {SelectedBackup.BackupDate}\n" +
-            $"Režim: {SelectedBackup.Mode}\n" +
-            $"Data: {SelectedBackup.TotalBytesText}\n\n" +
-            $"OPRAVDU SPUSTIT OBNOVU?");
+            L.Get("Restore.Ui.Dialog.GeneralConfirmMessage",
+                targetDisk.DisplayName,
+                SelectedBackup.SourceModel,
+                SelectedBackup.BackupDate,
+                SelectedBackup.Mode,
+                SelectedBackup.TotalBytesText));
         if (!generalConfirm) return;
 
         _restoreCancellation = new CancellationTokenSource();
@@ -603,8 +609,8 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
 
             Phase = RestorePhase.Completed;
             StatusMessage = IsVerifyOk
-                ? "✅ Obnova dokončena a ověřena!"
-                : "⚠️ Obnova dokončena, ale ověření našlo nesrovnalosti.";
+                ? L.Get("Restore.Ui.Status.CompletedVerified")
+                : L.Get("Restore.Ui.Status.CompletedWithMismatches");
             OverallProgress = 100;
         }
         catch (OperationCanceledException)
@@ -615,7 +621,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         catch (Exception ex)
         {
             Phase = RestorePhase.Failed;
-            StatusMessage = $"Obnova selhala: {ex.Message}";
+            StatusMessage = L.Get("Restore.Ui.Status.Failed", ex.Message);
             _restoreLog.Add($"[ERROR] {ex.Message}");
         }
         finally
@@ -630,12 +636,12 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
     {
         if (SelectedBackup == null) return;
 
-        _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Zahajuji souborovou obnovu do: {targetRoot}");
+        _restoreLog.Add(L.Get("Restore.Ui.Log.FileRestoreStart", $"{DateTime.Now:HH:mm:ss}", targetRoot));
 
         // Find the backup data directory (first part)
         var backupDataDir = SelectedBackup.BackupRoot;
         if (!Directory.Exists(backupDataDir))
-            throw new DirectoryNotFoundException($"Složka zálohy nenalezena: {backupDataDir}");
+            throw new DirectoryNotFoundException(L.Get("Restore.Ui.Error.BackupFolderNotFound", backupDataDir));
 
         // Also check for multi-part backups
         var allParts = new List<string> { backupDataDir };
@@ -650,7 +656,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         foreach (var partDir in allParts)
         {
             ct.ThrowIfCancellationRequested();
-            _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Zpracovávám část: {partDir}");
+            _restoreLog.Add(L.Get("Restore.Ui.Log.ProcessingPart", $"{DateTime.Now:HH:mm:ss}", partDir));
 
             var dirs = Directory.GetDirectories(partDir);
             foreach (var sourceDir in dirs)
@@ -660,12 +666,12 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
                 var destDir = Path.Combine(targetRoot, dirName);
                 Directory.CreateDirectory(destDir);
 
-                _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Obnovuji: {sourceDir} → {destDir}");
+                _restoreLog.Add(L.Get("Restore.Ui.Log.RestoringPath", $"{DateTime.Now:HH:mm:ss}", sourceDir, destDir));
                 await CopyDirectoryForRestoreAsync(sourceDir, destDir, ct);
             }
         }
 
-        _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Souborová obnova dokončena.");
+        _restoreLog.Add(L.Get("Restore.Ui.Log.FileRestoreCompleted", $"{DateTime.Now:HH:mm:ss}"));
     }
 
     private async Task CopyDirectoryForRestoreAsync(string sourceDir, string destDir, CancellationToken ct)
@@ -798,11 +804,11 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
     {
         if (SelectedBackup == null) return;
 
-        _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Zahajuji raw obnovu na: {targetPath}");
+        _restoreLog.Add(L.Get("Restore.Ui.Log.RawRestoreStart", $"{DateTime.Now:HH:mm:ss}", targetPath));
 
         var allParts = FindRawImageParts(SelectedBackup);
         if (allParts.Count == 0)
-            throw new FileNotFoundException("Raw/IMG/VHDx obraz nenalezen v záloze.");
+            throw new FileNotFoundException(L.Get("Restore.Ui.Error.RawImageNotFound"));
 
         // Determine if this is a VHDx restore (need to skip headers)
         bool isVhdx = SelectedBackup.Mode == "VHDx obraz";
@@ -813,11 +819,11 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             // Only our validated contiguous fixed-layout VHDX images can be restored
             // by sequential raw copying. Never guess offsets from container length.
             if (allParts.Count != 1 || !VhdxImageUtility.TryReadInfo(allParts[0], out var info))
-                throw new InvalidDataException("VHDx není platný podporovaný fixed obraz. Obnova je zablokována kvůli ochraně cílového disku.");
+                throw new InvalidDataException(L.Get("Restore.Ui.Error.InvalidFixedVhdx"));
             if (SelectedBackup.TotalBytes <= 0 || SelectedBackup.TotalBytes > info.VirtualDiskSizeBytes)
-                throw new InvalidDataException("Manifest VHDx obsahuje neplatnou velikost virtuálního disku.");
+                throw new InvalidDataException(L.Get("Restore.Ui.Error.InvalidVhdxVirtualSize"));
             vhdxDataOffset = info.DataStartOffset;
-            _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Ověřený fixed VHDx — začátek dat {FormatBytesLong(vhdxDataOffset)}");
+            _restoreLog.Add(L.Get("Restore.Ui.Log.VerifiedFixedVhdxDataStart", $"{DateTime.Now:HH:mm:ss}", FormatBytesLong(vhdxDataOffset)));
         }
 
         const int bufferSize = 1024 * 1024; // 1MB buffer
@@ -851,7 +857,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         foreach (var partPath in allParts)
         {
             ct.ThrowIfCancellationRequested();
-            _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Zapisuji část: {partPath}");
+            _restoreLog.Add(L.Get("Restore.Ui.Log.WritingPart", $"{DateTime.Now:HH:mm:ss}", partPath));
 
             var partInfo = new FileInfo(partPath);
             CurrentFileName = Path.GetFileName(partPath);
@@ -901,15 +907,15 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         }
 
         await targetStream.FlushAsync(ct);
-        _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Raw obnova dokončena — zapsáno {FormatBytesLong(_totalBytesRestored)}.");
+        _restoreLog.Add(L.Get("Restore.Ui.Log.RawRestoreCompleted", $"{DateTime.Now:HH:mm:ss}", FormatBytesLong(_totalBytesRestored)));
     }
 
     private async Task VerifyRestoreAsync(string targetRoot, CancellationToken ct)
     {
         if (SelectedBackup == null) return;
 
-        _restoreLog.Add($"[{DateTime.Now:HH:mm:ss}] Zahajuji ověření...");
-        VerifyResult = "Ověřování...";
+        _restoreLog.Add(L.Get("Restore.Ui.Log.VerificationStart", $"{DateTime.Now:HH:mm:ss}"));
+        VerifyResult = L.Get("Restore.Ui.Status.VerifyingLabel");
         IsVerifyOk = false;
 
         try
@@ -925,7 +931,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         }
         catch (Exception ex)
         {
-            VerifyResult = $"Ověření selhalo: {ex.Message}";
+            VerifyResult = L.Get("Restore.Ui.Error.VerificationFailed", ex.Message);
             IsVerifyOk = false;
         }
     }
@@ -961,7 +967,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
 
                 if (!Directory.Exists(destDir))
                 {
-                    _restoreLog.Add($"[VERIFY] Chybějící složka: {destDir}");
+                    _restoreLog.Add(L.Get("Restore.Ui.Log.VerifyMissingFolder", destDir));
                     continue;
                 }
 
@@ -977,7 +983,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
                     if (!File.Exists(destFile))
                     {
                         filesMissing++;
-                        mismatchedFiles.Add($"CHYBÍ: {relativePath}");
+                        mismatchedFiles.Add(L.Get("Restore.Ui.Verify.MissingFile", relativePath));
                         continue;
                     }
 
@@ -987,7 +993,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
                     if (sourceInfo.Length != destInfo.Length)
                     {
                         filesSizeMismatch++;
-                        mismatchedFiles.Add($"VELIKOST: {relativePath} ({sourceInfo.Length} vs {destInfo.Length})");
+                        mismatchedFiles.Add(L.Get("Restore.Ui.Verify.SizeMismatch", relativePath, sourceInfo.Length, destInfo.Length));
                         continue;
                     }
 
@@ -1000,10 +1006,10 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         IsVerifyOk = totalIssues == 0;
 
         VerifyResult = IsVerifyOk
-            ? $"✅ Vše OK — {filesOk} souborů ověřeno"
-            : $"⚠️ Problémy: {filesMissing} chybí, {filesSizeMismatch} nesouhlasí velikostí, {filesOk} OK";
+            ? L.Get("Restore.Ui.Verify.AllOk", filesOk)
+            : L.Get("Restore.Ui.Verify.Problems", filesMissing, filesSizeMismatch, filesOk);
 
-        _restoreLog.Add($"[VERIFY] Zkontrolováno: {filesChecked}, OK: {filesOk}, Chybí: {filesMissing}, Velikost: {filesSizeMismatch}");
+        _restoreLog.Add(L.Get("Restore.Ui.Log.VerifySummary", filesChecked, filesOk, filesMissing, filesSizeMismatch));
 
         if (mismatchedFiles.Count > 0 && mismatchedFiles.Count <= 20)
         {
@@ -1022,7 +1028,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             if (allParts.Count == 0)
             {
                 IsVerifyOk = false;
-                VerifyResult = "❌ Raw/IMG/VHDx obraz nebyl nalezen.";
+                VerifyResult = L.Get("Restore.Ui.Error.RawImageNotFoundVerify");
                 return;
             }
 
@@ -1032,19 +1038,19 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             if (_isTruncatedRestore)
             {
                 IsVerifyOk = true;
-                VerifyResult = $"Zkrácená obnova dokončena - zapsáno {FormatBytesLong(_truncatedRestoreBytes)}. Plný SHA-256 nelze porovnat, protože koncová část image byla záměrně vynechána.";
-                _restoreLog.Add($"[VERIFY] Zkrácená obnova: vynecháno {FormatBytesLong(Math.Max(0, SelectedBackup.TotalBytes - _truncatedRestoreBytes))} z konce image.");
+                VerifyResult = L.Get("Restore.Ui.Verify.TruncatedRestoreCompleted", FormatBytesLong(_truncatedRestoreBytes));
+                _restoreLog.Add(L.Get("Restore.Ui.Log.VerifyTruncatedOmitted", FormatBytesLong(Math.Max(0, SelectedBackup.TotalBytes - _truncatedRestoreBytes))));
                 return;
             }
 
             if (!string.IsNullOrWhiteSpace(expectedSha) && bytesToVerify > 0)
             {
-                _restoreLog.Add($"[VERIFY] Ověřuji cílový disk SHA-256 ({FormatBytesLong(bytesToVerify)})...");
+                _restoreLog.Add(L.Get("Restore.Ui.Log.VerifyTargetSha256", FormatBytesLong(bytesToVerify)));
                 var actualSha = await ComputeFileRegionSha256Async(targetPath, 0, bytesToVerify, ct);
                 IsVerifyOk = string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase);
                 VerifyResult = IsVerifyOk
-                    ? $"✅ Raw/VHDx obnova ověřena SHA-256 — {FormatBytesLong(bytesToVerify)}"
-                    : "❌ Kontrolní součet obnoveného disku nesouhlasí se zálohou.";
+                    ? L.Get("Restore.Ui.Verify.RawSha256Ok", FormatBytesLong(bytesToVerify))
+                    : L.Get("Restore.Ui.Verify.RawChecksumMismatch");
                 _restoreLog.Add($"[VERIFY] SHA-256 target={actualSha}, expected={expectedSha}");
                 return;
             }
@@ -1064,20 +1070,22 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
                 var actualFromTarget = await ComputeFileRegionSha256Async(targetPath, 0, totalSourceBytes, ct);
                 IsVerifyOk = string.Equals(actualFromTarget, expectedFromParts, StringComparison.OrdinalIgnoreCase);
                 VerifyResult = IsVerifyOk
-                    ? $"✅ Raw/VHDx obnova ověřena porovnáním se zálohou — {FormatBytesLong(totalSourceBytes)}"
-                    : "❌ Obnovený soubor nesouhlasí s daty v záloze.";
+                    ? L.Get("Restore.Ui.Verify.RawComparisonOk", FormatBytesLong(totalSourceBytes))
+                    : L.Get("Restore.Ui.Verify.RestoredFileMismatch");
                 _restoreLog.Add($"[VERIFY] target={actualFromTarget}, backup={expectedFromParts}");
                 return;
             }
 
             IsVerifyOk = targetInfo.Exists && targetInfo.Length >= totalSourceBytes;
             VerifyResult = IsVerifyOk
-                ? $"✅ Legacy raw obraz ověřen velikostí — {FormatBytesLong(targetInfo.Length)}"
-                : $"⚠️ Velikost nesouhlasí — zdroj: {FormatBytesLong(totalSourceBytes)}, cíl: {(targetInfo.Exists ? FormatBytesLong(targetInfo.Length) : "nenalezen")}";
+                ? L.Get("Restore.Ui.Verify.LegacyRawSizeOk", FormatBytesLong(targetInfo.Length))
+                : L.Get("Restore.Ui.Verify.SizeMismatchDetails",
+                    FormatBytesLong(totalSourceBytes),
+                    targetInfo.Exists ? FormatBytesLong(targetInfo.Length) : L.Get("Restore.Ui.NotFound"));
         }
         catch (Exception ex)
         {
-            VerifyResult = $"Ověření selhalo: {ex.Message}";
+            VerifyResult = L.Get("Restore.Ui.Error.VerificationFailed", ex.Message);
             IsVerifyOk = false;
         }
     }
@@ -1092,7 +1100,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         if (isVhdx)
         {
             if (parts.Count != 1 || !VhdxImageUtility.TryReadInfo(parts[0], out var info))
-                throw new InvalidDataException("Nelze ověřit nepodporovaný nebo poškozený VHDx.");
+                throw new InvalidDataException(LocalizeStatic("Restore.Ui.Error.CannotVerifyVhdx"));
             dataOffset = info.DataStartOffset;
         }
 
@@ -1117,7 +1125,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
         }
 
         if (remaining != 0)
-            throw new EndOfStreamException("Neočekávaný konec zálohy při ověřování obnovy.");
+            throw new EndOfStreamException(LocalizeStatic("Restore.Ui.Error.UnexpectedBackupEnd"));
 
         return Convert.ToHexString(hash.GetHashAndReset());
     }
@@ -1165,7 +1173,7 @@ public partial class RestoreViewModel : ViewModelBase, INavigableViewModel, IDis
             int toRead = (int)Math.Min(buffer.Length, remaining);
             int read = await stream.ReadAsync(buffer.AsMemory(0, toRead), ct);
             if (read == 0)
-                throw new EndOfStreamException("Neočekávaný konec cíle při ověřování.");
+                throw new EndOfStreamException(LocalizeStatic("Restore.Ui.Error.UnexpectedTargetEnd"));
             hash.AppendData(buffer, 0, read);
             remaining -= read;
         }

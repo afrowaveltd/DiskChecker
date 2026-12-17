@@ -19,6 +19,7 @@ public class SettingsService : ISettingsService
     private string _defaultExportPath = GetDefaultDocumentsFolder();
     private string _language = "cs";
     private string _reportLanguage = "follow";
+    private string _tuiTheme = "auto";
     private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
     private bool _enableLogging = true;
     private string _logLevel = "Information";
@@ -36,13 +37,34 @@ public class SettingsService : ISettingsService
     private DatabaseStorageSettings _databaseStorageSettings = DatabaseStorageSettings.Default;
     private bool _hasStoredDatabaseSettings;
     private AnalysisWorkspaceMode _analysisWorkspaceMode = AnalysisWorkspaceMode.Auto;
+    private const string DatabaseSecretScope = "database.connection";
+    private readonly ISecretProtector _secrets;
+    private string? _storedDatabaseConnectionString;
+    private string? _pendingSecretLoadError;
+    private bool _pendingDatabaseSecretMigration;
+
+    /// <summary>
+    /// Non-persisted warning when the OS secret store could not protect a legacy DB
+    /// connection string; never contains the secret itself.
+    /// </summary>
+    public string? SecretStorageWarning { get; private set; }
     
     private readonly string _settingsFilePath;
     private readonly string _lockedDisksFilePath;
     private readonly string _darkThemeFilePath;
+    private readonly string _logDirectory;
 
     /// <summary>Actual settings file used by this instance, including user or test overrides.</summary>
     public string SettingsFilePath => _settingsFilePath;
+
+    /// <summary>Directory where the file logger stores daily log files when enabled.</summary>
+    public string LogDirectory => _logDirectory;
+
+    /// <summary>Current persisted logging switch for the live file logger provider.</summary>
+    public bool LoggingEnabled => _enableLogging;
+
+    /// <summary>Current persisted log level name for the live file logger provider.</summary>
+    public string LogLevelName => _logLevel;
 
     /// <summary>The database selected when this settings service started; later edits need a restart.</summary>
     public DatabaseStorageSettings StartupDatabaseStorageSettings { get; private set; } = DatabaseStorageSettings.Default;
@@ -65,8 +87,9 @@ public class SettingsService : ISettingsService
     /// Optional settings directory override. This keeps tests and tools from reading or
     /// overwriting the user's real application settings.
     /// </param>
-    public SettingsService(string? settingsDirectoryPath)
+    public SettingsService(string? settingsDirectoryPath, ISecretProtector? secretProtector = null)
     {
+        _secrets = secretProtector ?? new DiskChecker.Infrastructure.Security.SystemSecretProtector();
         var appFolder = string.IsNullOrWhiteSpace(settingsDirectoryPath)
             ? GetDefaultAppDataFolder()
             : settingsDirectoryPath;
@@ -76,8 +99,20 @@ public class SettingsService : ISettingsService
         _settingsFilePath = Path.Combine(appFolder, "settings.json");
         _lockedDisksFilePath = Path.Combine(appFolder, "locked_disks.json");
         _darkThemeFilePath = Path.Combine(appFolder, "dark_theme");
+        _logDirectory = Path.Combine(appFolder, "logs");
 
         LoadSettingsFromFile();
+        if (!string.IsNullOrEmpty(_pendingSecretLoadError))
+        {
+            // Fail closed: never silently fall back to a different/default database when the
+            // stored protected connection string cannot be resolved.
+            throw new InvalidOperationException(_pendingSecretLoadError);
+        }
+        if (_pendingDatabaseSecretMigration)
+        {
+            SaveSettingsToFile();
+            _pendingDatabaseSecretMigration = false;
+        }
         PinDatabaseLocation(appFolder, settingsDirectoryPath != null);
         StartupDatabaseStorageSettings = new DatabaseStorageSettings
         {
@@ -88,49 +123,62 @@ public class SettingsService : ISettingsService
         LoadDarkThemeFromFile();
     }
 
-    /// <summary>
-    /// Returns the real user's app data folder even when running under sudo.
-    /// On Linux, checks SUDO_USER/SUDO_UID to find the original user's home.
-    /// Falls back to Environment.SpecialFolder.ApplicationData.
-    /// </summary>
+    private static bool IsProtectedEnvelope(string? value) =>
+        value != null && (value.StartsWith(
+            DiskChecker.Infrastructure.Security.SystemSecretProtector.DpapiPrefix, StringComparison.Ordinal) ||
+            value.StartsWith(DiskChecker.Infrastructure.Security.SystemSecretProtector.KeyringPrefix, StringComparison.Ordinal));
+
+    internal static bool ConnectionStringContainsSecret(string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString)) return false;
+        foreach (var part in connectionString.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = part.IndexOf('=');
+            if (equals <= 0) continue;
+            var key = part[..equals].Trim().ToLowerInvariant();
+            var value = part[(equals + 1)..].Trim();
+            if (value.Length > 0 && (key == "pwd" || key.Contains("password", StringComparison.Ordinal) ||
+                                     key.Contains("passphrase", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? ResolveSudoUserHome()
+    {
+        var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
+        if (string.IsNullOrWhiteSpace(sudoUser) || sudoUser == "root")
+        {
+            return null;
+        }
+
+        string? passwd = null;
+        try
+        {
+            if (File.Exists("/etc/passwd"))
+            {
+                passwd = File.ReadAllText("/etc/passwd");
+            }
+        }
+        catch
+        {
+            passwd = null;
+        }
+
+        return SudoHomeResolver.Resolve(sudoUser, passwd);
+    }
+
     private static string GetDefaultAppDataFolder()
     {
         try
         {
-            // Detect original user when running under sudo
-            var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
-            if (!string.IsNullOrWhiteSpace(sudoUser) && sudoUser != "root")
+            var homeDir = ResolveSudoUserHome();
+            if (!string.IsNullOrWhiteSpace(homeDir))
             {
-                // Get the original user's home directory
-                var homeDir = sudoUser == "root" ? "/root" : $"/home/{sudoUser}";
-                // Also try to get it via getent for accuracy
-                try
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "/bin/bash",
-                        Arguments = $"-c \"echo ~{sudoUser}\"",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using var proc = System.Diagnostics.Process.Start(psi);
-                    if (proc != null)
-                    {
-                        var output = proc.StandardOutput.ReadToEnd().Trim();
-                        if (!string.IsNullOrWhiteSpace(output) && output != $"~{sudoUser}")
-                        {
-                            homeDir = output;
-                        }
-                    }
-                }
-                catch
-                {
-                    // Fallback to constructed path
-                }
-
-                var configDir = Path.Combine(homeDir, ".config", "DiskChecker");
-                return configDir;
+                return Path.Combine(homeDir, ".config", "DiskChecker");
             }
         }
         catch
@@ -164,35 +212,9 @@ public class SettingsService : ISettingsService
     {
         try
         {
-            var sudoUser = Environment.GetEnvironmentVariable("SUDO_USER");
-            if (!string.IsNullOrWhiteSpace(sudoUser) && sudoUser != "root")
+            var homeDir = ResolveSudoUserHome();
+            if (!string.IsNullOrWhiteSpace(homeDir))
             {
-                var homeDir = $"/home/{sudoUser}";
-                try
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "/bin/bash",
-                        Arguments = $"-c \"echo ~{sudoUser}\"",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using var proc = System.Diagnostics.Process.Start(psi);
-                    if (proc != null)
-                    {
-                        var output = proc.StandardOutput.ReadToEnd().Trim();
-                        if (!string.IsNullOrWhiteSpace(output) && output != $"~{sudoUser}")
-                        {
-                            homeDir = output;
-                        }
-                    }
-                }
-                catch
-                {
-                    // Fallback
-                }
-
                 var documentsDir = Path.Combine(homeDir, "Dokumenty");
                 if (Directory.Exists(documentsDir))
                     return documentsDir;
@@ -201,7 +223,6 @@ public class SettingsService : ISettingsService
                 if (Directory.Exists(documentsDir))
                     return documentsDir;
 
-                // Fallback to home directory itself
                 return homeDir;
             }
         }
@@ -242,6 +263,24 @@ public class SettingsService : ISettingsService
 
     private static string NormalizeReportLanguage(string? language) =>
         language?.Trim().ToLowerInvariant() switch { "cs" => "cs", "en" => "en", _ => "follow" };
+
+    public Task<string> GetTuiThemeAsync() => Task.FromResult(_tuiTheme);
+
+    public Task SetTuiThemeAsync(string theme)
+    {
+        _tuiTheme = NormalizeTuiTheme(theme);
+        SaveSettingsToFile();
+        return Task.CompletedTask;
+    }
+
+    private static string NormalizeTuiTheme(string? theme) =>
+        theme?.Trim().ToLowerInvariant() switch
+        {
+            "dark" => "dark",
+            "light" or "svetly" or "světlý" => "light",
+            "contrast" or "high-contrast" or "highcontrast" or "kontrast" => "contrast",
+            _ => "auto"
+        };
     
     public Task<bool> GetEnableLoggingAsync() => Task.FromResult(_enableLogging);
     public Task SetEnableLoggingAsync(bool value) { _enableLogging = value; SaveSettingsToFile(); return Task.CompletedTask; }
@@ -297,15 +336,58 @@ public class SettingsService : ISettingsService
         var connectionString = string.IsNullOrWhiteSpace(settings.ConnectionString)
             ? DatabaseStorageSettings.Default.ConnectionString
             : settings.ConnectionString;
+        var normalizedConnectionString = settings.Provider == DatabaseProviderKind.Sqlite
+            ? DatabaseProviderConfiguration.NormalizeSqliteConnectionString(connectionString!)
+            : connectionString;
+
+        string storedConnectionString;
+        if (IsProtectedEnvelope(normalizedConnectionString))
+        {
+            // Runtime settings always hold plaintext; keep the validated envelope for disk storage.
+            var protectedEnvelope = normalizedConnectionString!;
+            var resolved = _secrets.Resolve(protectedEnvelope, DatabaseSecretScope);
+            if (!resolved.Success || string.IsNullOrEmpty(resolved.Value))
+            {
+                throw new InvalidOperationException(resolved.ErrorMessage ??
+                    "Chráněné připojení k databázi se nepodařilo dešifrovat; nastavení nebylo uloženo.");
+            }
+            normalizedConnectionString = resolved.Value;
+            storedConnectionString = protectedEnvelope;
+        }
+        else if (ConnectionStringContainsSecret(normalizedConnectionString))
+        {
+            var protectedConnection = _secrets.Protect(normalizedConnectionString, DatabaseSecretScope);
+            if (!protectedConnection.Success || string.IsNullOrEmpty(protectedConnection.ProtectedValue))
+            {
+                throw new InvalidOperationException(
+                    protectedConnection.ErrorMessage ??
+                    "Připojovací řetězec obsahuje tajemství a systémové úložiště není dostupné; nastavení nebylo uloženo.");
+            }
+            storedConnectionString = protectedConnection.ProtectedValue;
+        }
+        else
+        {
+            storedConnectionString = normalizedConnectionString!;
+        }
+
+        var previousStored = _storedDatabaseConnectionString;
         _databaseStorageSettings = new DatabaseStorageSettings
         {
             Provider = settings.Provider,
-            ConnectionString = settings.Provider == DatabaseProviderKind.Sqlite
-                ? DatabaseProviderConfiguration.NormalizeSqliteConnectionString(connectionString!)
-                : connectionString
+            ConnectionString = normalizedConnectionString
         };
+        _storedDatabaseConnectionString = storedConnectionString;
         _hasStoredDatabaseSettings = true;
-        SaveDatabaseLocationOrThrow();
+        try
+        {
+            SaveDatabaseLocationOrThrow();
+        }
+        catch
+        {
+            _storedDatabaseConnectionString = previousStored;
+            throw;
+        }
+        SecretStorageWarning = null;
         return Task.CompletedTask;
     }
 
@@ -334,6 +416,7 @@ public class SettingsService : ISettingsService
         _defaultExportPath = GetDefaultDocumentsFolder();
         _language = "cs";
         _reportLanguage = "follow";
+        _tuiTheme = "auto";
         _chartAppearance = ChartAppearanceSettings.Default;
         _enableLogging = true;
         _logLevel = "Information";
@@ -422,12 +505,11 @@ public class SettingsService : ISettingsService
 
     // SMART settings persisted
     public Task<int> GetSmartCacheTtlMinutesAsync() => Task.FromResult(_smartCacheTtlMinutes);
-    public Task SetSmartCacheTtlMinutesAsync(int minutes) { _smartCacheTtlMinutes = Math.Max(1, minutes); return Task.CompletedTask; }
+    public Task SetSmartCacheTtlMinutesAsync(int minutes) { _smartCacheTtlMinutes = Math.Max(1, minutes); SaveSettingsToFile(); return Task.CompletedTask; }
     public Task<int> GetSmartProbeTimeoutSecondsAsync() => Task.FromResult(_smartProbeTimeoutSeconds);
     public Task SetSmartProbeTimeoutSecondsAsync(int seconds) { _smartProbeTimeoutSeconds = Math.Max(1, seconds); SaveSettingsToFile(); return Task.CompletedTask; }
     public Task<int> GetSmartProbeParallelismAsync() => Task.FromResult(_smartProbeParallelism);
     public Task SetSmartProbeParallelismAsync(int parallelism) { _smartProbeParallelism = Math.Max(0, parallelism); SaveSettingsToFile(); return Task.CompletedTask; }
-    public Task SetSmartCacheTtlMinutesAsyncPersistent(int minutes) { _smartCacheTtlMinutes = Math.Max(1, minutes); SaveSettingsToFile(); return Task.CompletedTask; }
 
     /// <summary>
     /// Freeze the database path at first launch so a different working directory
@@ -488,7 +570,7 @@ public class SettingsService : ISettingsService
             throw new IOException($"Nelze uložit umístění databáze do {_settingsFilePath}.");
         using var doc = JsonDocument.Parse(File.ReadAllText(_settingsFilePath));
         if (!doc.RootElement.TryGetProperty("DatabaseConnectionString", out var stored) ||
-            !string.Equals(stored.GetString(), _databaseStorageSettings.ConnectionString, StringComparison.Ordinal))
+            !string.Equals(stored.GetString(), _storedDatabaseConnectionString ?? _databaseStorageSettings.ConnectionString, StringComparison.Ordinal))
             throw new IOException($"Nepodařilo se bezpečně uložit vybranou databázi do {_settingsFilePath}.");
     }
 
@@ -518,6 +600,8 @@ public class SettingsService : ISettingsService
                         _language = language!.ToString()!;
                     if (doc.TryGetValue("ReportLanguage", out var reportLanguage))
                         _reportLanguage = NormalizeReportLanguage(reportLanguage?.ToString());
+                    if (doc.TryGetValue("TuiTheme", out var tuiTheme))
+                        _tuiTheme = NormalizeTuiTheme(tuiTheme?.ToString());
                     if (doc.TryGetValue("ChartAppearance", out var chartValue) && chartValue is JsonElement chartJson)
                     {
                         try { _chartAppearance = ChartAppearanceSettings.Normalize(chartJson.Deserialize<ChartAppearanceSettings>()); }
@@ -552,8 +636,46 @@ public class SettingsService : ISettingsService
                     if (doc.TryGetValue("DatabaseConnectionString", out var dbConnectionObj) &&
                         !string.IsNullOrWhiteSpace(dbConnectionObj?.ToString()))
                     {
-                        _databaseStorageSettings.ConnectionString = dbConnectionObj!.ToString();
+                        var rawConnection = dbConnectionObj!.ToString()!;
                         _hasStoredDatabaseSettings = true;
+                        if (IsProtectedEnvelope(rawConnection))
+                        {
+                            var resolved = _secrets.Resolve(rawConnection, DatabaseSecretScope);
+                            if (!resolved.Success || string.IsNullOrEmpty(resolved.Value))
+                            {
+                                _pendingSecretLoadError =
+                                    "Chráněné připojení k databázi nelze dešifrovat: " +
+                                    (resolved.ErrorMessage ?? "tajemství není dostupné") +
+                                    " Aplikace nepřepne na jinou databázi; odemkněte systémovou klíčenku " +
+                                    "nebo obnovte přístup k tajemství a spusťte aplikaci znovu.";
+                                return;
+                            }
+
+                            _databaseStorageSettings.ConnectionString = resolved.Value;
+                            _storedDatabaseConnectionString = rawConnection;
+                        }
+                        else
+                        {
+                            // Legacy plaintext connection string: migrate when the OS secret store is available.
+                            _databaseStorageSettings.ConnectionString = rawConnection;
+                            _storedDatabaseConnectionString = rawConnection;
+                            if (ConnectionStringContainsSecret(rawConnection))
+                            {
+                                var migrated = _secrets.Protect(rawConnection, DatabaseSecretScope);
+                                if (migrated.Success && !string.IsNullOrEmpty(migrated.ProtectedValue))
+                                {
+                                    _storedDatabaseConnectionString = migrated.ProtectedValue;
+                                    _pendingDatabaseSecretMigration = true;
+                                    SecretStorageWarning = null;
+                                }
+                                else
+                                {
+                                    SecretStorageWarning = migrated.ErrorMessage ??
+                                        "Připojovací řetězec k databázi obsahuje tajemství a systémové úložiště není dostupné; " +
+                                        "zůstal nechráněný. Nainstalujte/odemkněte systémovou klíčenku a uložte nastavení znovu.";
+                                }
+                            }
+                        }
                     }
                     if (doc.TryGetValue("AnalysisWorkspaceMode", out var workspaceObj) &&
                         Enum.TryParse<AnalysisWorkspaceMode>(workspaceObj?.ToString(), true, out var workspace))
@@ -578,6 +700,7 @@ public class SettingsService : ISettingsService
                 ["DefaultExportPath"] = _defaultExportPath,
                 ["Language"] = _language,
                 ["ReportLanguage"] = _reportLanguage,
+                ["TuiTheme"] = _tuiTheme,
                 ["ChartAppearance"] = _chartAppearance,
                 ["EnableLogging"] = _enableLogging,
                 ["LogLevel"] = _logLevel,
@@ -590,7 +713,7 @@ public class SettingsService : ISettingsService
                 ["EmailIncludeCertificateAttachment"] = _emailIncludeCertificateAttachment,
                 ["CertificatePath"] = _certificatePath ?? string.Empty,
                 ["DatabaseProvider"] = _databaseStorageSettings.Provider.ToString(),
-                ["DatabaseConnectionString"] = _databaseStorageSettings.ConnectionString ?? string.Empty,
+                ["DatabaseConnectionString"] = _storedDatabaseConnectionString ?? _databaseStorageSettings.ConnectionString ?? string.Empty,
                 ["AnalysisWorkspaceMode"] = _analysisWorkspaceMode.ToString()
             };
         var json = JsonSerializer.Serialize(dict, JsonOptions);
@@ -616,17 +739,19 @@ public class SettingsService : ISettingsService
     public Task<bool> IsDiskLockedAsync(string diskPath)
     {
         if (string.IsNullOrEmpty(diskPath)) return Task.FromResult(false);
-        return Task.FromResult(_lockedDisks.Any(p => IsSameDiskk(p, diskPath)));
+        return Task.FromResult(_lockedDisks.Any(p => DriveIdentityResolver.IsSameDiskIdentifier(p, diskPath)));
     }
     
     public Task LockDiskAsync(string diskPath)
     {
         if (string.IsNullOrEmpty(diskPath)) return Task.CompletedTask;
-        
-        // Check if already locked (by path or serial)
-        if (!_lockedDisks.Any(p => IsSameDiskk(p, diskPath)))
+        var identifier = diskPath.Trim();
+        if (identifier.Length == 0) return Task.CompletedTask;
+
+        // Check if already locked by the same normalized identity.
+        if (!_lockedDisks.Any(p => DriveIdentityResolver.IsSameDiskIdentifier(p, identifier)))
         {
-            _lockedDisks.Add(diskPath);
+            _lockedDisks.Add(identifier);
             SaveLockedDisksToFile();
         }
         return Task.CompletedTask;
@@ -635,59 +760,12 @@ public class SettingsService : ISettingsService
     public Task UnlockDiskAsync(string diskPath)
     {
         if (string.IsNullOrEmpty(diskPath)) return Task.CompletedTask;
-        
-        _lockedDisks.RemoveAll(p => IsSameDiskk(p, diskPath));
+        var identifier = diskPath.Trim();
+        if (identifier.Length == 0) return Task.CompletedTask;
+
+        _lockedDisks.RemoveAll(p => DriveIdentityResolver.IsSameDiskIdentifier(p, identifier));
         SaveLockedDisksToFile();
         return Task.CompletedTask;
-    }
-    
-    /// <summary>
-    /// Checks if two disk identifiers refer to the same disk.
-    /// Supports both paths (\\.\PhysicalDrive0) and serial numbers.
-    /// </summary>
-    private static bool IsSameDiskk(string identifier1, string identifier2)
-    {
-        if (string.IsNullOrEmpty(identifier1) || string.IsNullOrEmpty(identifier2)) return false;
-        
-        // Direct match
-        if (string.Equals(identifier1, identifier2, StringComparison.OrdinalIgnoreCase)) return true;
-        
-        // Extract drive number from path
-        var num1 = ExtractDriveNumber(identifier1);
-        var num2 = ExtractDriveNumber(identifier2);
-        
-        // If both have drive numbers, compare them
-        if (num1.HasValue && num2.HasValue)
-        {
-            return num1.Value == num2.Value;
-        }
-        
-        // Check if serial numbers match
-        if (identifier1.StartsWith("SERIAL:", StringComparison.OrdinalIgnoreCase) && 
-            identifier2.StartsWith("SERIAL:", StringComparison.OrdinalIgnoreCase))
-        {
-            var serial1 = identifier1.Substring(7).ToUpperInvariant();
-            var serial2 = identifier2.Substring(7).ToUpperInvariant();
-            return serial1 == serial2;
-        }
-        
-        return false;
-    }
-    
-    /// <summary>
-    /// Extracts the drive number from a device path like "\\.\PhysicalDrive0"
-    /// </summary>
-    private static int? ExtractDriveNumber(string path)
-    {
-        if (string.IsNullOrEmpty(path)) return null;
-        
-        // Match patterns like PhysicalDrive0, pd0, /dev/pd0
-        var digits = new string(path.Where(char.IsDigit).ToArray());
-        if (int.TryParse(digits, out var num))
-        {
-            return num;
-        }
-        return null;
     }
     
     private void LoadLockedDisksFromFile()
@@ -709,11 +787,15 @@ public class SettingsService : ISettingsService
             _lockedDisks = new List<string>();
         }
         
-        // Always lock system disk (PhysicalDrive0) by default
-        var systemDiskPath = "\\\\.\\PhysicalDrive0";
-        if (!_lockedDisks.Contains(systemDiskPath))
+        // Legacy Windows default: the system disk was locked by assuming disk 0.
+        // On Linux this path does not exist and must never be injected.
+        if (OperatingSystem.IsWindows())
         {
-            _lockedDisks.Insert(0, systemDiskPath);
+            var systemDiskPath = @"\\.\PhysicalDrive0";
+            if (!_lockedDisks.Any(p => DriveIdentityResolver.IsSameDiskIdentifier(p, systemDiskPath)))
+            {
+                _lockedDisks.Insert(0, systemDiskPath);
+            }
         }
     }
     

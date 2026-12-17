@@ -23,28 +23,33 @@ public sealed class TuiDiskCache : ITuiDiskCache
     private readonly TimeSpan _cacheDuration = TimeSpan.FromSeconds(30);
     private IReadOnlyList<CoreDriveInfo>? _cachedDrives;
     private DateTime _cacheTimestamp;
-    private bool _refreshing;
+    private Task<IReadOnlyList<CoreDriveInfo>>? _refreshTask;
 
     public TuiDiskCache(IDiskDetectionService diskDetectionService) =>
         _diskDetectionService = diskDetectionService ?? throw new ArgumentNullException(nameof(diskDetectionService));
 
     public async Task<IReadOnlyList<CoreDriveInfo>> GetDrivesAsync(bool forceRefresh = false)
     {
+        Task<IReadOnlyList<CoreDriveInfo>> refreshTask;
         lock (_gate)
         {
             if (!forceRefresh && _cachedDrives is not null && DateTime.UtcNow - _cacheTimestamp < _cacheDuration)
             {
                 return _cachedDrives;
             }
+
+            if (_refreshTask == null || _refreshTask.IsCompleted)
+            {
+                _refreshTask = RefreshAsync();
+            }
+            refreshTask = _refreshTask;
         }
 
-        if (_refreshing)
-        {
-            await Task.Delay(50).ConfigureAwait(false);
-            return _cachedDrives ?? Array.Empty<CoreDriveInfo>();
-        }
+        return await refreshTask.ConfigureAwait(false);
+    }
 
-        _refreshing = true;
+    private async Task<IReadOnlyList<CoreDriveInfo>> RefreshAsync()
+    {
         try
         {
             var drives = await _diskDetectionService.GetDrivesAsync().ConfigureAwait(false);
@@ -59,7 +64,7 @@ public sealed class TuiDiskCache : ITuiDiskCache
         }
         finally
         {
-            _refreshing = false;
+            lock (_gate) { _refreshTask = null; }
         }
     }
 

@@ -186,8 +186,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
 
             StatusMessage = string.IsNullOrWhiteSpace(SearchText)
-                ? $"Načteno {Reports.Count} testů"
-                : $"Zobrazeno {FilteredReports.Count} z {Reports.Count} testů";
+                ? L.Get("Report.Status.LoadedCount", Reports.Count)
+                : L.Get("Report.Status.ShowingCount", FilteredReports.Count, Reports.Count);
         }
 
         private async Task DeleteReportAsync()
@@ -212,12 +212,12 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     if (SelectedReport?.Id == report.Id)
                         SelectedReport = null;
                     ApplyFilter();
-                    StatusMessage = "Test úspěšně odstraněn";
+                    StatusMessage = L.Get("Report.Status.DeletedUi");
                 }
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při mazání testu: {ex.Message}";
+                StatusMessage = L.Get("Report.Status.DeleteError", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.DeleteFailed"), ex.Message));
             }
         }
@@ -265,7 +265,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
 
             try
             {
-                SetLoadingState(true, "Generuji certifikát...", null);
+                SetLoadingState(true, L.Get("Report.Status.GeneratingCertificate"), null);
 
                 // Use centralized export service with automatic downsampling and progress reporting
                 var progress = new Progress<CertificateExportProgress>(p =>
@@ -283,7 +283,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     return;
                 }
 
-                StatusMessage = $"Certifikát uložen: {result.Certificate!.CertificateNumber}";
+                StatusMessage = L.Get("Report.Status.CertificateSaved", result.Certificate!.CertificateNumber);
 
                 var openPdf = await _dialogService.ShowConfirmationAsync(
                     L.Get("Report.CertificateCreated"),
@@ -296,7 +296,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (InvalidOperationException ex)
             {
-                StatusMessage = $"Chyba při exportu certifikátu: {ex.Message}";
+                StatusMessage = L.Get("Report.Status.ExportError", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.CertExportFailed"), ex.Message));
             }
             finally
@@ -322,9 +322,9 @@ namespace DiskChecker.UI.Avalonia.ViewModels
 
             try
             {
-                SetLoadingState(true, "Připravuji generování plného reportu...", 0);
+                SetLoadingState(true, L.Get("Report.Generating"), 0);
 
-                UpdateProgress("Načítám kartu disku...", 5);
+                UpdateProgress(L.Get("Status.LoadingCard"), 5);
                 var card = await _diskCardRepository.GetByIdAsync(report.DiskCardId);
                 if (card == null)
                 {
@@ -332,7 +332,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     return;
                 }
 
-                UpdateProgress("Načítám data testu...", 15);
+                UpdateProgress(L.Get("Status.LoadingTestData"), 15);
                 var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(report.Id);
                 if (session == null || session.DiskCardId != card.Id)
                 {
@@ -340,7 +340,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     return;
                 }
 
-                UpdateProgress("Načítám vzorky rychlosti...", 28);
+                UpdateProgress(L.Get("Status.LoadingSpeedSamples"), 28);
                 List<SpeedSample> writeSamples = new();
                 List<SpeedSample> readSamples = new();
                 var reducedMode = false;
@@ -353,10 +353,10 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                         maxRemainders: 12,
                         progressStart: 28,
                         progressEnd: 64,
-                        stageMessage: "Načítám vzorky rychlosti");
+                        stageMessage: L.Get("Report.Status.LoadingSpeedSamples"));
                 }
 
-                UpdateProgress("Načítám detaily chyb...", 66);
+                UpdateProgress(L.Get("Status.LoadingErrorDetails"), 66);
                 List<TestError> testErrors;
                 try
                 {
@@ -366,10 +366,10 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 {
                     reducedMode = true;
                     testErrors = new List<TestError>();
-                    StatusMessage = "Nedostatek místa v SQLite při čtení chyb. Pokračuji bez detailů chyb.";
+                    StatusMessage = L.Get("Error.SpaceLowSQLite");
                 }
 
-                UpdateProgress("Připravuji cílové soubory...", 72);
+                UpdateProgress(L.Get("Backup.Progress.Preparing"), 72);
                 var reportDirectory = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                     "DiskChecker",
@@ -390,7 +390,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                         session.WriteSamples = writeGraphSamplesTask.Result;
                         session.ReadSamples = readGraphSamplesTask.Result;
 
-                        UpdateProgress("Generuji graf sanitizačního testu...", 86);
+                        UpdateProgress(L.Get("DestructiveTest.GeneratingGraph"), 86);
                         var previewCertificate = await _certificateGenerator.GenerateCertificateAsync(session, card);
                         var previewBytes = await _certificateGenerator.GeneratePreviewAsync(previewCertificate);
 
@@ -404,17 +404,17 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     {
                         reducedMode = true;
                         graphImagePath = null;
-                        StatusMessage = "SQLite nemá dost místa pro přípravu grafu. Pokračuji bez obrázku grafu.";
+                        StatusMessage = L.Get("Error.SpaceLowSQLiteGraph");
                     }
                     catch (IOException)
                     {
                         reducedMode = true;
                         graphImagePath = null;
-                        StatusMessage = "Nedostatek místa při zápisu grafu. Pokračuji bez obrázku grafu.";
+                        StatusMessage = L.Get("Error.SpaceLowWrite");
                     }
                 }
 
-                UpdateProgress("Připravuji JSON data reportu...", 90);
+                UpdateProgress(L.Get("Report.GeneratingJSON"), 90);
                 var writeSamplesForJsonTask = Task.Run(() => DownsampleEveryNth(writeSamples, 2));
                 var readSamplesForJsonTask = Task.Run(() => DownsampleEveryNth(readSamples, 2));
                 await Task.WhenAll(writeSamplesForJsonTask, readSamplesForJsonTask);
@@ -522,11 +522,11 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     filePath = Path.Combine(Path.GetTempPath(), $"FullReport_{card.Id}_{session.Id}_{DateTime.UtcNow:yyyyMMddHHmmss}.json");
                     await using var fallbackStream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
                     await JsonSerializer.SerializeAsync(fallbackStream, fullReport, ReportJsonOptions);
-                    StatusMessage = "Do výchozí složky nešlo zapisovat. Report byl uložen do dočasné složky systému.";
+                    StatusMessage = L.Get("Report.Status.SavedToTemp");
                 }
 
                 UpdateProgress("Hotovo", 100);
-                StatusMessage = $"Plný report uložen: {filePath}";
+                StatusMessage = L.Get("Report.Status.FullSaved", filePath);
                 _reportDocumentState.LastReportPath = filePath;
                 ViewGeneratedReportCommand.NotifyCanExecuteChanged();
 
@@ -534,8 +534,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     L.Get("Report.FullReportReady"),
                     (reducedMode ? L.Get("Report.ReducedModeWarning") + "\n\n" : string.Empty) +
                     string.Format(L.Get("Report.SavedTo"), filePath) + "\n\n" +
-                    (graphImagePath != null ? $"Graf (PNG):\n{graphImagePath}\n\n" : string.Empty) +
-                    "Otevřít report v aplikaci?");
+                    (graphImagePath != null ? L.Get("Report.GraphPng", graphImagePath) : string.Empty) +
+                    L.Get("Report.OpenExternal"));
 
                 if (openFile)
                 {
@@ -544,7 +544,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při generování plného reportu: {ex.Message}";
+                StatusMessage = L.Get("Report.Status.FullError", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.SaveFailed"), ex.Message));
             }
             finally
@@ -573,7 +573,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         {
             try
             {
-                SetLoadingState(true, "Načítám testy...", null);
+                SetLoadingState(true, L.Get("Status.LoadingTests"), null);
 
                 var cards = await _diskCardRepository.GetAllAsync();
                 var reportItems = new ObservableCollection<TestReportItem>();
@@ -604,7 +604,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při načítání testů: {ex.Message}";
+                StatusMessage = L.Get("Report.Status.TestsLoadError", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.LoadFailed"), ex.Message));
                 Reports = new ObservableCollection<TestReportItem>();
             }
@@ -713,12 +713,12 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (DbException ex) when (IsDiskFullLike(ex))
             {
-                UpdateProgress("Detekován nedostatek místa v SQLite. Pokračuji s omezeným vzorkem dat.", progressEnd);
+                UpdateProgress(L.Get("Report.Status.SqliteReduced"), progressEnd);
                 return (new List<SpeedSample>(), new List<SpeedSample>(), true);
             }
             catch (IOException)
             {
-                UpdateProgress("Nedostatek místa na disku při čtení dat. Pokračuji s omezeným vzorkem.", progressEnd);
+                UpdateProgress(L.Get("Error.SpaceLowRead"), progressEnd);
                 return (new List<SpeedSample>(), new List<SpeedSample>(), true);
             }
         }

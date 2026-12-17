@@ -75,6 +75,26 @@ public sealed class LocalizedCertificateCategoryTests
         Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(CertificatePdfPageRenderer.CreatePdf(certificate, report), 0, 4));
     }
 
+    [Theory]
+    [InlineData("follow", "ar", "en")]
+    [InlineData("ar", "ar", "en")]
+    [InlineData("de", "fr", "en")]
+    [InlineData("follow", "cs", "cs")]
+    public void CertificateReportFallsBackSafelyForUnsupportedLocales(string preference, string app, string expected)
+    {
+        var report = CertificateReportText.Resolve(preference, app);
+        Assert.Equal(expected, report.Language);
+        var certificate = new DiskCertificate
+        {
+            TestType = "Sanitization", SanitizationPerformed = true, AvgWriteSpeed = 40.9
+        };
+        string pdf = System.Text.Encoding.ASCII.GetString(
+            CertificatePdfPageRenderer.CreatePdf(certificate, report));
+        Assert.StartsWith("%PDF", pdf);
+        Assert.Contains(expected == "en" ? "SANITIZATION / VERIFICATION" : "SANITIZACE / OVĚŘENÍ",
+            CertificatePdfPageRenderer.Name(certificate, report));
+    }
+
     [Fact]
     public void PureSeekKeepsSeekOnlyCategory()
     {
