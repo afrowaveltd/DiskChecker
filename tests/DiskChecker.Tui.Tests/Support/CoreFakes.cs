@@ -271,7 +271,11 @@ public sealed class FakeSeekExecutor : ISeekTestExecutor
 /// <summary>Fake surface runner producing deterministic samples.</summary>
 public sealed class FakeSurfaceRunner : ITuiSurfaceTestRunner
 {
+    private int _runCalls;
+
     public TuiSurfaceTestReport? Report { get; set; }
+
+    public int RunCalls => _runCalls;
 
     public Task<TuiSurfaceTestReport> RunAsync(
         string path,
@@ -280,6 +284,7 @@ public sealed class FakeSurfaceRunner : ITuiSurfaceTestRunner
         IProgress<SurfaceTestProgress>? progress,
         CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _runCalls);
         var report = Report ?? new TuiSurfaceTestReport
         {
             TotalBytes = sizeBytes,

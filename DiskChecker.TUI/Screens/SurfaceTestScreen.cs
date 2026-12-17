@@ -225,14 +225,30 @@ public sealed class SurfaceTestScreen : ITuiScreen
         }
 
         bool destructive = operation == TuiSurfaceOperation.WriteVerify;
+        PhysicalTargetIdentity? expectedIdentity = null;
         if (destructive)
         {
+            if (_disk.IsSystemDisk)
+            {
+                context.Dialogs.Error("Test povrchu", "Systémový disk nelze destruktivně přepsat.");
+                return;
+            }
+            expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
             if (!context.Dialogs.Confirm(
                     "Destruktivní test povrchu",
                     $"Test ZAPÍŠE data na celý disk a přepíše veškerý jeho obsah.\n\n" +
                     $"{_disk.Name}\n{_disk.Path}\n{TuiFormats.Capacity(_disk.TotalSize)}\n\nPokračovat?",
                     danger: true))
             {
+                return;
+            }
+            try
+            {
+                await VerifyTargetAsync(context, expectedIdentity, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                context.Dialogs.Error("Test povrchu", ex.Message);
                 return;
             }
         }
@@ -332,12 +348,27 @@ public sealed class SurfaceTestScreen : ITuiScreen
             }
     }
 
+    private Task VerifyTargetAsync(TuiContext context, PhysicalTargetIdentity expected, CancellationToken ct)
+    {
+        var path = _disk?.Path ?? throw new InvalidOperationException("Surface target is unavailable.");
+        return context.UseScopedAsync(provider => new PhysicalTargetGuard(
+            provider.GetRequiredService<IDiskDetectionService>(),
+            provider.GetRequiredService<ISettingsService>(),
+            provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
+    }
+
     private async Task RunSanitizationAsync(TuiContext context, CancellationToken cancellationToken)
     {
         if (_disk is null)
         {
             return;
         }
+        if (_disk.IsSystemDisk)
+        {
+            context.Dialogs.Error("Sanitizace disku", "Systémový disk nelze sanitizovat.");
+            return;
+        }
+        var sanitizeTargetIdentity = PhysicalTargetIdentity.Capture(_disk);
 
         if (!context.Dialogs.Confirm(
                 "Sanitizace disku",
@@ -361,6 +392,16 @@ public sealed class SurfaceTestScreen : ITuiScreen
         if (!int.TryParse(pauseInput, out int pauseSeconds) || pauseSeconds is < 0 or > 60)
         {
             context.Dialogs.Warning("Neplatná prodleva", "Zadejte celé číslo od 0 do 60 sekund.");
+            return;
+        }
+
+        try
+        {
+            await VerifyTargetAsync(context, sanitizeTargetIdentity, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            context.Dialogs.Error("Sanitizace disku", ex.Message);
             return;
         }
 
