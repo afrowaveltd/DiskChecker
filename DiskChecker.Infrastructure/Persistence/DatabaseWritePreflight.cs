@@ -17,9 +17,10 @@ namespace DiskChecker.Infrastructure.Persistence;
 public sealed record DatabaseWritePreflightResult(bool IsReady, string Detail);
 
 /// <summary>
-/// Proves the configured SQLite database can perform a real transactional write.
+/// Proves the configured database provider can perform a real transactional write.
 /// The schema and inserted row are rolled back. No physical disk is modified.
-/// Other EF providers are currently limited to connectivity checks.
+/// SQLite also checks free space/page quota; server providers use a rollback-only
+/// create+insert probe.
 /// </summary>
 public static class DatabaseWritePreflight
 {
