@@ -21,6 +21,7 @@ public partial class AnalysisViewModel : ViewModelBase
     private readonly IDiskCardRepository _diskCardRepository;
     private readonly ISettingsService _settingsService;
     private readonly SmartTrendService _smartTrendService;
+    private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
 
     private ObservableCollection<TestAnalysisSummary> _analysisSummaries = new();
     private TestAnalysisSummary? _selectedSummary;
@@ -203,6 +204,34 @@ public partial class AnalysisViewModel : ViewModelBase
     public string ThroughputTimeReadPoints { get => _throughputTimeReadPoints; set => SetProperty(ref _throughputTimeReadPoints, value); }
     public string SeekLatencyPoints { get => _seekLatencyPoints; set => SetProperty(ref _seekLatencyPoints, value); }
     public string TemperaturePoints { get => _temperaturePoints; set => SetProperty(ref _temperaturePoints, value); }
+
+    // Historical analysis curves use the "previous"/completed styles; seek uses its own style.
+    private ChartLineStyle WriteChartStyle => _chartAppearance.PreviousWrite;
+    private ChartLineStyle ReadChartStyle => _chartAppearance.PreviousRead;
+    private ChartLineStyle SeekChartStyle => _chartAppearance.Seek;
+    public global::Avalonia.Media.IBrush WriteChartBrush => new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(WriteChartStyle.Color));
+    public global::Avalonia.Media.IBrush ReadChartBrush => new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(ReadChartStyle.Color));
+    public global::Avalonia.Media.IBrush SeekChartBrush => new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse(SeekChartStyle.Color));
+    public double WriteChartWidth => WriteChartStyle.Width;
+    public double ReadChartWidth => ReadChartStyle.Width;
+    public double SeekChartWidth => SeekChartStyle.Width;
+    public global::Avalonia.Collections.AvaloniaList<double>? WriteChartDashes => ChartStrokeFactory.LegendDashes(WriteChartStyle);
+    public global::Avalonia.Collections.AvaloniaList<double>? ReadChartDashes => ChartStrokeFactory.LegendDashes(ReadChartStyle);
+    public global::Avalonia.Collections.AvaloniaList<double>? SeekChartDashes => ChartStrokeFactory.LegendDashes(SeekChartStyle);
+
+    /// <summary>Reloads shared chart presentation settings without changing analysis data.</summary>
+    internal async Task ReloadChartAppearanceAsync()
+    {
+        var loaded = await _settingsService.GetChartAppearanceAsync();
+        _chartAppearance = ChartAppearanceSettings.Normalize(loaded);
+        foreach (var name in new[]
+        {
+            nameof(WriteChartBrush), nameof(ReadChartBrush), nameof(SeekChartBrush),
+            nameof(WriteChartWidth), nameof(ReadChartWidth), nameof(SeekChartWidth),
+            nameof(WriteChartDashes), nameof(ReadChartDashes), nameof(SeekChartDashes)
+        })
+            OnPropertyChanged(name);
+    }
 
     public bool HasThroughputGraph => !string.IsNullOrWhiteSpace(ThroughputProgressWritePoints) || !string.IsNullOrWhiteSpace(ThroughputProgressReadPoints);
     public bool HasSeekGraph => !string.IsNullOrWhiteSpace(SeekLatencyPoints);
@@ -639,6 +668,14 @@ public partial class AnalysisViewModel : ViewModelBase
 
     private async Task LoadWorkspaceAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            await ReloadChartAppearanceAsync();
+        }
+        catch
+        {
+            _chartAppearance = ChartAppearanceSettings.Default;
+        }
         try
         {
             _isLoadingWorkspace = true;
