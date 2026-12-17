@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.UI.Avalonia.Services;
 using DiskChecker.UI.Avalonia.Services.Interfaces;
 using LiveChartsCore;
 using LiveChartsCore.Defaults;
@@ -140,6 +141,7 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
     private CancellationTokenSource? _recommendationCancellation;
     private bool _disposed;
     private bool _isFinalChartBuilt; // guards against progress callbacks corrupting final chart
+    private ChartAppearanceSettings _chartAppearance = ChartAppearanceSettings.Default;
 
     public SeekTestViewModel(
         INavigationService navigationService,
@@ -535,6 +537,7 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
     public void OnNavigatedTo()
     {
         if (_disposed) return;
+        _ = ReloadChartAppearanceAsync();
         var drive = _selectedDiskService.SelectedDisk;
         if (drive != null)
         {
@@ -670,21 +673,10 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
         FinalLatencySeries = Array.Empty<ISeries>();
         FinalChartPointCount = 0;
 
-        // Initialize real-time chart
+        // Initialize real-time chart using the current persisted seek style.
+        await ReloadChartAppearanceAsync();
         LatencyChartValues.Clear();
-        LatencySeries = new ISeries[]
-        {
-            new LineSeries<ObservablePoint>
-            {
-                Values = LatencyChartValues,
-                Fill = null,
-                GeometrySize = 4,
-                GeometryFill = new SolidColorPaint(SKColors.DodgerBlue),
-                GeometryStroke = new SolidColorPaint(SKColors.DodgerBlue, 2),
-                Stroke = new SolidColorPaint(SKColors.DodgerBlue, 1.5f),
-                LineSmoothness = 0.3
-            }
-        };
+        LatencySeries = new ISeries[] { CreateLiveSeekLine() };
         LatencyXAxes = new Axis[]
         {
             new Axis
@@ -990,6 +982,32 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
         return sorted[lower] + fraction * (sorted[upper] - sorted[lower]);
     }
 
+    private ChartLineStyle SeekChartStyle => _chartAppearance.Seek;
+
+    /// <summary>Reloads the shared seek chart appearance without touching measurement data.</summary>
+    internal async Task ReloadChartAppearanceAsync()
+    {
+        _chartAppearance = ChartAppearanceSettings.Normalize(
+            _settingsService == null ? null : await _settingsService.GetChartAppearanceAsync());
+    }
+
+    /// <summary>Creates the live latency line using the configured seek style.</summary>
+    internal LineSeries<ObservablePoint> CreateLiveSeekLine()
+    {
+        var style = SeekChartStyle;
+        var color = SKColor.Parse(style.Color);
+        return new LineSeries<ObservablePoint>
+        {
+            Values = LatencyChartValues,
+            Fill = null,
+            GeometrySize = 4,
+            GeometryFill = new SolidColorPaint(color.WithAlpha(220)),
+            GeometryStroke = new SolidColorPaint(color, 2),
+            Stroke = ChartStrokeFactory.Create(style),
+            LineSmoothness = 0.3
+        };
+    }
+
     /// <summary>
     /// Builds the final latency distribution chart from all successful samples.
     /// Shows each sample as a scatter point with outlier coloring and reference lines.
@@ -1037,8 +1055,8 @@ public partial class SeekTestViewModel : ViewModelBase, INavigableViewModel, IDi
                 Fill = null,
                 Stroke = null,
                 GeometrySize = 5,
-                GeometryFill = new SolidColorPaint(SKColors.DodgerBlue.WithAlpha(180)),
-                GeometryStroke = new SolidColorPaint(SKColors.DodgerBlue, 1),
+                GeometryFill = new SolidColorPaint(SKColor.Parse(SeekChartStyle.Color).WithAlpha(180)),
+                GeometryStroke = new SolidColorPaint(SKColor.Parse(SeekChartStyle.Color), 1),
                 LineSmoothness = 0
             });
         }
