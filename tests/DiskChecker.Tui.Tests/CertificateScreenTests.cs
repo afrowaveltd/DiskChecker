@@ -125,6 +125,27 @@ public sealed class CertificateScreenTests
     }
 
     [Fact]
+    public async Task LinkedCertificateSessionFromAnotherCardIsIgnored()
+    {
+        var cardA = DataFakes.Card(id: 1, model: "Disk A", serial: "SERIAL-A", devicePath: "/dev/sda");
+        var linkedCertificate = DataFakes.Certificate(31, 1, 99, number: "LINKED-A", model: "Disk A", serial: "SERIAL-A");
+        cardA.WithCertificate(linkedCertificate);
+        var foreignSession = DataFakes.Session(99, 2, TestType.Seek, "D", 60, DataFakes.BaseDate.AddDays(-2));
+        var cardB = DataFakes.Card(id: 2, model: "Disk B", serial: "SERIAL-B", devicePath: "/dev/sdb")
+            .WithSession(foreignSession);
+        using var harness = CreateHarness(DataFakes.Repository(cardA, cardB), new StubCertificateGenerator());
+        harness.Context.Selection.SelectedCertificateId = linkedCertificate.Id;
+        harness.Io.EnqueueChoice("back");
+
+        await new CertificateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, harness.Context.Selection.SelectedDiskCardId);
+        Assert.Null(harness.Context.Selection.SelectedTestSessionId);
+        Assert.Equal(linkedCertificate.Id, harness.Context.Selection.SelectedCertificateId);
+        Assert.True(harness.Io.Contains("LINKED-A"));
+    }
+
+    [Fact]
     public async Task LegacyCertificateDoesNotBorrowUnrelatedSelectedSession()
     {
         var cardA = DataFakes.Card(id: 1, model: "Disk A", serial: "SERIAL-A", devicePath: "/dev/sda");

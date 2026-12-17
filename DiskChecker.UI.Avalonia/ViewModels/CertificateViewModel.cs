@@ -1241,10 +1241,11 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
 
             if(selectedCert?.TestSessionId > 0)
             {
-               _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(selectedCert.TestSessionId);
-               if(_selectedSession != null)
+               var linkedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(selectedCert.TestSessionId);
+               if(linkedSession != null && linkedSession.DiskCardId == selectedCert.DiskCardId)
                {
-                  card = await _diskCardRepository.GetByIdAsync(_selectedSession.DiskCardId);
+                  _selectedSession = linkedSession;
+                  card = await _diskCardRepository.GetByIdAsync(selectedCert.DiskCardId);
                }
             }
 
@@ -1361,15 +1362,22 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
 
             if(_selectedSession == null)
             {
-               int? initialSessionId = latestCert.TestSessionId > 0
-                   ? latestCert.TestSessionId
-                   : selectedCert == null
-                       ? _selectedDiskService.SelectedTestSessionId ?? AvailableSessions.FirstOrDefault()?.Id
-                       : null;
-
-               if(initialSessionId.HasValue)
+               if(latestCert.TestSessionId > 0)
                {
-                  _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(initialSessionId.Value);
+                  var linkedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(latestCert.TestSessionId);
+                  if(linkedSession != null && linkedSession.DiskCardId == card.Id)
+                  {
+                     _selectedSession = linkedSession;
+                  }
+               }
+               else if(selectedCert == null)
+               {
+                  int? initialSessionId = _selectedDiskService.SelectedTestSessionId
+                      ?? AvailableSessions.FirstOrDefault()?.Id;
+                  if(initialSessionId.HasValue)
+                  {
+                     _selectedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(initialSessionId.Value);
+                  }
                }
             }
 
@@ -1513,6 +1521,10 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
       {
          var matchingSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId);
          if(!ReferenceEquals(certificate, Certificate)) return;
+         if(matchingSession != null && matchingSession.DiskCardId != certificate.DiskCardId)
+         {
+            matchingSession = null;
+         }
          _selectedSession = matchingSession;
          if(_selectedSession != null)
          {
@@ -1574,12 +1586,15 @@ public partial class CertificateViewModel : ViewModelBase, INavigableViewModel
          return;
       }
 
+      var verifiedSession = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId);
+      if(verifiedSession == null || verifiedSession.DiskCardId != certificate.DiskCardId)
+      {
+         throw new InvalidOperationException(L.Get("CertificateView.Error.SessionMismatch"));
+      }
+
       if (DiskChecker.Core.Services.AbsoluteCertificateDetails.IsAbsolute(certificate))
       {
-         var session = await _diskCardRepository.GetTestSessionWithoutSamplesAsync(sessionId);
-         if (session == null || session.DiskCardId != certificate.DiskCardId)
-            throw new InvalidOperationException("Certificate session cannot be verified.");
-         DiskChecker.Core.Services.AbsoluteCertificateDetails.Hydrate(certificate, session);
+         DiskChecker.Core.Services.AbsoluteCertificateDetails.Hydrate(certificate, verifiedSession);
          return;
       }
 

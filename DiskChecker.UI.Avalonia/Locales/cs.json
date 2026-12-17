@@ -4183,5 +4183,6 @@
   "Tui.SafeDestructive.Error.BackupChanged": "Ověřená záloha se změnila nebo je poškozená – obnova nebude spuštěna.",
   "SafeDestructive.RestoreVerify.BackupChanged": "Ověření zálohy před obnovou selhalo – soubor zálohy se změnil nebo je poškozený. Obnova nebude spuštěna.",
   "SafeDestructive.RestoreVerify.RecheckingBackup": "Znovu ověřuji záložní obraz před obnovou...",
-  "SafeDestructive.RestoreVerify.LogBackupRechecked": "✅ Záložní obraz před obnovou znovu ověřen SHA-256: {0}"
+  "SafeDestructive.RestoreVerify.LogBackupRechecked": "✅ Záložní obraz před obnovou znovu ověřen SHA-256: {0}",
+  "CertificateView.Error.SessionMismatch": "Session certifikátu neodpovídá vybranému disku."
 }

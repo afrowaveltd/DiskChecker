@@ -4183,5 +4183,6 @@
   "Tui.SafeDestructive.Error.BackupChanged": "تغيّرت النسخة الاحتياطية الموثّقة أو تلفت – لن يبدأ الاستعادة.",
   "SafeDestructive.RestoreVerify.BackupChanged": "فشل التحقق من النسخة الاحتياطية قبل الاستعادة – تغيّر ملف النسخة أو تلف. لن يبدأ الاستعادة.",
   "SafeDestructive.RestoreVerify.RecheckingBackup": "جارٍ إعادة التحقق من صورة النسخة الاحتياطية قبل الاستعادة...",
-  "SafeDestructive.RestoreVerify.LogBackupRechecked": "✅ تم إعادة التحقق من صورة النسخة الاحتياطية قبل الاستعادة، SHA-256: {0}"
+  "SafeDestructive.RestoreVerify.LogBackupRechecked": "✅ تم إعادة التحقق من صورة النسخة الاحتياطية قبل الاستعادة، SHA-256: {0}",
+  "CertificateView.Error.SessionMismatch": "جلسة الشهادة لا تطابق القرص المحدد."
 }

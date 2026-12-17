@@ -4183,5 +4183,6 @@
   "Tui.SafeDestructive.Error.BackupChanged": "The verified backup changed or is corrupted – restore will not start.",
   "SafeDestructive.RestoreVerify.BackupChanged": "Backup verification before restore failed – the backup file changed or is corrupted. Restore will not start.",
   "SafeDestructive.RestoreVerify.RecheckingBackup": "Re-verifying the backup image before restore...",
-  "SafeDestructive.RestoreVerify.LogBackupRechecked": "✅ Backup image re-verified before restore, SHA-256: {0}"
+  "SafeDestructive.RestoreVerify.LogBackupRechecked": "✅ Backup image re-verified before restore, SHA-256: {0}",
+  "CertificateView.Error.SessionMismatch": "Certificate session does not match the selected disk."
 }
