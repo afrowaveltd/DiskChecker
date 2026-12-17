@@ -100,6 +100,10 @@ Update this active section with exact branch/commit/PR, next action, test eviden
 
 # DiskChecker implementation status
 
+## TUI application icon (2026-12-17)
+
+`b4399794` embeds a green variant of the original Avalonia icon via the TUI project's `ApplicationIcon`. A local asset check failed on the missing mapping before the change, then decoded all ten 32-bit sizes (16–256 px) and verified the ICO directory, colors and original alpha. The same check passed after a temporary three-way merge of the project file with `edefb10a`. The desktop icon is unchanged. No local .NET SDK or Windows shell was available. See the pull request for hosted checks. Visual acceptance in Explorer remains open.
+
 ## 2026-11-22 — Linux package launcher and missing menu icon
 
 **Source of truth:** `afrowaveltd/DiskChecker`,
