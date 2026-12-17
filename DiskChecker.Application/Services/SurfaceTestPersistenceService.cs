@@ -140,7 +140,10 @@ public class SurfaceTestPersistenceService
       };
 
       var card = await _cardTestService.GetOrCreateCardAsync(drive, smartSnapshot, cancellationToken);
-      await _cardTestService.SaveSurfaceTestAsync(card, result, smartSnapshot, cancellationToken);
+      // The legacy TestRecord.SurfaceSamples collection is authoritative for this path;
+      // do not store a second copy in TestSession.WriteSamples/ReadSamples/TemperatureSamples.
+      await _cardTestService.SaveSurfaceTestAsync(card, result, smartSnapshot, null,
+          persistSamplesInSession: false, cancellationToken);
       if (transaction != null)
          await transaction.CommitAsync(cancellationToken);
    }

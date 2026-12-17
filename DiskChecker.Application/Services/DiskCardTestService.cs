@@ -525,11 +525,26 @@ public class DiskCardTestService
        CancellationToken cancellationToken = default)
        => SaveSurfaceTestAsync(card, result, smartaData, null, cancellationToken);
 
+   public Task<TestSession> SaveSurfaceTestAsync(
+       DiskCard card,
+       SurfaceTestResult result,
+       SmartaData? smartaData,
+       string? borrowedSmartProvenance,
+       CancellationToken cancellationToken = default)
+       => SaveSurfaceTestAsync(card, result, smartaData, borrowedSmartProvenance,
+           persistSamplesInSession: true, cancellationToken);
+
+   /// <summary>
+   /// Saves a surface test to the card. Legacy callers that keep samples in
+   /// <c>TestRecord.SurfaceSamples</c> pass <paramref name="persistSamplesInSession"/> = false
+   /// so the same samples are not stored twice.
+   /// </summary>
    public async Task<TestSession> SaveSurfaceTestAsync(
        DiskCard card,
        SurfaceTestResult result,
        SmartaData? smartaData,
        string? borrowedSmartProvenance,
+       bool persistSamplesInSession,
        CancellationToken cancellationToken = default)
    {
       ArgumentNullException.ThrowIfNull(card);
@@ -633,9 +648,9 @@ public class DiskCardTestService
          AverageTemperature = result.CurrentTemperatureCelsius,
          Notes = result.Notes,
          SmartBefore = smartaData,
-         WriteSamples = writeSamples,
-         ReadSamples = readSamples,
-         TemperatureSamples = temperatureSamples
+         WriteSamples = persistSamplesInSession ? writeSamples : new List<SpeedSample>(),
+         ReadSamples = persistSamplesInSession ? readSamples : new List<SpeedSample>(),
+         TemperatureSamples = persistSamplesInSession ? temperatureSamples : new List<TemperatureSample>()
       };
 
       if(temperatureSamples.Count > 0)

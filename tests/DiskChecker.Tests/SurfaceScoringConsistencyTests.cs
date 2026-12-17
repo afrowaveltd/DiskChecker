@@ -159,11 +159,15 @@ public sealed class SurfaceScoringConsistencyTests
 
             await persistence.SaveAsync(result, drive, TestContext.Current.CancellationToken);
 
-            var legacy = await db.Tests.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
-            var session = await db.TestSessions.AsNoTracking().SingleAsync(TestContext.Current.CancellationToken);
+            var legacy = await db.Tests.AsNoTracking().Include(t => t.SurfaceSamples).SingleAsync(TestContext.Current.CancellationToken);
+            var session = await db.TestSessions.AsNoTracking().Include(s => s.WriteSamples).Include(s => s.ReadSamples).SingleAsync(TestContext.Current.CancellationToken);
             Assert.Equal(session.Grade, legacy.Grade);
             Assert.Equal(session.Score, legacy.Score, 3);
             Assert.Equal(2, legacy.Errors);
+            Assert.Equal(2, legacy.SurfaceSamples.Count);
+            Assert.Empty(session.WriteSamples);
+            Assert.Empty(session.ReadSamples);
+            Assert.Empty(session.TemperatureSamples);
         }
         finally
         {
