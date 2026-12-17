@@ -1,5 +1,6 @@
 using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Models;
 using DiskChecker.TUI.Services;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -418,11 +419,15 @@ public sealed class SurfaceTestScreen : ITuiScreen
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(operationScope.Token, cancellationToken);
         using var navigationLock = context.LockNavigation("Probíhá sanitizace – navigace je zablokovaná.");
 
+        var writeSamples = new List<SpeedSample>();
+        var readSamples = new List<SpeedSample>();
+        double lastWritePercent = double.NegativeInfinity;
+        double lastReadPercent = double.NegativeInfinity;
         SanitizationResult? result = null;
         bool sanitizationFinished = false;
         await context.Io.RunLiveAsync("Sanitizace disku", progress, async state =>
         {
-            var reporter = new Progress<SanitizationProgress>(update =>
+            var reporter = new InlineProgress<SanitizationProgress>(update =>
             {
                 if (Volatile.Read(ref sanitizationFinished))
                 {
@@ -447,6 +452,30 @@ public sealed class SurfaceTestScreen : ITuiScreen
                 if (update.CurrentSpeedMBps > 0)
                 {
                     target.Add(update.ProgressPercent, Math.Min(update.CurrentSpeedMBps, 2000));
+                    if (update.IsWritePhase || update.IsReadVerifyPhase)
+                    {
+                        bool read = update.IsReadVerifyPhase;
+                        double last = read ? lastReadPercent : lastWritePercent;
+                        if (update.IsStalled || update.ProgressPercent - last >= 0.5d)
+                        {
+                            if (read) lastReadPercent = update.ProgressPercent;
+                            else lastWritePercent = update.ProgressPercent;
+                            var samples = read ? readSamples : writeSamples;
+                            if (samples.Count < 4096)
+                            {
+                                samples.Add(new SpeedSample
+                                {
+                                    Timestamp = DateTime.UtcNow,
+                                    ProgressPercent = update.ProgressPercent,
+                                    SpeedMBps = update.CurrentSpeedMBps,
+                                    BytesProcessed = update.BytesProcessed,
+                                    Elapsed = update.TotalElapsed,
+                                    Phase = read ? "Read" : "Write",
+                                    IsStalled = update.IsStalled
+                                });
+                            }
+                        }
+                    }
                 }
 
                 if (!string.IsNullOrWhiteSpace(update.StatusDetail))
@@ -493,7 +522,7 @@ public sealed class SurfaceTestScreen : ITuiScreen
             ? $"Sanitizace dokončena – zápis {TuiFormats.Speed(result.WriteSpeedMBps)}, čtení {TuiFormats.Speed(result.ReadSpeedMBps)}."
             : "Sanitizace selhala: " + (result.ErrorMessage ?? "neznámá chyba");
 
-        await PersistSanitizationAsync(context, result, cancellationToken).ConfigureAwait(false);
+        await PersistSanitizationAsync(context, result, writeSamples, readSamples, cancellationToken).ConfigureAwait(false);
 
         if (result.Success && _lastSessionId.HasValue && _lastCertificatePdfSaved && _disk != null)
         {
@@ -512,7 +541,12 @@ public sealed class SurfaceTestScreen : ITuiScreen
         }
     }
 
-    private async Task PersistSanitizationAsync(TuiContext context, SanitizationResult result, CancellationToken cancellationToken)
+    private async Task PersistSanitizationAsync(
+        TuiContext context,
+        SanitizationResult result,
+        IReadOnlyList<SpeedSample> writeSamples,
+        IReadOnlyList<SpeedSample> readSamples,
+        CancellationToken cancellationToken)
     {
         if (_disk is null)
         {
@@ -527,8 +561,8 @@ public sealed class SurfaceTestScreen : ITuiScreen
             var session = await cardService.SaveSanitizationAsync(
                 card,
                 result,
-                writeSamples: null,
-                readSamples: null,
+                writeSamples: writeSamples,
+                readSamples: readSamples,
                 smartaData: _smart,
                 smartAfter: result.SmartAfter,
                 cancellationToken).ConfigureAwait(false);
@@ -595,5 +629,10 @@ public sealed class SurfaceTestScreen : ITuiScreen
 
         context.Selection.SelectedCertificateId = null;
         return ScreenResult.Navigate(ScreenIds.Certificate);
+    }
+
+    private sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 }

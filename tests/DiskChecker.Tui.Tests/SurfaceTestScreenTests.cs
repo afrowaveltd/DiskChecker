@@ -1,9 +1,11 @@
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Infrastructure.Persistence;
 using NSubstitute;
 using DiskChecker.TUI.Screens;
 using DiskChecker.TUI.Services;
 using DiskChecker.Tui.Tests.Support;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -133,6 +135,13 @@ public sealed class SurfaceTestScreenTests
 
         Assert.Equal(1, sanitization.SanitizeCalls);
         Assert.Contains("Sanitizace", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        using var verificationScope = harness.Services.CreateScope();
+        var db = verificationScope.ServiceProvider.GetRequiredService<DiskCheckerDbContext>();
+        var storedSession = await db.TestSessions.AsNoTracking()
+            .Include(s => s.WriteSamples).Include(s => s.ReadSamples)
+            .OrderByDescending(s => s.Id).FirstAsync(TestContext.Current.CancellationToken);
+        Assert.NotEmpty(storedSession.WriteSamples);
+        Assert.NotEmpty(storedSession.ReadSamples);
     }
 
     [Fact]
