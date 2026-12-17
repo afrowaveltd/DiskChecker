@@ -481,6 +481,8 @@ public class DiskCardRepository : IDiskCardRepository
       {
          var writeSamples = await LoadSpeedSeriesAsync(connection, "TestSessions_WriteSamples", sessionId);
          var readSamples = await LoadSpeedSeriesAsync(connection, "TestSessions_ReadSamples", sessionId);
+         if (writeSamples.Count == 0 && readSamples.Count == 0)
+            return await ReadSurfaceSpeedsAsync(sessionId);
          return (writeSamples, readSamples);
       }
       finally
@@ -516,6 +518,8 @@ public class DiskCardRepository : IDiskCardRepository
       {
          var writeSamples = await LoadSpeedSeriesChunkAsync(connection, "TestSessions_WriteSamples", sessionId, modulo, remainder);
          var readSamples = await LoadSpeedSeriesChunkAsync(connection, "TestSessions_ReadSamples", sessionId, modulo, remainder);
+         if (writeSamples.Count == 0 && readSamples.Count == 0)
+            return await ReadSurfaceSpeedsAsync(sessionId, modulo: modulo, remainder: remainder);
          return (writeSamples, readSamples);
       }
       finally
@@ -561,6 +565,11 @@ public class DiskCardRepository : IDiskCardRepository
             });
          }
 
+         if (values.Count == 0)
+         {
+            await reader.CloseAsync();
+            return await ReadSurfaceTemperaturesAsync(sessionId);
+         }
          return values;
       }
       finally
@@ -596,6 +605,8 @@ public class DiskCardRepository : IDiskCardRepository
          var readSamples = await LoadSpeedSeriesDownsampledAsync(
              connection, "TestSessions_ReadSamples", sessionId, maxPoints, cancellationToken);
 
+         if (writeSamples.Count == 0 && readSamples.Count == 0)
+            return await ReadSurfaceSpeedsAsync(sessionId, maxPoints, cancellationToken: cancellationToken);
          return (writeSamples, readSamples);
       }
       finally
@@ -636,6 +647,9 @@ public class DiskCardRepository : IDiskCardRepository
 
          var obj = await countCmd.ExecuteScalarAsync(cancellationToken);
          var totalCount = obj is long l ? l : Convert.ToInt64(obj ?? 0);
+
+         if (totalCount == 0)
+            return await ReadSurfaceTemperaturesAsync(sessionId, maxPoints, cancellationToken);
 
          if(totalCount <= maxPoints)
          {
@@ -754,6 +768,11 @@ public class DiskCardRepository : IDiskCardRepository
          {
             var total = reader.IsDBNull(0) ? 0 : reader.GetInt32(0);
             var stalled = reader.IsDBNull(1) ? 0 : reader.GetInt32(1);
+            if (total == 0)
+            {
+               await reader.CloseAsync();
+               total = await LinkedSurfaceSamples(sessionId).CountAsync(cancellationToken);
+            }
             return (total, stalled);
          }
 
@@ -911,6 +930,72 @@ public class DiskCardRepository : IDiskCardRepository
       command.Parameters.Add(remainderParameter);
 
       return await ReadSpeedSamplesAsync(command);
+   }
+
+   // Legacy surface saves keep one authoritative collection. Match only by
+   // session GUID. Older unrelated rows have no sequence index.
+   private IQueryable<SurfaceTestSampleRecord> LinkedSurfaceSamples(int sessionId) =>
+      from sample in _context.SurfaceTestSamples.AsNoTracking()
+      join session in _context.TestSessions on sample.TestId equals session.SessionId
+      where session.Id == sessionId && sample.SequenceIndex != null
+      select sample;
+
+   private static async Task<List<SurfaceTestSampleRecord>> ReadSurfaceSeriesAsync(
+      IQueryable<SurfaceTestSampleRecord> query, int? maxPoints, CancellationToken cancellationToken)
+   {
+      var ordered = query.OrderBy(s => s.SequenceIndex);
+      if (maxPoints is not int limit)
+         return await ordered.ToListAsync(cancellationToken);
+
+      // Start each bounded preview at its own first measurement, even when the
+      // verification pass is much shorter than the write pass.
+      var bounds = await query.GroupBy(s => s.TestId)
+         .Select(g => new { First = g.Min(s => s.SequenceIndex), Last = g.Max(s => s.SequenceIndex) })
+         .FirstOrDefaultAsync(cancellationToken);
+      if (bounds?.First is not int first || bounds.Last is not int last)
+         return new();
+      var stride = TelemetrySampling.CalculateStride((long)last - first + 1, limit);
+      return await ordered.Where(s => (s.SequenceIndex - first) % stride == 0)
+         .Take(limit).ToListAsync(cancellationToken);
+   }
+
+   private async Task<(List<SpeedSample>, List<SpeedSample>)> ReadSurfaceSpeedsAsync(
+      int sessionId, int? maxPoints = null, int modulo = 1, int remainder = 0,
+      CancellationToken cancellationToken = default)
+   {
+      var query = LinkedSurfaceSamples(sessionId);
+      if (modulo > 1)
+         query = query.Where(s => s.SequenceIndex % modulo == remainder);
+
+      async Task<List<SpeedSample>> LoadPhaseAsync(string phase)
+      {
+         var points = await ReadSurfaceSeriesAsync(query.Where(s => s.Phase == phase), maxPoints, cancellationToken);
+         return points.Select(s => new SpeedSample
+         {
+            SpeedMBps = s.ThroughputMbps,
+            Timestamp = s.TimestampUtc ?? default,
+            BytesProcessed = s.BytesProcessed,
+            ProgressPercent = s.ProgressPercent ?? 0,
+            Elapsed = s.ElapsedTicks is long ticks ? TimeSpan.FromTicks(ticks) : null,
+            Phase = phase
+         }).ToList();
+      }
+
+      return (await LoadPhaseAsync("Write"), await LoadPhaseAsync("Read"));
+   }
+
+   private async Task<List<TemperatureSample>> ReadSurfaceTemperaturesAsync(
+      int sessionId, int? maxPoints = null, CancellationToken cancellationToken = default)
+   {
+      var points = await ReadSurfaceSeriesAsync(LinkedSurfaceSamples(sessionId)
+         .Where(s => s.Temperature != null), maxPoints, cancellationToken);
+      return points.Select(s => new TemperatureSample
+      {
+         Timestamp = s.TimestampUtc ?? default,
+         TemperatureCelsius = s.Temperature!.Value,
+         ProgressPercent = s.ProgressPercent ?? 0,
+         Phase = s.Phase ?? "Surface"
+      }).ToList();
    }
 
    private static async Task<List<SpeedSample>> ReadSpeedSamplesAsync(DbCommand command)

@@ -534,6 +534,11 @@ public class DiskCardTestService
        => SaveSurfaceTestAsync(card, result, smartaData, borrowedSmartProvenance,
            persistSamplesInSession: true, cancellationToken);
 
+   internal static bool IsWriteSample(SurfaceTestSample sample, SurfaceTestOperation operation) =>
+      !string.IsNullOrWhiteSpace(sample.Phase)
+         ? sample.Phase.StartsWith("Write", StringComparison.OrdinalIgnoreCase)
+         : operation != SurfaceTestOperation.ReadOnly && sample.ProgressPercent <= 50d;
+
    /// <summary>
    /// Saves a surface test to the card. Legacy callers that keep samples in
    /// <c>TestRecord.SurfaceSamples</c> pass <paramref name="persistSamplesInSession"/> = false
@@ -574,12 +579,7 @@ public class DiskCardTestService
       var readOrdered = new List<SurfaceTestSample>();
       foreach (var sample in orderedSamples)
       {
-         bool isWrite;
-         if (!string.IsNullOrWhiteSpace(sample.Phase))
-            isWrite = sample.Phase.StartsWith("Write", StringComparison.OrdinalIgnoreCase);
-         else
-            isWrite = result.Operation != SurfaceTestOperation.ReadOnly && sample.ProgressPercent <= 50d;
-         (isWrite ? writeOrdered : readOrdered).Add(sample);
+         (IsWriteSample(sample, result.Operation) ? writeOrdered : readOrdered).Add(sample);
       }
 
       writeSamples = writeOrdered

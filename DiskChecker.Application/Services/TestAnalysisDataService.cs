@@ -50,22 +50,14 @@ public class TestAnalysisDataService : ITestAnalysisDataService
             catch (IOException) { /* Archive unavailable: fall back to SQLite. */ }
         }
 
-        var telemetryTask = archiveRead
-            ? Task.FromResult(new List<TestTelemetrySample>())
-            : _repository.GetTelemetrySamplesAsync(testSessionId);
-        var anomaliesTask = _repository.GetAnomalyEventsAsync(testSessionId);
-        var stallsTask = _repository.GetStallEventsAsync(testSessionId);
-        var seekTask = _repository.GetSeekSamplesAsync(testSessionId);
-        var temperaturesTask = _repository.GetTemperatureSampleSeriesAsync(testSessionId);
-        var speedSamplesTask = _repository.GetSpeedSampleSeriesAsync(testSessionId);
-
-        await Task.WhenAll(telemetryTask, anomaliesTask, stallsTask, seekTask, temperaturesTask, speedSamplesTask);
-
+        // Each repository call shares a DbContext. Await them in sequence so a
+        // server provider never sees overlapping operations on one connection.
         if (!archiveRead)
-        {
-            telemetry = telemetryTask.Result;
-        }
-        var temperatures = temperaturesTask.Result;
+            telemetry = await _repository.GetTelemetrySamplesAsync(testSessionId);
+        var anomalies = await _repository.GetAnomalyEventsAsync(testSessionId);
+        var stalls = await _repository.GetStallEventsAsync(testSessionId);
+        var seek = await _repository.GetSeekSamplesAsync(testSessionId);
+        var temperatures = await _repository.GetTemperatureSampleSeriesAsync(testSessionId);
 
         // Fallback: legacy owned speed samples (QuickRead/FullRead/FullWrite/SurfaceScan)
         // are stored in TestSessions_WriteSamples / TestSessions_ReadSamples, not in
@@ -73,7 +65,7 @@ public class TestAnalysisDataService : ITestAnalysisDataService
         // test types too.
         if (telemetry.Count == 0)
         {
-            var (writeSamples, readSamples) = speedSamplesTask.Result;
+            var (writeSamples, readSamples) = await _repository.GetSpeedSampleSeriesAsync(testSessionId);
             telemetry = ConvertLegacySpeedSamples(testSessionId, writeSamples, readSamples);
         }
 
@@ -88,9 +80,9 @@ public class TestAnalysisDataService : ITestAnalysisDataService
         {
             Session = session,
             TelemetrySamples = telemetry,
-            AnomalyEvents = anomaliesTask.Result,
-            StallEvents = stallsTask.Result,
-            SeekSamples = seekTask.Result,
+            AnomalyEvents = anomalies,
+            StallEvents = stalls,
+            SeekSamples = seek,
             TemperatureSamples = temperatures,
             SmartReport = BuildSmartAnalysisReport(session)
         };

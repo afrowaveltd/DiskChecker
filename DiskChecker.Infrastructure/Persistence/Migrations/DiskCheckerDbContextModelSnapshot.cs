@@ -1085,10 +1085,22 @@ namespace DiskChecker.Infrastructure.Persistence.Migrations
                     b.Property<long>("BytesProcessed")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long?>("ElapsedTicks")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("ErrorCount")
                         .HasColumnType("INTEGER");
 
                     b.Property<long>("OffsetBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Phase")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("ProgressPercent")
+                        .HasColumnType("REAL");
+
+                    b.Property<int?>("SequenceIndex")
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("Temperature")

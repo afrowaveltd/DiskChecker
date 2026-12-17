@@ -85,9 +85,11 @@ public class SurfaceTestPersistenceService
          : QualityGrade.F;
       var score = breakdown.Score;
 
+      // Match the exact session GUID. A disk and timestamp do not identify a run.
+      result.TestId ??= Guid.NewGuid().ToString();
       var testRecord = new TestRecord
       {
-         Id = Guid.NewGuid(),
+         Id = Guid.Parse(result.TestId),
          DriveId = driveRecord.Id,
          TestDate = testDate,
          TestType = SurfaceTestType,
@@ -107,12 +109,17 @@ public class SurfaceTestPersistenceService
          IsCompleted = result.CompletedAtUtc != default && result.ErrorCount == 0
       };
 
+   var sequence = 0;
    foreach(var sample in result.Samples)
    {
       testRecord.SurfaceSamples.Add(new SurfaceTestSampleRecord
       {
          Id = Guid.NewGuid(),
          TestId = testRecord.Id,
+         SequenceIndex = sequence++,
+         Phase = DiskCardTestService.IsWriteSample(sample, result.Operation) ? "Write" : "Read",
+         ProgressPercent = sample.ProgressPercent,
+         ElapsedTicks = sample.Elapsed?.Ticks,
          OffsetBytes = sample.OffsetBytes,
          BlockSizeBytes = sample.BlockSizeBytes,
          ThroughputMbps = sample.ThroughputMbps,

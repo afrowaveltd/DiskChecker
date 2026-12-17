@@ -36,8 +36,10 @@ public sealed class DatabaseSchemaInitializerTests
         }
     }
 
-    [Fact]
-    public async Task LegacyEnsureCreatedSqliteDatabaseIsBaselinedWithoutDataLoss()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LegacyEnsureCreatedSqliteDatabaseIsBaselinedWithoutDataLoss(bool alreadyHasChartColumns)
     {
         var ct = TestContext.Current.CancellationToken;
         string path = Path.Combine(Path.GetTempPath(), $"dc-migrate-legacy-{Guid.NewGuid():N}.db");
@@ -49,6 +51,15 @@ public sealed class DatabaseSchemaInitializerTests
             await using (var legacy = new DiskCheckerDbContext(options))
             {
                 await legacy.Database.EnsureCreatedAsync(ct);
+                if (!alreadyHasChartColumns)
+                {
+                    await legacy.Database.ExecuteSqlRawAsync("""
+                        ALTER TABLE SurfaceTestSamples DROP COLUMN ElapsedTicks;
+                        ALTER TABLE SurfaceTestSamples DROP COLUMN Phase;
+                        ALTER TABLE SurfaceTestSamples DROP COLUMN ProgressPercent;
+                        ALTER TABLE SurfaceTestSamples DROP COLUMN SequenceIndex;
+                        """, ct);
+                }
                 legacy.Drives.Add(new DriveRecord
                 {
                     Id = driveId, Path = "/dev/legacy", Name = "Legacy Disk",
@@ -63,6 +74,8 @@ public sealed class DatabaseSchemaInitializerTests
                 await DatabaseSchemaInitializer.InitializeAsync(upgraded, ct);
                 var applied = (await upgraded.Database.GetAppliedMigrationsAsync(ct)).ToList();
                 Assert.Contains(DatabaseSchemaInitializer.InitialMigrationId, applied);
+                Assert.Contains(DatabaseSchemaInitializer.ChartMigrationId, applied);
+                Assert.Empty(await upgraded.SurfaceTestSamples.AsNoTracking().ToListAsync(ct));
                 Assert.True(await upgraded.Drives.AnyAsync(d => d.Id == driveId, ct));
             }
         }

@@ -13,6 +13,7 @@ namespace DiskChecker.Infrastructure.Persistence;
 public static class DatabaseSchemaInitializer
 {
     public const string InitialMigrationId = "20261217100421_InitialCreate";
+    internal const string ChartMigrationId = "20261217145353_SurfaceChartMetadata";
     public const string ProductVersion = "10.0.9";
 
     public static void Initialize(DiskCheckerDbContext context) =>
@@ -53,7 +54,6 @@ public static class DatabaseSchemaInitializer
         {
             SchemaCompatibilityPatcher.Apply(context);
             await MarkInitialMigrationAppliedAsync(context, cancellationToken).ConfigureAwait(false);
-            return;
         }
 
         await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
@@ -97,9 +97,18 @@ public static class DatabaseSchemaInitializer
         await context.Database.ExecuteSqlRawAsync(
             "CREATE TABLE IF NOT EXISTS \"__EFMigrationsHistory\" (\"MigrationId\" TEXT NOT NULL CONSTRAINT \"PK___EFMigrationsHistory\" PRIMARY KEY, \"ProductVersion\" TEXT NOT NULL);",
             cancellationToken).ConfigureAwait(false);
+        // Newer EnsureCreated databases already have all four chart columns.
+        // Older databases run the additive migration on the same startup.
         await context.Database.ExecuteSqlRawAsync(
-            "INSERT OR IGNORE INTO \"__EFMigrationsHistory\" (\"MigrationId\", \"ProductVersion\") VALUES ({0}, {1});",
-            new object[] { InitialMigrationId, ProductVersion },
+            """
+            INSERT OR IGNORE INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+            SELECT {0}, {1}
+            UNION ALL
+            SELECT {2}, {1}
+            WHERE (SELECT COUNT(*) FROM pragma_table_info('SurfaceTestSamples')
+                   WHERE name IN ('ElapsedTicks', 'Phase', 'ProgressPercent', 'SequenceIndex')) = 4;
+            """,
+            new object[] { InitialMigrationId, ProductVersion, ChartMigrationId },
             cancellationToken).ConfigureAwait(false);
     }
 }

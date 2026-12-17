@@ -1108,11 +1108,23 @@ namespace DiskChecker.Infrastructure.Persistence.Migrations.PostgreSql
                     b.Property<long>("BytesProcessed")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("ElapsedTicks")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("ErrorCount")
                         .HasColumnType("integer");
 
                     b.Property<long>("OffsetBytes")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("Phase")
+                        .HasColumnType("text");
+
+                    b.Property<double?>("ProgressPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<int?>("SequenceIndex")
+                        .HasColumnType("integer");
 
                     b.Property<int?>("Temperature")
                         .HasColumnType("integer");

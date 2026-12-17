@@ -1108,11 +1108,23 @@ namespace DiskChecker.Infrastructure.Persistence.Migrations.SqlServer
                     b.Property<long>("BytesProcessed")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("ElapsedTicks")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("ErrorCount")
                         .HasColumnType("int");
 
                     b.Property<long>("OffsetBytes")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("Phase")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<double?>("ProgressPercent")
+                        .HasColumnType("float");
+
+                    b.Property<int?>("SequenceIndex")
+                        .HasColumnType("int");
 
                     b.Property<int?>("Temperature")
                         .HasColumnType("int");

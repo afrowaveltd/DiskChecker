@@ -337,7 +337,7 @@ public class LinuxDiskSanitizationService : IDiskSanitizationService
             {
                 var drives = await _diskDetection.GetDrivesAsync(cancellationToken);
                 return UnidentifiedTargetElimination.Validate(
-                    normalizedPath, diskSize, expectedTarget.Serial, drives);
+                    normalizedPath, expectedTarget.Capacity, expectedTarget.Serial, drives);
             }
             catch (OperationCanceledException)
             {
