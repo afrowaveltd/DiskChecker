@@ -18,6 +18,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
     private const int PhaseCount = 8;
 
     private CoreDriveInfo? _disk;
+    private PhysicalTargetIdentity? _confirmedTarget;
     private SmartaData? _baseline;
     private SmartaData? _final;
     private SanitizationResult? _sanitize1;
@@ -211,6 +212,10 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             return;
         }
 
+        // Bind the confirmed workflow to the disk identity shown to the user;
+        // every later destructive phase re-enumerates and fails closed on mismatch.
+        _confirmedTarget = PhysicalTargetIdentity.Capture(_disk);
+
         if (!context.Dialogs.Confirm(
                 "Potvrzení destruktivního testu",
                 $"Test nevratně přepíše disk:\n\n{_disk.Name}\n{_disk.Path}\n{TuiFormats.Capacity(_disk.TotalSize)}\n\n" +
@@ -353,6 +358,16 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
     }
 
+    private Task VerifyTargetAsync(TuiContext context, CancellationToken ct)
+    {
+        var expected = _confirmedTarget ?? throw new InvalidOperationException("Destructive target identity has not been confirmed.");
+        var path = _disk?.Path ?? throw new InvalidOperationException("Destructive target is unavailable.");
+        return context.UseScopedAsync(provider => new PhysicalTargetGuard(
+            provider.GetRequiredService<IDiskDetectionService>(),
+            provider.GetRequiredService<ISettingsService>(),
+            provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
+    }
+
     private async Task RunSanitizationPhaseAsync(
         TuiContext context,
         IDiskSanitizationService sanitization,
@@ -419,6 +434,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
 
         try
         {
+            await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
             var result = await Task.Run(
                 () => sanitization.SanitizeDiskAsync(
                     _disk.Path,
@@ -476,6 +492,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             return;
         }
 
+        await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
         state.SetPhaseState(phaseIndex, TuiPhaseState.Running, $"spouštím {type}");
         double phaseBase = phaseIndex * 100d / PhaseCount;
         double phaseSpan = 100d / PhaseCount;

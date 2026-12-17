@@ -183,6 +183,35 @@ public sealed class AbsoluteDestructiveScreenTests
     }
 
     [Fact]
+    public async Task ChangedDiskIdentityAbortsBeforeDestructiveSanitization()
+    {
+        var sanitization = new FakeSanitizationService();
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            sanitization,
+            new FakeSeekExecutor(),
+            out var detection);
+
+        var original = detection.Drives[0];
+        harness.Context.Selection.SelectedDisk = original;
+        // The selected/displayed disk was swapped for another unit at the same path
+        // before the workflow started; the fresh identity guard must refuse I/O.
+        detection.Drives[0] = FakeDiskDetectionService.Sample(
+            path: original.Path, name: original.Name, size: original.TotalSize);
+        detection.Drives[0].SerialNumber = "SWAPPED-FIXTURE-9999";
+
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, sanitization.SanitizeCalls);
+        Assert.Equal(0, sanitization.PartitionCalls);
+        Assert.Contains("refused", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task SanitizationFailureAbortsTheWorkflowButKeepsTheUi()
     {
         var sanitization = new FakeSanitizationService { ThrowOnSanitize = true };
