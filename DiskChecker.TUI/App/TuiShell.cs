@@ -217,9 +217,9 @@ public sealed class TuiShell
         var choices = Navigation
             .Select(item => new TuiChoice(item.Id, _context.L(item.Key)))
             .ToList();
-        choices.Add(new TuiChoice(TuiKeys.Exit, "🚪 Ukončit aplikaci"));
+        choices.Add(new TuiChoice(TuiKeys.Exit, "🚪 " + _context.L("Tui.Dashboard.Exit")));
 
-        var selected = _context.Io.Choose("Navigace", choices, pageSize: 20, allowCancel: true);
+        var selected = _context.Io.Choose(_context.L("Tui.Common.Menu"), choices, pageSize: 20, allowCancel: true);
         if (selected is null || selected == TuiKeys.Back)
         {
             return;

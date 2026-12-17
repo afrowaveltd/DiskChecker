@@ -80,6 +80,7 @@ public sealed class SettingsScreen : ITuiScreen
                 new(ActionDatabaseInfo, context.L("Tui.Settings.Action.DatabaseInfo")),
                 new(ActionDataBackup, context.L("Tui.Settings.Action.DataBackup")),
                 new(ActionTransfer, context.L("Tui.Settings.Action.Transfer")),
+                new(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")),
                 new(TuiKeys.Back, context.L("Common.Back")),
             };
 
@@ -145,6 +146,9 @@ public sealed class SettingsScreen : ITuiScreen
                 case ActionTransfer:
                     await ChooseTransferAsync(context, draft, cancellationToken).ConfigureAwait(false);
                     break;
+
+                case TuiKeys.MainMenu:
+                    return ScreenResult.Menu();
 
                 default:
                     return ScreenResult.Back();

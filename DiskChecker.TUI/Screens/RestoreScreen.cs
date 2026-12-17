@@ -50,9 +50,14 @@ public sealed class RestoreScreen : ITuiScreen
             }
 
             choices.Add(new TuiChoice(ActionManual, context.L("Tui.Restore.Manual")));
+            choices.Add(new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")));
             choices.Add(new TuiChoice(TuiKeys.Back, context.L("Common.Back")));
 
             string? choice = context.Io.Choose(context.L("Tui.Restore.SelectBackup"), choices, pageSize: 12);
+            if (choice == TuiKeys.MainMenu)
+            {
+                return ScreenResult.Menu();
+            }
             if (choice is null || choice == TuiKeys.Back)
             {
                 return ScreenResult.Back();

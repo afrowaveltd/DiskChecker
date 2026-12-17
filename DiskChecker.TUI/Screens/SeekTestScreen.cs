@@ -136,7 +136,7 @@ public sealed class SeekTestScreen : ITuiScreen
         }
 
         actions.Add(new TuiChoice("back", "↩ Zpět"));
-        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ Navigace"));
+        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")));
         return actions;
     }
 

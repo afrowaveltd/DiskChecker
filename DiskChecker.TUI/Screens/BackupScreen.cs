@@ -35,10 +35,14 @@ public sealed class BackupScreen : ITuiScreen
         if (disk is null)
         {
             context.Dialogs.Warning(context.L("Backup.Title"), context.L("Tui.Backup.NoDisk"));
-            context.Io.Choose(
+            var noDiskChoice = context.Io.Choose(
                 context.L("Common.Confirmation"),
-                new[] { new TuiChoice(TuiKeys.Back, context.L("Common.Back")) });
-            return ScreenResult.Back();
+                new[]
+                {
+                    new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")),
+                    new TuiChoice(TuiKeys.Back, context.L("Common.Back"))
+                });
+            return noDiskChoice == TuiKeys.MainMenu ? ScreenResult.Menu() : ScreenResult.Back();
         }
 
         var targets = TuiImageBackupService.GetWritableTargets(disk.Path);
@@ -57,6 +61,7 @@ public sealed class BackupScreen : ITuiScreen
                 new(ActionTarget, context.L("Tui.Backup.Action.Target"), targetRoot ?? context.L("Common.NotAvailable")),
                 new(ActionStart, context.L("Backup.StartButton")),
                 new(ActionRestore, context.L("Backup.RestoreButton")),
+                new(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")),
                 new(TuiKeys.Back, context.L("Common.Back")),
             };
 
@@ -85,6 +90,9 @@ public sealed class BackupScreen : ITuiScreen
 
                 case ActionRestore:
                     return ScreenResult.Navigate(ScreenIds.Restore);
+
+                case TuiKeys.MainMenu:
+                    return ScreenResult.Menu();
 
                 default:
                     return ScreenResult.Back();

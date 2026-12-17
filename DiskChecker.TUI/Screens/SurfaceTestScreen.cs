@@ -148,7 +148,7 @@ public sealed class SurfaceTestScreen : ITuiScreen
 
         actions.Add(new TuiChoice("refresh", "🔄 " + context.L("Common.Refresh")));
         actions.Add(new TuiChoice("back", "↩ Zpět"));
-        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ Navigace"));
+        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")));
         return actions;
     }
 
