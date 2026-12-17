@@ -1,6 +1,7 @@
 using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.TUI.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DiskChecker.TUI.Screens;
 
@@ -453,11 +454,16 @@ public sealed class SurfaceTestScreen : ITuiScreen
 
         await PersistSanitizationAsync(context, result, cancellationToken).ConfigureAwait(false);
 
-        if (result.Success && _lastSessionId.HasValue && _lastCertificatePdfSaved)
+        if (result.Success && _lastSessionId.HasValue && _lastCertificatePdfSaved && _disk != null)
         {
+            var expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
             var prepared = await PostTestPartitionPreparation.OfferAsync(
                 context, sanitization, _disk.Path, _disk.Name, cancellationToken,
-                DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk)).ConfigureAwait(false);
+                DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
+                (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                    provider.GetRequiredService<IDiskDetectionService>(),
+                    provider.GetRequiredService<ISettingsService>(),
+                    provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct))).ConfigureAwait(false);
             if (prepared?.Success == true)
                 _status += $" GPT / {prepared.FileSystem} (SCCM) vytvořen.";
             else if (prepared is { Success: false })

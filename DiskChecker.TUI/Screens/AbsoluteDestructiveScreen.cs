@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
+using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Services;
 using DiskChecker.TUI.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DiskChecker.TUI.Screens;
 
@@ -319,9 +321,14 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             await FinalizeAsync(context, startedAt, cancellationToken).ConfigureAwait(false);
             if (_certificate != null && _certificatePdfSaved && _disk != null)
             {
+                var expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
                 var prepared = await PostTestPartitionPreparation.OfferAsync(
                     context, sanitization, _disk.Path, _disk.Name, cancellationToken,
-                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk)).ConfigureAwait(false);
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
+                    (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                        provider.GetRequiredService<IDiskDetectionService>(),
+                        provider.GetRequiredService<ISettingsService>(),
+                        provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct))).ConfigureAwait(false);
                 if (prepared == null)
                 {
                     progress.SetPhaseState(7, TuiPhaseState.Skipped, "přeskočeno");
