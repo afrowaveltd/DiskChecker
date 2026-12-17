@@ -23,6 +23,7 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
     private readonly ConcurrentDictionary<string, (string Output, DateTime Timestamp)> _jsonCache = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _deviceLocks = new();
     private TimeSpan _cacheTtl = TimeSpan.FromMinutes(2); // Short TTL to detect disk swaps quickly
+    private TimeSpan _probeTimeout = TimeSpan.FromSeconds(15);
     private long _cacheHits;
     private long _cacheMisses;
 
@@ -62,6 +63,12 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
         {
             _logger.LogInformation("SMART cache TTL set to {Minutes} minutes", minutes);
         }
+        return Task.CompletedTask;
+    }
+
+    public Task SetProbeTimeoutSecondsAsync(int seconds, CancellationToken cancellationToken = default)
+    {
+        _probeTimeout = TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 600));
         return Task.CompletedTask;
     }
 
@@ -822,7 +829,9 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
                 
                 // Use a shorter timeout for retries
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutCts.CancelAfter(TimeSpan.FromSeconds(probeIndex == 0 ? 15 : 8));
+                timeoutCts.CancelAfter(probeIndex == 0
+                    ? _probeTimeout
+                    : TimeSpan.FromSeconds(Math.Min(8, _probeTimeout.TotalSeconds)));
                 
                 try
                 {

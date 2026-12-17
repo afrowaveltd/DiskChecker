@@ -203,6 +203,11 @@ public sealed class SettingsScreen : ITuiScreen
             await settings.SetSmartProbeTimeoutSecondsAsync(draft.SmartProbeTimeoutSeconds).ConfigureAwait(false);
             await settings.SetSmartProbeParallelismAsync(draft.SmartProbeParallelism).ConfigureAwait(false);
             await settings.SetUsbRecoveryRetryCountAsync(draft.UsbRecoveryRetryCount).ConfigureAwait(false);
+            if (context.GetRequiredService<ISmartaProvider>() is IAdvancedSmartaProvider advanced)
+            {
+                await advanced.SetCacheTtlMinutesAsync(draft.SmartCacheTtlMinutes).ConfigureAwait(false);
+                await advanced.SetProbeTimeoutSecondsAsync(draft.SmartProbeTimeoutSeconds).ConfigureAwait(false);
+            }
             await settings.SetDefaultExportPathAsync(draft.DefaultExportPath).ConfigureAwait(false);
             await settings.SetCertificatePathAsync(string.IsNullOrWhiteSpace(draft.CertificatePath) ? null : draft.CertificatePath).ConfigureAwait(false);
             await settings.SetAnalysisWorkspaceModeAsync(draft.WorkspaceMode).ConfigureAwait(false);
@@ -379,7 +384,6 @@ public sealed class SettingsScreen : ITuiScreen
         {
             new(ActionTtl, context.L("Settings.SmartCacheTTL")),
             new(ActionTimeout, context.L("Settings.SmartProbeTimeout")),
-            new(ActionParallelism, context.L("Settings.SmartProbeParallelism")),
             new(TuiKeys.Back, context.L("Common.Back")),
         };
 
@@ -391,9 +395,6 @@ public sealed class SettingsScreen : ITuiScreen
                 break;
             case ActionTimeout:
                 draft.SmartProbeTimeoutSeconds = AskInt(context, context.L("Settings.SmartProbeTimeout"), draft.SmartProbeTimeoutSeconds, 1, 600);
-                break;
-            case ActionParallelism:
-                draft.SmartProbeParallelism = AskInt(context, context.L("Settings.SmartProbeParallelism"), draft.SmartProbeParallelism, 0, 64);
                 break;
             default:
                 break;
@@ -663,7 +664,6 @@ public sealed class SettingsScreen : ITuiScreen
         Row(context.L("SettingsView.ConnectionString"), MaskConnectionString(draft));
         Row(context.L("Settings.SmartCacheTTL"), draft.SmartCacheTtlMinutes.ToString(CultureInfo.InvariantCulture));
         Row(context.L("Settings.SmartProbeTimeout"), draft.SmartProbeTimeoutSeconds.ToString(CultureInfo.InvariantCulture));
-        Row(context.L("Settings.SmartProbeParallelism"), draft.SmartProbeParallelism == 0 ? context.L("Settings.ParallelismAuto") : draft.SmartProbeParallelism.ToString(CultureInfo.InvariantCulture));
         Row(context.L("Settings.UsbRecoveryRetry"), draft.UsbRecoveryRetryCount.ToString(CultureInfo.InvariantCulture));
         Row(context.L("Settings.DefaultExportPath"), string.IsNullOrWhiteSpace(draft.DefaultExportPath) ? "—" : draft.DefaultExportPath);
         Row(context.L("Tui.Settings.CertificatePath"), string.IsNullOrWhiteSpace(draft.CertificatePath) ? "—" : draft.CertificatePath);

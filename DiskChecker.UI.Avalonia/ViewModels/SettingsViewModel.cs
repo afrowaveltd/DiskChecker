@@ -23,6 +23,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         private readonly ISettingsService _settingsService;
         private readonly IEmailSettingsService _emailSettingsService;
         private readonly IEmailSender _emailSender;
+        private readonly ISmartaProvider? _smartaProvider;
         private string _smtpHost = string.Empty;
         private int _smtpPort = 587;
         private bool _smtpUseTls = true;
@@ -165,8 +166,9 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         private int _smartProbeTimeoutSeconds;
         private int _smartProbeParallelismValue;
 
-        public SettingsViewModel(ISettingsService settingsService, IDialogService dialogService, IBackupService backupService, LocaleService localizationService, IDiskCacheService diskCacheService, INavigationService navigationService, IEmailSettingsService emailSettingsService, IEmailSender emailSender)
+        public SettingsViewModel(ISettingsService settingsService, IDialogService dialogService, IBackupService backupService, LocaleService localizationService, IDiskCacheService diskCacheService, INavigationService navigationService, IEmailSettingsService emailSettingsService, IEmailSender emailSender, ISmartaProvider? smartaProvider = null)
         {
+            _smartaProvider = smartaProvider;
             _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
             _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
             _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
@@ -639,6 +641,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 await _settingsService.SetSmartCacheTtlMinutesAsync(SmartCacheTtlMinutes);
                 await _settingsService.SetSmartProbeTimeoutSecondsAsync(SmartProbeTimeoutSeconds);
                 await _settingsService.SetSmartProbeParallelismAsync(SmartProbeParallelism);
+                await ApplySmartRuntimeSettingsAsync();
                 if (!string.IsNullOrWhiteSpace(Language) &&
                     !string.Equals(_localizationService.CurrentLocale, Language, StringComparison.OrdinalIgnoreCase))
                     _localizationService.SetLocale(Language);
@@ -690,6 +693,14 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
         }
 
+        private async Task ApplySmartRuntimeSettingsAsync()
+        {
+            if (_smartaProvider is not IAdvancedSmartaProvider advanced)
+                return;
+            await advanced.SetCacheTtlMinutesAsync(SmartCacheTtlMinutes);
+            await advanced.SetProbeTimeoutSecondsAsync(SmartProbeTimeoutSeconds);
+        }
+
         private async Task ResetSettingsAsync()
         {
             try
@@ -708,6 +719,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     // service and are intentionally preserved.
                     await _settingsService.ResetToDefaultsAsync();
                     await LoadSettingsAsync();
+                    await ApplySmartRuntimeSettingsAsync();
 
                     StatusMessage = L.Get("Settings.ResetDone");
                 }

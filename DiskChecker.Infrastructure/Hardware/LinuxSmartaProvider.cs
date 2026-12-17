@@ -17,6 +17,7 @@ public class LinuxSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
     private readonly ConcurrentDictionary<string, (string Output, DateTime Timestamp)> _jsonCache = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _deviceLocks = new();
     private TimeSpan _cacheTtl = TimeSpan.FromMinutes(2); // Short TTL to detect disk swaps quickly
+    private TimeSpan _probeTimeout = TimeSpan.FromSeconds(15);
     private long _cacheHits;
     private long _cacheMisses;
 
@@ -50,6 +51,12 @@ public class LinuxSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
         {
             _logger.LogInformation("SMART cache TTL set to {Minutes} minutes", minutes);
         }
+        return Task.CompletedTask;
+    }
+
+    public Task SetProbeTimeoutSecondsAsync(int seconds, CancellationToken cancellationToken = default)
+    {
+        _probeTimeout = TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 600));
         return Task.CompletedTask;
     }
 
@@ -840,7 +847,7 @@ public class LinuxSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
         // Wait for the process to exit with a timeout to prevent hanging on unresponsive disks.
         // smartctl can hang indefinitely on some disks that don't respond to SMART queries.
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+        timeoutCts.CancelAfter(_probeTimeout);
 
         try
         {

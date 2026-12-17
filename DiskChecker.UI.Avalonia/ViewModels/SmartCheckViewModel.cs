@@ -1091,6 +1091,10 @@ public string SelectedTestType
         {
             // persist
             await _settingsService.SetSmartProbeTimeoutSecondsAsync(seconds);
+            if (_smartaProvider is IAdvancedSmartaProvider advanced)
+            {
+                await advanced.SetProbeTimeoutSecondsAsync(seconds);
+            }
             SmartCacheInfo = L.Get("SmartCheck.Ui.ProbeTimeoutSet", seconds);
         }
         else

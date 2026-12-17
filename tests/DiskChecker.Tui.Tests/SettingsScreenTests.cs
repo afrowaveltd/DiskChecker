@@ -107,6 +107,33 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
+    public async Task SmartProbeSettingsAreAppliedToProviderOnSave()
+    {
+        using var harness = TestHarness.Create();
+        var settings = harness.GetRequiredService<ISettingsService>();
+        var provider = harness.GetRequiredService<ISmartaProvider>();
+
+        harness.Io.EnqueueChoice(SettingsScreen.ActionSmart);
+        harness.Io.EnqueueChoice(SettingsScreen.ActionTtl);
+        harness.Io.EnqueueAsk("42");
+        harness.Io.EnqueueChoice(SettingsScreen.ActionSmart);
+        harness.Io.EnqueueChoice(SettingsScreen.ActionTimeout);
+        harness.Io.EnqueueAsk("33");
+        harness.Io.EnqueueChoice(SettingsScreen.ActionSave);
+        harness.Io.EnqueueChoice(TuiKeys.Back);
+
+        await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        var ttlField = provider.GetType().GetField("_cacheTtl", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var timeoutField = provider.GetType().GetField("_probeTimeout", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(ttlField);
+        Assert.NotNull(timeoutField);
+        Assert.Equal(TimeSpan.FromMinutes(42), (TimeSpan)ttlField!.GetValue(provider)!);
+        Assert.Equal(TimeSpan.FromSeconds(33), (TimeSpan)timeoutField!.GetValue(provider)!);
+        Assert.Equal(33, await settings.GetSmartProbeTimeoutSecondsAsync());
+    }
+
+    [Fact]
     public async Task WorkspaceModeCanBeChanged()
     {
         using var harness = TestHarness.Create();

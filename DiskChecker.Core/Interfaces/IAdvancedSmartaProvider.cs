@@ -17,6 +17,9 @@ namespace DiskChecker.Core.Interfaces
         Task<bool> StartSelfTestAsync(string devicePath, SmartaSelfTestType testType, CancellationToken cancellationToken = default);
         // Runtime configuration
         Task SetCacheTtlMinutesAsync(int minutes, CancellationToken cancellationToken = default);
+        /// <summary>Sets the per-probe smartctl timeout in seconds (clamped by providers).</summary>
+        Task SetProbeTimeoutSecondsAsync(int seconds, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
         // Cache management and telemetry
         Task ClearSmartCacheAsync(CancellationToken cancellationToken = default);
         Task RemoveSmartCacheForDeviceAsync(string devicePath, CancellationToken cancellationToken = default);

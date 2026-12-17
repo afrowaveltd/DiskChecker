@@ -209,14 +209,26 @@ public static class TuiHost
     {
         if (OperatingSystem.IsLinux())
         {
-            services.AddSingleton<ISmartaProvider, LinuxSmartaProvider>();
+            services.AddSingleton<ISmartaProvider>(provider =>
+            {
+                var smarta = new LinuxSmartaProvider(provider.GetService<ILogger<LinuxSmartaProvider>>());
+                SmartProviderSettings.ApplyPersisted(smarta, provider.GetRequiredService<ISettingsService>());
+                return smarta;
+            });
             services.AddSingleton<IDiskDetectionService>(provider =>
                 new LinuxDiskDetectionService(provider.GetRequiredService<ISmartaProvider>()));
             services.AddSingleton<IDiskSanitizationService, LinuxDiskSanitizationService>();
             return;
         }
 
-        services.AddSingleton<ISmartaProvider, WindowsSmartaProvider>();
+        services.AddSingleton<ISmartaProvider>(provider =>
+        {
+            var options = provider.GetService<Microsoft.Extensions.Options.IOptions<SmartaCacheOptions>>()
+                ?? Microsoft.Extensions.Options.Options.Create(new SmartaCacheOptions());
+            var smarta = new WindowsSmartaProvider(provider.GetService<ILogger<WindowsSmartaProvider>>(), options);
+            SmartProviderSettings.ApplyPersisted(smarta, provider.GetRequiredService<ISettingsService>());
+            return smarta;
+        });
         services.AddSingleton<IDiskDetectionService>(provider =>
             new DiskDetectionService(provider.GetRequiredService<ISmartaProvider>()));
         services.AddSingleton<IDiskSanitizationService, WindowsDiskSanitizationService>();
