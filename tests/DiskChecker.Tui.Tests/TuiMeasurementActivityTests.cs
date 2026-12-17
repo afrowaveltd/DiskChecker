@@ -37,6 +37,56 @@ public sealed class TuiMeasurementActivityTests
     }
 
     [Fact]
+    public void TrackerAccumulatesBoundedLiveSeriesAndClearsOnComplete()
+    {
+        TuiMeasurementActivityTracker.Complete();
+        try
+        {
+            TuiMeasurementActivityTracker.Start("Surface", "Synthetic SSD");
+            TuiMeasurementActivityTracker.Report(10, phase: "Read", throughputMbps: 100, latencyMs: 5);
+            TuiMeasurementActivityTracker.Report(20, phase: "Read", throughputMbps: null, latencyMs: 10);
+
+            var (throughput, latency) = TuiMeasurementActivityTracker.GetSeriesSnapshots();
+            Assert.Equal(new double?[] { 100, null }, throughput);
+            Assert.Equal(new double?[] { 5, 10 }, latency);
+
+            TuiMeasurementActivityTracker.Complete();
+            var cleared = TuiMeasurementActivityTracker.GetSeriesSnapshots();
+            Assert.Empty(cleared.Throughput);
+            Assert.Empty(cleared.Latency);
+        }
+        finally
+        {
+            TuiMeasurementActivityTracker.Complete();
+        }
+    }
+
+    [Fact]
+    public void DashboardLiveChartsShowRealSamplesMissingGapsAndHonestIdleState()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var snapshot = new TuiMeasurementActivitySnapshot(
+            "Surface", "Synthetic SSD", 42.5, "Read", 150.0, 12.3, null);
+
+        var idle = TuiDashboardModel.FormatActivityCharts(null,
+            Array.Empty<double?>(), Array.Empty<double?>(), harness.Context, 60, unicode: true);
+        Assert.Contains("Live chart: no active measurement", idle);
+
+        var unicode = TuiDashboardModel.FormatActivityCharts(snapshot,
+            new double?[] { 100, null, 120 }, new double?[] { 8, 10, 12 }, harness.Context, 60, unicode: true);
+        Assert.Contains("Throughput:", unicode);
+        Assert.Contains("Latency:", unicode);
+        Assert.Contains(" ", unicode); // null/missing sample stays a real gap
+        Assert.DoesNotContain("[[", unicode);
+
+        var ascii = TuiDashboardModel.FormatActivityCharts(snapshot,
+            new double?[] { 100, 110, 120 }, Array.Empty<double?>(), harness.Context, 60, unicode: false);
+        Assert.Contains("Throughput:", ascii);
+        Assert.Contains("Latency: N/A", ascii);
+        Assert.DoesNotContain("▁", ascii);
+    }
+
+    [Fact]
     public void DashboardActivityShowsIdleWithoutMeasurement()
     {
         using var harness = TestHarness.Create(language: "en");

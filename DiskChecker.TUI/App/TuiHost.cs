@@ -209,14 +209,14 @@ public static class TuiHost
     {
         if (OperatingSystem.IsLinux())
         {
-            services.AddTransient<ISmartaProvider, LinuxSmartaProvider>();
+            services.AddSingleton<ISmartaProvider, LinuxSmartaProvider>();
             services.AddSingleton<IDiskDetectionService>(provider =>
                 new LinuxDiskDetectionService(provider.GetRequiredService<ISmartaProvider>()));
             services.AddSingleton<IDiskSanitizationService, LinuxDiskSanitizationService>();
             return;
         }
 
-        services.AddTransient<ISmartaProvider, WindowsSmartaProvider>();
+        services.AddSingleton<ISmartaProvider, WindowsSmartaProvider>();
         services.AddSingleton<IDiskDetectionService>(provider =>
             new DiskDetectionService(provider.GetRequiredService<ISmartaProvider>()));
         services.AddSingleton<IDiskSanitizationService, WindowsDiskSanitizationService>();

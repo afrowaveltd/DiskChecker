@@ -19,11 +19,15 @@ public static class TuiMeasurementActivityTracker
 {
     private static readonly object Gate = new();
     private static TuiMeasurementActivitySnapshot? _current;
+    private static readonly TuiLiveSeries ThroughputSeries = new(120);
+    private static readonly TuiLiveSeries LatencySeries = new(120);
 
     public static void Start(string testType, string diskModel)
     {
         lock (Gate)
         {
+            ThroughputSeries.Clear();
+            LatencySeries.Clear();
             _current = new TuiMeasurementActivitySnapshot(
                 testType ?? string.Empty, diskModel ?? string.Empty, null, null, null, null, null);
         }
@@ -47,6 +51,9 @@ public static class TuiMeasurementActivityTracker
                 LatencyMs = latencyMs,
                 Eta = eta
             };
+            // Bounded O(1) appends; missing values stay null so the chart shows real gaps.
+            ThroughputSeries.Add(throughputMbps);
+            LatencySeries.Add(latencyMs);
         }
     }
 
@@ -55,8 +62,14 @@ public static class TuiMeasurementActivityTracker
         lock (Gate)
         {
             _current = null;
+            ThroughputSeries.Clear();
+            LatencySeries.Clear();
         }
     }
+
+    /// <summary>Immutable chronological snapshots for the dashboard live charts.</summary>
+    public static (IReadOnlyList<double?> Throughput, IReadOnlyList<double?> Latency) GetSeriesSnapshots(int maxPoints = 0) =>
+        (ThroughputSeries.Snapshot(maxPoints), LatencySeries.Snapshot(maxPoints));
 
     public static TuiMeasurementActivitySnapshot? Current
     {

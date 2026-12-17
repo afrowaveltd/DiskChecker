@@ -4176,5 +4176,8 @@
   "Settings.ChartPreview": "معاينة حية للنمط",
   "SmartCheck.Status.LoadingAttributes": "جارٍ تحميل سمات SMART...",
   "SmartCheck.Status.LoadingSelfTestLog": "جارٍ تحميل سجل الاختبار الذاتي...",
-  "SmartCheck.Ui.LoadingSmartPanel": "جارٍ تحميل بيانات SMART…"
+  "SmartCheck.Ui.LoadingSmartPanel": "جارٍ تحميل بيانات SMART…",
+  "Tui.Dashboard.Activity.ChartThroughput": "السرعة: {0}",
+  "Tui.Dashboard.Activity.ChartLatency": "الاستجابة: {0}",
+  "Tui.Dashboard.Activity.ChartIdle": "الرسم الحي: لا يوجد قياس نشط"
 }

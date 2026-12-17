@@ -4176,5 +4176,8 @@
   "Settings.ChartPreview": "Živý náhled stylu",
   "SmartCheck.Status.LoadingAttributes": "Načítám SMART atributy...",
   "SmartCheck.Status.LoadingSelfTestLog": "Načítám self-test log...",
-  "SmartCheck.Ui.LoadingSmartPanel": "Načítám SMART data…"
+  "SmartCheck.Ui.LoadingSmartPanel": "Načítám SMART data…",
+  "Tui.Dashboard.Activity.ChartThroughput": "Rychlost: {0}",
+  "Tui.Dashboard.Activity.ChartLatency": "Latence: {0}",
+  "Tui.Dashboard.Activity.ChartIdle": "Živý graf: žádné aktivní měření"
 }

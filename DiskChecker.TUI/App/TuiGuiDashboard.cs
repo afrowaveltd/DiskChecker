@@ -248,6 +248,28 @@ public static class TuiDashboardModel
     /// Formats the selected disk's real detected metadata. Unknown values are shown as N/A;
     /// no temperature, speed or SMART health is invented when unavailable.
     /// </summary>
+    /// <summary>Formats the live throughput/latency sparklines from bounded real series.</summary>
+    public static string FormatActivityCharts(
+        TuiMeasurementActivitySnapshot? activity,
+        IReadOnlyList<double?> throughput,
+        IReadOnlyList<double?> latency,
+        TuiContext context,
+        int width,
+        bool unicode)
+    {
+        if (activity == null)
+            return context.L("Tui.Dashboard.Activity.ChartIdle");
+        int chartWidth = Math.Clamp(width - 14, 8, 80);
+        string throughputText = throughput.Count > 0 && throughput.Any(v => v.HasValue)
+            ? TuiSparkline.Render(throughput, chartWidth, unicode)
+            : "N/A";
+        string latencyText = latency.Count > 0 && latency.Any(v => v.HasValue)
+            ? TuiSparkline.Render(latency, chartWidth, unicode)
+            : "N/A";
+        return context.L("Tui.Dashboard.Activity.ChartThroughput", throughputText) + Environment.NewLine +
+               context.L("Tui.Dashboard.Activity.ChartLatency", latencyText);
+    }
+
     public static string FormatDetail(CoreDriveInfo? drive, TuiContext context, SmartaData? smart = null, bool unicode = true)
     {
         if (drive == null)
@@ -430,13 +452,13 @@ public static class TuiGuiDashboard
         {
             X = 0, Y = 0,
             Width = Dim.Fill(),
-            Height = Dim.Percent(45),
+            Height = Dim.Percent(40),
             CanFocus = true
         };
         var currentDrives = state.Drives;
         var detail = new Label
         {
-            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(46),
+            X = 0, Y = Pos.Bottom(diskList), Width = Dim.Fill(), Height = Dim.Percent(43),
             Text = TuiDashboardModel.FormatDetail(
                 state.Drives.Count == 0 ? null : state.Drives[0], context,
                 unicode: TuiThemeManager.SupportsUnicode)
@@ -445,6 +467,13 @@ public static class TuiGuiDashboard
         {
             X = 0, Y = Pos.Bottom(detail), Width = Dim.Fill(), Height = 1,
             Text = TuiDashboardModel.FormatActivity(TuiMeasurementActivityTracker.Current, context)
+        };
+        var (initialThroughput, initialLatency) = TuiMeasurementActivityTracker.GetSeriesSnapshots();
+        var chartLabel = new Label
+        {
+            X = 0, Y = Pos.Bottom(activityLabel), Width = Dim.Fill(), Height = 2,
+            Text = TuiDashboardModel.FormatActivityCharts(TuiMeasurementActivityTracker.Current,
+                initialThroughput, initialLatency, context, Math.Max(20, context.Io.Width - 2), TuiThemeManager.SupportsUnicode)
         };
         var smartGeneration = 0;
         CancellationTokenSource? smartCts = null;
@@ -509,9 +538,14 @@ public static class TuiGuiDashboard
         contentBody.Add(diskList);
         contentBody.Add(detail);
         contentBody.Add(activityLabel);
+        contentBody.Add(chartLabel);
         app.AddTimeout(TimeSpan.FromSeconds(1), () =>
         {
             activityLabel.Text = TuiDashboardModel.FormatActivity(TuiMeasurementActivityTracker.Current, context);
+            var (throughput, latency) = TuiMeasurementActivityTracker.GetSeriesSnapshots();
+            int width = contentBody.Viewport.Width > 0 ? contentBody.Viewport.Width : Math.Max(20, context.Io.Width - 2);
+            chartLabel.Text = TuiDashboardModel.FormatActivityCharts(TuiMeasurementActivityTracker.Current,
+                throughput, latency, context, width, TuiThemeManager.SupportsUnicode);
             return true;
         });
 

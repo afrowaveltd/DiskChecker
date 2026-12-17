@@ -4176,5 +4176,8 @@
   "Settings.ChartPreview": "Live style preview",
   "SmartCheck.Status.LoadingAttributes": "Loading SMART attributes...",
   "SmartCheck.Status.LoadingSelfTestLog": "Loading self-test log...",
-  "SmartCheck.Ui.LoadingSmartPanel": "Loading SMART data…"
+  "SmartCheck.Ui.LoadingSmartPanel": "Loading SMART data…",
+  "Tui.Dashboard.Activity.ChartThroughput": "Throughput: {0}",
+  "Tui.Dashboard.Activity.ChartLatency": "Latency: {0}",
+  "Tui.Dashboard.Activity.ChartIdle": "Live chart: no active measurement"
 }
