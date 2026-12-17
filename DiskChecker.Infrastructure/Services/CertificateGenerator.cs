@@ -64,7 +64,11 @@ public partial class CertificateGenerator : ICertificateGenerator
                 return customPath;
         }
 
-        return GetDefaultCertificateBasePath();
+        // A fresh user profile has no DiskChecker folder yet. Only create the
+        // application-owned default. Explicit destinations must already exist.
+        var defaultPath = GetDefaultCertificateBasePath();
+        Directory.CreateDirectory(defaultPath);
+        return defaultPath;
     }
 
     private static string GetDefaultCertificateBasePath()
@@ -350,6 +354,15 @@ public partial class CertificateGenerator : ICertificateGenerator
     {
         ArgumentNullException.ThrowIfNull(certificate);
 
+        // Reject unrelated measurements before assigning a number or touching the output folder.
+        if (certificate.PairedCertificate is { } paired &&
+            (paired.DiskCardId != certificate.DiskCardId ||
+             paired.TestSessionId == certificate.TestSessionId))
+        {
+            throw new InvalidOperationException(
+                "Combined certificate requires two distinct sessions belonging to the same disk.");
+        }
+
         if (string.IsNullOrWhiteSpace(certificate.CertificateNumber))
             certificate.CertificateNumber = $"TMP-{DateTime.UtcNow:yyyyMMddHHmmss}";
 
@@ -374,16 +387,6 @@ public partial class CertificateGenerator : ICertificateGenerator
         } while (File.Exists(Path.Combine(certificatesDirectory, fileName)));
 
         var filePath = Path.Combine(certificatesDirectory, fileName);
-
-        // Single A4 page with real searchable/selectable text and vector charts.
-        // Combined certificates keep two independently graded tests on that page.
-        if (certificate.PairedCertificate is { } paired &&
-            (paired.DiskCardId != certificate.DiskCardId ||
-             paired.TestSessionId == certificate.TestSessionId))
-        {
-            throw new InvalidOperationException(
-                "Combined certificate requires two distinct sessions belonging to the same disk.");
-        }
 
         var report = await ResolveReportTextAsync();
         byte[] pdfBytes = await Task.Run(() => CertificatePdfPageRenderer.CreatePdf(certificate, report));

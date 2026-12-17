@@ -54,7 +54,7 @@ public sealed class BackupCredentialScrubTests
         try
         {
             var active = Path.Combine(folder, "active.db");
-            var settings = new SettingsService(folder);
+            var settings = new SettingsService(folder, new TestSecretProtector());
             await settings.SetDatabaseStorageSettingsAsync(new DatabaseStorageSettings
             {
                 Provider = DatabaseProviderKind.PostgreSql,

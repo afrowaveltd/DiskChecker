@@ -1,10 +1,8 @@
 using System;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using DiskChecker.Application.Services;
-using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using Xunit;
 
@@ -12,48 +10,6 @@ namespace DiskChecker.Tests;
 
 public sealed class SettingsSecretStorageTests
 {
-    private sealed class TestSecretProtector : ISecretProtector
-    {
-        public bool Available { get; set; } = true;
-        public bool CorruptResolve { get; set; }
-        public string BackendName => "test";
-        public bool IsAvailable(out string? unavailableReason)
-        {
-            unavailableReason = Available ? null : "Systémové úložiště test není dostupné.";
-            return Available;
-        }
-
-        public SecretProtectionResult Protect(string? plaintext, string scope)
-        {
-            if (string.IsNullOrEmpty(plaintext)) return new SecretProtectionResult(true, string.Empty, null);
-            if (!Available) return new SecretProtectionResult(false, null, "Systémové úložiště test není dostupné; nainstalujte/odemkněte klíčenku.");
-            return new SecretProtectionResult(true,
-                "keyring:v1:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(plaintext)), null);
-        }
-
-        public SecretResolutionResult Resolve(string? storedValue, string scope)
-        {
-            if (string.IsNullOrEmpty(storedValue)) return new SecretResolutionResult(true, string.Empty, false, null);
-            if (storedValue.StartsWith("keyring:v1:", StringComparison.Ordinal))
-            {
-                if (CorruptResolve || !Available)
-                    return new SecretResolutionResult(false, null, false, "Chráněný řetězec nelze dešifrovat.");
-                try
-                {
-                    return new SecretResolutionResult(true,
-                        Encoding.UTF8.GetString(Convert.FromBase64String(storedValue["keyring:v1:".Length..])), false, null);
-                }
-                catch (FormatException)
-                {
-                    return new SecretResolutionResult(false, null, false, "Chráněný řetězec je poškozený.");
-                }
-            }
-            return new SecretResolutionResult(true, storedValue, true, null);
-        }
-
-        public bool Delete(string? protectedValue) => true;
-    }
-
     private static string ReadStoredConnection(string folder) =>
         JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "settings.json")))
             .RootElement.GetProperty("DatabaseConnectionString").GetString()!;
