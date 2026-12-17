@@ -624,6 +624,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             throw new InvalidOperationException(context.L("Tui.SafeDestructive.Error.NoDisk"));
         }
+        if (_backup is null || !_backup.Verified || string.IsNullOrWhiteSpace(_backup.Sha256))
+        {
+            throw new InvalidOperationException(context.L("SafeDestructive.Error.BackupNotVerified"));
+        }
 
         state.SetPhaseState(PhaseTest, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.Test"));
         state.Phase = context.L("Tui.SafeDestructive.Phase.Test");

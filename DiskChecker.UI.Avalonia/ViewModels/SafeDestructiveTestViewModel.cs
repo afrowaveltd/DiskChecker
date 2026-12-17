@@ -1507,6 +1507,10 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       if(_backupImagePath == null || !File.Exists(_backupImagePath))
          throw new InvalidOperationException(T("SafeDestructive.Error.BackupNotFound", "Záloha nebyla nalezena."));
 
+      // Never write an image back onto the target unless the verified checksum
+      // still matches right now (also protects emergency restore after long runs).
+      await VerifyBackupImageBeforeRestoreAsync(ct);
+
       RestoreImagePath = _backupImagePath;
       Log(Tf("SafeDestructive.Log.RestoreSource", "Obnova ← {0}", _backupImagePath));
 
@@ -2172,6 +2176,24 @@ public partial class SafeDestructiveTestViewModel : ViewModelBase, INavigableVie
       _backupVerified = true;
       BackupVerificationText = T("SafeDestructive.BackupVerify.Verified", "✅ Záloha ověřena");
       Log(Tf("SafeDestructive.BackupVerify.LogVerified", "✅ Záloha ověřena SHA-256: {0}", actual));
+   }
+
+   private async Task VerifyBackupImageBeforeRestoreAsync(CancellationToken ct)
+   {
+      if(!_backupVerified || string.IsNullOrWhiteSpace(_backupSha256))
+         throw new InvalidOperationException(T("SafeDestructive.RestoreVerify.MissingChecksum", "Nelze ověřit obnovu — chybí kontrolní součet zálohy."));
+      if(string.IsNullOrWhiteSpace(_backupImagePath) || !File.Exists(_backupImagePath))
+         throw new InvalidOperationException(T("SafeDestructive.Error.BackupNotFound", "Záloha nebyla nalezena."));
+
+      var info = new FileInfo(_backupImagePath);
+      if(info.Length < _backupDataStartOffset + _backupTotalBytes)
+         throw new InvalidOperationException(T("SafeDestructive.RestoreVerify.BackupChanged", "Ověření zálohy před obnovou selhalo – soubor zálohy se změnil nebo je poškozený. Obnova nebude spuštěna."));
+
+      StatusMessage = T("SafeDestructive.RestoreVerify.RecheckingBackup", "Znovu ověřuji záložní obraz před obnovou...");
+      var actual = await ComputeFileRegionSha256Async(_backupImagePath, _backupDataStartOffset, _backupTotalBytes, ct);
+      if(!string.Equals(actual, _backupSha256, StringComparison.OrdinalIgnoreCase))
+         throw new InvalidOperationException(T("SafeDestructive.RestoreVerify.BackupChanged", "Ověření zálohy před obnovou selhalo – soubor zálohy se změnil nebo je poškozený. Obnova nebude spuštěna."));
+      Log(Tf("SafeDestructive.RestoreVerify.LogBackupRechecked", "✅ Záložní obraz před obnovou znovu ověřen SHA-256: {0}", actual));
    }
 
    private async Task VerifyRestoredDiskAsync(CancellationToken ct)

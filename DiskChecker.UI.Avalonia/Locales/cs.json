@@ -4180,5 +4180,8 @@
   "Tui.Dashboard.Activity.ChartThroughput": "Rychlost: {0}",
   "Tui.Dashboard.Activity.ChartLatency": "Latence: {0}",
   "Tui.Dashboard.Activity.ChartIdle": "Živý graf: žádné aktivní měření",
-  "Tui.SafeDestructive.Error.BackupChanged": "Ověřená záloha se změnila nebo je poškozená – obnova nebude spuštěna."
+  "Tui.SafeDestructive.Error.BackupChanged": "Ověřená záloha se změnila nebo je poškozená – obnova nebude spuštěna.",
+  "SafeDestructive.RestoreVerify.BackupChanged": "Ověření zálohy před obnovou selhalo – soubor zálohy se změnil nebo je poškozený. Obnova nebude spuštěna.",
+  "SafeDestructive.RestoreVerify.RecheckingBackup": "Znovu ověřuji záložní obraz před obnovou...",
+  "SafeDestructive.RestoreVerify.LogBackupRechecked": "✅ Záložní obraz před obnovou znovu ověřen SHA-256: {0}"
 }
