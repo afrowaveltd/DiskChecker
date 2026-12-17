@@ -4173,5 +4173,8 @@
   "Gauge.DefaultSubtitle": "Current test telemetry",
   "Gauge.DefaultStatus": "Ready",
   "Report.Status.DeletedUi": "Test deleted successfully",
-  "Settings.ChartPreview": "Live style preview"
+  "Settings.ChartPreview": "Live style preview",
+  "SmartCheck.Status.LoadingAttributes": "Loading SMART attributes...",
+  "SmartCheck.Status.LoadingSelfTestLog": "Loading self-test log...",
+  "SmartCheck.Ui.LoadingSmartPanel": "Loading SMART data…"
 }

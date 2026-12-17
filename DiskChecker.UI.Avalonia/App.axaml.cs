@@ -354,7 +354,7 @@ public partial class App : global::Avalonia.Application
                 var smartaProvider = sp.GetRequiredService<ISmartaProvider>();
                 return new LinuxDiskDetectionService(smartaProvider);
             });
-            services.AddTransient<ISmartaProvider, LinuxSmartaProvider>();
+            services.AddSingleton<ISmartaProvider, LinuxSmartaProvider>();
             services.AddSingleton<IDiskSanitizationService, LinuxDiskSanitizationService>();
         }
         else
@@ -364,7 +364,7 @@ public partial class App : global::Avalonia.Application
                 var smartaProvider = sp.GetRequiredService<ISmartaProvider>();
                 return new DiskDetectionService(smartaProvider);
             });
-            services.AddTransient<ISmartaProvider, WindowsSmartaProvider>();
+            services.AddSingleton<ISmartaProvider, WindowsSmartaProvider>();
             services.AddSingleton<IDiskSanitizationService, WindowsDiskSanitizationService>();
         }
         

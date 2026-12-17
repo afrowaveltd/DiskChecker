@@ -27,7 +27,7 @@ public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, I
 {
     // SMART polling and its start/refresh operations must not lose their view.
     // A drive self-test explicitly started without polling runs independently.
-    public bool IsNavigationBlocked => IsChecking || IsSelfTestRunning;
+    public bool IsNavigationBlocked => IsSelfTestRunning || (IsChecking && !IsLoadingSmartData);
 
     private readonly ISmartaProvider _smartaProvider;
     private readonly IDiskDetectionService _diskDetectionService;
@@ -55,6 +55,9 @@ public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, I
     private string _smartCacheInfo = string.Empty;
     private string _smartCacheStats = string.Empty;
     private CancellationTokenSource? _loadSmartDataCts;
+    private int _smartLoadGeneration;
+    private bool _isLoadingSmartData;
+    private static readonly ConcurrentDictionary<string, (string Text, DateTime Timestamp)> RawOutputCache = new();
 
     public SmartCheckViewModel(
         ISmartaProvider smartaProvider, 
@@ -165,6 +168,16 @@ public partial class SmartCheckViewModel : ViewModelBase, INavigableViewModel, I
     {
         get => _isLoading;
         set => SetProperty(ref _isLoading, value);
+    }
+
+    public bool IsLoadingSmartData
+    {
+        get => _isLoadingSmartData;
+        set
+        {
+            if (SetProperty(ref _isLoadingSmartData, value))
+                OnPropertyChanged(nameof(IsNavigationBlocked));
+        }
     }
 
     public string StatusMessage
@@ -372,12 +385,15 @@ public string SelectedTestType
     public string PowerCycles => CurrentSmartData?.PowerCycleCount > 0 
         ? $"{CurrentSmartData.PowerCycleCount:N0}" : "-";
     
-    public string ReallocatedSectors => CurrentSmartData?.ReallocatedSectorCount > 0 
-        ? $"{CurrentSmartData.ReallocatedSectorCount:N0}" : "0 ✓";
-    public string PendingSectors => CurrentSmartData?.PendingSectorCount > 0 
-        ? $"{CurrentSmartData.PendingSectorCount:N0}" : "0 ✓";
-    public string UncorrectableErrors => CurrentSmartData?.UncorrectableErrorCount > 0 
-        ? $"{CurrentSmartData.UncorrectableErrorCount:N0}" : "0 ✓";
+    public string ReallocatedSectors => CurrentSmartData == null
+        ? "-"
+        : CurrentSmartData.ReallocatedSectorCount > 0 ? $"{CurrentSmartData.ReallocatedSectorCount:N0}" : "0 ✓";
+    public string PendingSectors => CurrentSmartData == null
+        ? "-"
+        : CurrentSmartData.PendingSectorCount > 0 ? $"{CurrentSmartData.PendingSectorCount:N0}" : "0 ✓";
+    public string UncorrectableErrors => CurrentSmartData == null
+        ? "-"
+        : CurrentSmartData.UncorrectableErrorCount > 0 ? $"{CurrentSmartData.UncorrectableErrorCount:N0}" : "0 ✓";
     
     // NVMe specific
     public bool IsNvMe => CurrentSmartData?.DeviceType?.Contains("NVMe", StringComparison.OrdinalIgnoreCase) == true;
@@ -387,10 +403,12 @@ public string SelectedTestType
         ? $"{CurrentSmartData.AvailableSpare}%" : "-";
     public string SsdWearIndicator => CurrentSmartData?.WearLevelingCount != null
         ? $"{CurrentSmartData.WearLevelingCount}%" : "-";
-    public string NvMeMediaErrors => CurrentSmartData?.MediaErrors > 0 
-        ? $"{CurrentSmartData.MediaErrors:N0}" : "0";
-    public string NvMeUnsafeShutdowns => CurrentSmartData?.UnsafeShutdowns > 0 
-        ? $"{CurrentSmartData.UnsafeShutdowns:N0}" : "0";
+    public string NvMeMediaErrors => CurrentSmartData == null
+        ? "-"
+        : CurrentSmartData.MediaErrors > 0 ? $"{CurrentSmartData.MediaErrors:N0}" : "0";
+    public string NvMeUnsafeShutdowns => CurrentSmartData == null
+        ? "-"
+        : CurrentSmartData.UnsafeShutdowns > 0 ? $"{CurrentSmartData.UnsafeShutdowns:N0}" : "0";
     
     // Quality display
     public string Grade => CurrentQuality?.Grade.ToString() ?? "-";
@@ -644,11 +662,11 @@ public string SelectedTestType
                      string.Equals(d.Drive?.SerialNumber, preferredDisk.SerialNumber, StringComparison.OrdinalIgnoreCase)))
                 : null;
 
+            StatusMessage = L.Get("SmartCheck.Status.DisksFound", Disks.Count);
+
             SelectedDisk = preferredSelection
                 ?? Disks.FirstOrDefault(d => !d.IsSystemDisk)
                 ?? Disks.FirstOrDefault();
-
-            StatusMessage = L.Get("SmartCheck.Status.DisksFound", Disks.Count);
         }
         catch (Exception ex)
         {
@@ -663,86 +681,55 @@ public string SelectedTestType
 
     private async Task LoadSmartDataAsync()
     {
-        Console.WriteLine($"[SMART] LoadSmartDataAsync called, SelectedDisk: {SelectedDisk?.DisplayName ?? "null"}");
-        
-        _loadSmartDataCts?.Cancel();
-        _loadSmartDataCts?.Dispose();
-        _loadSmartDataCts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var generation = Interlocked.Increment(ref _smartLoadGeneration);
+        var previousCts = _loadSmartDataCts;
+        _loadSmartDataCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try { previousCts?.Cancel(); } catch (ObjectDisposedException) { }
+        previousCts?.Dispose();
         var cancellationToken = _loadSmartDataCts.Token;
 
-        if (SelectedDisk?.Drive == null)
+        bool IsCurrent() => generation == Volatile.Read(ref _smartLoadGeneration) && !_disposed;
+
+        var disk = SelectedDisk;
+        if (disk?.Drive == null)
         {
-            Console.WriteLine("[SMART] No disk selected, clearing data");
-            CurrentSmartData = null;
-            CurrentQuality = null;
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                SmartAttributes.Clear();
-                CriticalAttributes.Clear();
-                SelfTestLog.Clear();
-            });
+            if (!IsCurrent()) return;
+            await ClearSmartDataAsync();
             return;
         }
 
         try
         {
             IsChecking = true;
-            StatusMessage = L.Get("SmartCheck.Status.LoadingSmart", SelectedDisk.DisplayName);
-            
-            // Skip SMART query if the drive doesn't support SMART
-            if (!SelectedDisk.Drive.SupportsSmart)
+            IsLoadingSmartData = true;
+            StatusMessage = L.Get("SmartCheck.Status.LoadingSmart", disk.DisplayName);
+
+            if (!disk.Drive.SupportsSmart)
             {
+                if (!IsCurrent()) return;
                 StatusMessage = L.Get("SmartCheck.Status.SmartUnavailable");
-                CurrentSmartData = null;
-                CurrentQuality = null;
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    SmartAttributes.Clear();
-                    CriticalAttributes.Clear();
-                    SelfTestLog.Clear();
-                });
-                UpdateComputedProperties();
+                await ClearSmartDataAsync();
                 return;
             }
 
-            var smartData = await _smartaProvider.GetSmartaDataAsync(SelectedDisk.Drive.Path, cancellationToken);
-            
+            var smartData = await _smartaProvider.GetSmartaDataAsync(disk.Drive.Path, cancellationToken);
+            if (!IsCurrent()) return;
+
             if (smartData == null)
             {
-                if (_smartaProvider.LastOperationWasPermissionDenied)
-                {
-                    StatusMessage = L.Get("SmartCheck.Status.SmartRootRequired");
-                    // Permission issue is informative - don't block with error dialog
-                    // User can still see disk info and use other features
-                }
-                else
-                {
-                    StatusMessage = L.Get("SmartCheck.Status.SmartUnavailableGeneric");
-                    // SMART unavailability is informative, not an error
-                    // The disk may still be perfectly functional
-                }
-                
-                // Clear SMART-dependent data but keep disk selected
-                CurrentSmartData = null;
-                CurrentQuality = null;
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    SmartAttributes.Clear();
-                    CriticalAttributes.Clear();
-                    SelfTestLog.Clear();
-                });
-                UpdateComputedProperties();
+                StatusMessage = _smartaProvider.LastOperationWasPermissionDenied
+                    ? L.Get("SmartCheck.Status.SmartRootRequired")
+                    : L.Get("SmartCheck.Status.SmartUnavailableGeneric");
+                await ClearSmartDataAsync();
                 return;
             }
-            
-            // Determine device type from SMART data
-            if (smartData.Attributes?.Any(a => a.Id == 5) == true && 
+
+            if (smartData.Attributes?.Any(a => a.Id == 5) == true &&
                 smartData.Attributes.Any(a => a.Id == 194))
             {
                 smartData.DeviceType = "SATA/ATA";
             }
-            
-            // Ensure RetrievedAtUtc is set
+
             if (smartData.RetrievedAtUtc == null)
                 smartData.RetrievedAtUtc = DateTime.UtcNow;
 
@@ -752,23 +739,14 @@ public string SelectedTestType
 
             if (CurrentQuality == null)
             {
-                // No gradable SMART data (device reports SMART as unavailable) —
-                // keep the grade empty instead of showing a misleading "A".
                 StatusMessage = L.Get("SmartCheck.Status.SmartNoEvaluableData");
-                CurrentSmartData = null;
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    SmartAttributes.Clear();
-                    CriticalAttributes.Clear();
-                    SelfTestLog.Clear();
-                });
-                UpdateComputedProperties();
+                await ClearSmartDataAsync();
                 return;
             }
 
-            await PersistSmartSnapshotAsync(SelectedDisk.Drive, smartData, CurrentQuality);
+            await PersistSmartSnapshotAsync(disk.Drive, smartData, CurrentQuality);
+            if (!IsCurrent()) return;
 
-            // Build cache info text
             if (smartData.RetrievedAtUtc != null)
             {
                 var age = DateTime.UtcNow - smartData.RetrievedAtUtc.Value;
@@ -790,88 +768,78 @@ public string SelectedTestType
             {
                 SmartCacheInfo = string.Empty;
             }
-            
-            // Update disk card
-            if (SelectedDisk != null)
+
+            if (disk != null)
             {
-                SelectedDisk.SmartData = smartData;
-                SelectedDisk.Quality = CurrentQuality;
-                SelectedDisk.TemperatureText = smartData?.Temperature > 0 ? $"{smartData.Temperature}°C" : "N/A";
-                SelectedDisk.GradeText = CurrentQuality?.Grade.ToString() ?? "N/A";
+                disk.SmartData = smartData;
+                disk.Quality = CurrentQuality;
+                disk.TemperatureText = smartData.Temperature > 0 ? $"{smartData.Temperature}°C" : "N/A";
+                disk.GradeText = CurrentQuality?.Grade.ToString() ?? "N/A";
             }
-            
-            // Load attributes using advanced provider
-            Console.WriteLine($"[SMART] Loading attributes, provider type: {_smartaProvider?.GetType().Name}");
+
             if (_smartaProvider is IAdvancedSmartaProvider advancedProvider)
             {
-                var devicePath = SelectedDisk!.Drive.Path;
-                Console.WriteLine($"[SMART] Device path: {devicePath}");
+                var devicePath = disk!.Drive.Path;
                 try
                 {
+                    StatusMessage = L.Get("SmartCheck.Status.LoadingAttributes");
                     var attributes = await advancedProvider.GetSmartAttributesAsync(devicePath, cancellationToken);
-                    Console.WriteLine($"[SMART] GetSmartAttributesAsync returned {attributes?.Count ?? -1} attributes");
-                    
-                    MergeCriticalCountersFromAttributes(smartData!, attributes);
+                    if (!IsCurrent()) return;
+
+                    MergeCriticalCountersFromAttributes(smartData, attributes);
                     CurrentQuality = _qualityCalculator.CalculateQuality(smartData);
 
-                    // Update collections on UI thread for proper CollectionChanged events
-                    Console.WriteLine($"[SMART] Updating collections on UI thread...");
                     await Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        Console.WriteLine($"[SMART] Inside UI thread, attributes count: {attributes?.Count ?? -1}");
                         SmartAttributes.Clear();
                         if (attributes != null)
                         {
                             foreach (var attr in attributes)
                                 SmartAttributes.Add(attr);
                         }
-                        Console.WriteLine($"[SMART] SmartAttributes now has {SmartAttributes.Count} items");
-                        
                         CriticalAttributes.Clear();
-                        foreach (var attr in BuildCriticalAttributes(smartData!, attributes))
-                        {
+                        foreach (var attr in BuildCriticalAttributes(smartData, attributes))
                             CriticalAttributes.Add(attr);
-                        }
                         UpdateComputedProperties();
-                        Console.WriteLine($"[SMART] CriticalAttributes now has {CriticalAttributes.Count} items");
                     });
-                    System.Diagnostics.Debug.WriteLine($"Found {CriticalAttributes.Count} critical attributes");
                 }
                 catch (OperationCanceledException)
                 {
-                    StatusMessage = L.Get("SmartCheck.Status.AttributeTimeout");
+                    if (IsCurrent() && !cancellationToken.IsCancellationRequested)
+                        StatusMessage = L.Get("SmartCheck.Status.AttributeTimeout");
                     return;
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"[SMART] ERROR loading attributes: {ex.Message}");
-                    Console.WriteLine($"[SMART] Stack trace: {ex.StackTrace}");
                     System.Diagnostics.Debug.WriteLine($"Error loading SMART attributes: {ex.Message}");
                 }
-                
+
+                if (!IsCurrent()) return;
                 try
                 {
+                    StatusMessage = L.Get("SmartCheck.Status.LoadingSelfTestLog");
                     var log = await advancedProvider.GetSelfTestLogAsync(devicePath, cancellationToken);
+                    if (!IsCurrent()) return;
                     await Dispatcher.UIThread.InvokeAsync(() =>
                     {
                         SelfTestLog.Clear();
                         foreach (var entry in log)
                             SelfTestLog.Add(entry);
                     });
-                    
+
                     var status = await advancedProvider.GetSelfTestStatusAsync(devicePath, cancellationToken);
+                    if (!IsCurrent()) return;
                     if (status == SmartaSelfTestStatus.InProgress)
                     {
                         if (CurrentSmartData != null)
-                        {
                             CurrentSmartData.SelfTestInProgress = true;
-                        }
                         StatusMessage = L.Get("SmartCheck.Status.SelfTestRunning");
                     }
                 }
                 catch (OperationCanceledException)
                 {
-                    StatusMessage = L.Get("SmartCheck.Status.SelfTestLogTimeout");
+                    if (IsCurrent())
+                        StatusMessage = L.Get("SmartCheck.Status.SelfTestLogTimeout");
                     return;
                 }
                 catch
@@ -879,25 +847,54 @@ public string SelectedTestType
                     /* Self-test log not supported */
                 }
             }
-            
+
+            if (!IsCurrent()) return;
             UpdateComputedProperties();
             StatusMessage = L.Get("SmartCheck.Status.SmartLoaded", CurrentSmartData?.HealthStatus ?? "-");
-            
-            // Load raw smartctl output
-            _ = RefreshRawOutput();
+
+            _ = RefreshRawOutputAsync(disk!.Drive!.Path, force: false, generation: generation, cancellationToken);
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = L.Get("SmartCheck.Status.SmartLoadTooLong");
+            if (IsCurrent() && !_disposed)
+                StatusMessage = L.Get("SmartCheck.Status.SmartLoadTooLong");
         }
         catch (Exception ex)
         {
-            StatusMessage = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
+            if (IsCurrent())
+                StatusMessage = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
         }
         finally
         {
-            IsChecking = false;
+            if (IsCurrent())
+            {
+                IsChecking = false;
+                IsLoadingSmartData = false;
+            }
         }
+    }
+
+    private async Task ClearSmartDataAsync()
+    {
+        CurrentSmartData = null;
+        CurrentQuality = null;
+        await RunOnUiThreadAsync(() =>
+        {
+            SmartAttributes.Clear();
+            CriticalAttributes.Clear();
+            SelfTestLog.Clear();
+        });
+        UpdateComputedProperties();
+    }
+
+    private static async Task RunOnUiThreadAsync(Action action)
+    {
+        if (global::Avalonia.Application.Current is null || Dispatcher.UIThread.CheckAccess())
+        {
+            action();
+            return;
+        }
+        await Dispatcher.UIThread.InvokeAsync(action);
     }
 
     private async Task GenerateSmartCertificateAsync()
@@ -1264,215 +1261,50 @@ private async Task AbortTestAsync()
 
     
     [RelayCommand]
-    private async Task RefreshRawOutput()
+    private Task RefreshRawOutput() => RefreshRawOutputAsync(SelectedDisk?.Drive?.Path, force: true, generation: null);
+
+    private async Task RefreshRawOutputAsync(string? devicePath, bool force, int? generation, CancellationToken cancellationToken = default)
     {
-        if (SelectedDisk?.Drive == null) return;
-        
+        if (string.IsNullOrWhiteSpace(devicePath))
+            return;
+        if (!force && RawOutputCache.TryGetValue(devicePath, out var cached) &&
+            (DateTime.UtcNow - cached.Timestamp) < TimeSpan.FromSeconds(120))
+        {
+            if (generation is null || generation == Volatile.Read(ref _smartLoadGeneration))
+                await Dispatcher.UIThread.InvokeAsync(() => RawSmartOutput = cached.Text);
+            return;
+        }
+        if (_smartaProvider is not IAdvancedSmartaProvider advanced)
+            return;
+
         try
         {
-            var devicePath = SelectedDisk.Drive.Path;
-            
-            // Find smartctl - cross-platform
-            string? smartctlPath = null;
-            
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-            {
-                // Linux: use same paths as LinuxSmartaProvider + which/command -v
-                var linuxPaths = new[]
-                {
-                    "/usr/sbin/smartctl",
-                    "/usr/bin/smartctl",
-                    "/usr/local/sbin/smartctl",
-                    "/usr/local/bin/smartctl",
-                    "/sbin/smartctl",
-                    "/bin/smartctl",
-                    "/snap/bin/smartctl"
-                };
-                
-                foreach (var p in linuxPaths)
-                {
-                    if (File.Exists(p)) { smartctlPath = p; break; }
-                }
-                
-                if (smartctlPath == null)
-                {
-                    // Try 'which'
-                    try
-                    {
-                        var psi = new ProcessStartInfo
-                        {
-                            FileName = "/usr/bin/which",
-                            Arguments = "smartctl",
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        };
-                        using var proc = Process.Start(psi);
-                        if (proc != null)
-                        {
-                            await proc.WaitForExitAsync();
-                            if (proc.ExitCode == 0)
-                            {
-                                var output = await proc.StandardOutput.ReadToEndAsync();
-                                smartctlPath = output.Trim().Split('\n')[0].Trim();
-                            }
-                        }
-                    }
-                    catch { }
-                }
-                
-                if (smartctlPath == null)
-                {
-                    // Try 'command -v'
-                    try
-                    {
-                        var psi = new ProcessStartInfo
-                        {
-                            FileName = "/bin/sh",
-                            Arguments = "-c \"command -v smartctl\"",
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        };
-                        using var proc = Process.Start(psi);
-                        if (proc != null)
-                        {
-                            await proc.WaitForExitAsync();
-                            if (proc.ExitCode == 0)
-                            {
-                                var output = await proc.StandardOutput.ReadToEndAsync();
-                                smartctlPath = output.Trim().Split('\n')[0].Trim();
-                            }
-                        }
-                    }
-                    catch { }
-                }
-            }
-            else
-            {
-                // Windows: check known install paths + where
-                var windowsPaths = new[]
-                {
-                    @"C:\Program Files\smartmontools\bin\smartctl.exe",
-                    @"C:\Program Files (x86)\smartmontools\bin\smartctl.exe",
-                    @"C:\ProgramData\chocolatey\bin\smartctl.exe"
-                };
-                
-                foreach (var p in windowsPaths)
-                {
-                    if (File.Exists(p)) { smartctlPath = p; break; }
-                }
-                
-                if (smartctlPath == null)
-                {
-                    try
-                    {
-                        var psi = new ProcessStartInfo
-                        {
-                            FileName = "where",
-                            Arguments = "smartctl",
-                            RedirectStandardOutput = true,
-                            RedirectStandardError = true,
-                            UseShellExecute = false,
-                            CreateNoWindow = true
-                        };
-                        using var proc = Process.Start(psi);
-                        if (proc != null)
-                        {
-                            await proc.WaitForExitAsync();
-                            if (proc.ExitCode == 0)
-                            {
-                                var output = await proc.StandardOutput.ReadToEndAsync();
-                                smartctlPath = output.Trim().Split('\n')[0].Trim();
-                            }
-                        }
-                    }
-                    catch { }
-                }
-            }
-            
-            if (smartctlPath == null)
-            {
-                RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlNotFound");
-                return;
-            }
-            
-            // Build device-specific arguments
-            string args;
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-            {
-                // Linux: use actual device path with device type detection
-                var deviceType = devicePath.Contains("nvme", StringComparison.OrdinalIgnoreCase) ? "nvme" : "auto";
-                args = deviceType == "nvme" 
-                    ? $"-d nvme -a {devicePath}" 
-                    : $"-a {devicePath}";
-            }
-            else
-            {
-                // Windows: use /dev/pdN format
-                var driveNumber = new string(devicePath.Where(char.IsDigit).ToArray());
-                if (string.IsNullOrEmpty(driveNumber))
-                {
-                    RawSmartOutput = L.Get("SmartCheck.Ui.WindowsDriveNumberUnavailable");
-                    return;
-                }
-                args = $"-a /dev/pd{driveNumber}";
-            }
-            
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = smartctlPath,
-                Arguments = args,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            
-            using var process = Process.Start(startInfo);
-            if (process == null)
-            {
-                RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlStartFailed");
-                return;
-            }
-            
-            // Read output and wait for exit in parallel to avoid deadlock
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
-            
-            // Timeout after 15 seconds to avoid hanging on unresponsive disks
             using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            try
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+            var text = await advanced.GetRawSmartctlOutputAsync(devicePath, linkedCts.Token);
+            if (text == null)
             {
-                await process.WaitForExitAsync(timeoutCts.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                try { process.Kill(entireProcessTree: true); } catch { }
-                RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlTimeout");
+                if (generation is null || generation == Volatile.Read(ref _smartLoadGeneration))
+                    await Dispatcher.UIThread.InvokeAsync(() => RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlNotFound"));
                 return;
             }
-            
-            var stdout = await stdoutTask;
-            var stderr = await stderrTask;
-            
-            var output2 = stdout;
-            if (!string.IsNullOrEmpty(stderr) && !stderr.Contains("smartctl", StringComparison.OrdinalIgnoreCase))
-                output2 += "\n\n--- Errors ---\n" + stderr;
-            
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                RawSmartOutput = output2;
-            });
+            RawOutputCache[devicePath] = (text, DateTime.UtcNow);
+            if (generation is null ||
+                (generation == Volatile.Read(ref _smartLoadGeneration) &&
+                 string.Equals(SelectedDisk?.Drive?.Path, devicePath, StringComparison.OrdinalIgnoreCase)))
+                await Dispatcher.UIThread.InvokeAsync(() => RawSmartOutput = text);
+        }
+        catch (OperationCanceledException)
+        {
+            if (generation is null)
+                await Dispatcher.UIThread.InvokeAsync(() => RawSmartOutput = L.Get("SmartCheck.Ui.SmartctlTimeout"));
         }
         catch (Exception ex)
         {
-            RawSmartOutput = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message);
+            if (generation is null)
+                await Dispatcher.UIThread.InvokeAsync(() => RawSmartOutput = L.Get("SmartCheck.Ui.ErrorFormat", ex.Message));
         }
     }
-
 
     private static IEnumerable<SmartaAttributeItem> BuildCriticalAttributes(SmartaData smartData, IReadOnlyList<SmartaAttributeItem>? providerAttributes)
     {

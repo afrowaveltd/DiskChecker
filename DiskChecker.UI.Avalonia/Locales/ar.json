@@ -4173,5 +4173,8 @@
   "Gauge.DefaultSubtitle": "قياسات الاختبار الحالية",
   "Gauge.DefaultStatus": "جاهز",
   "Report.Status.DeletedUi": "تم حذف الاختبار بنجاح",
-  "Settings.ChartPreview": "معاينة حية للنمط"
+  "Settings.ChartPreview": "معاينة حية للنمط",
+  "SmartCheck.Status.LoadingAttributes": "جارٍ تحميل سمات SMART...",
+  "SmartCheck.Status.LoadingSelfTestLog": "جارٍ تحميل سجل الاختبار الذاتي...",
+  "SmartCheck.Ui.LoadingSmartPanel": "جارٍ تحميل بيانات SMART…"
 }

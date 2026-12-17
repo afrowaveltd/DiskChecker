@@ -417,6 +417,15 @@ public static class TuiGuiDashboard
         };
         window.Add(content);
 
+        // FrameView does not inset its children on Terminal.Gui 2.x; keep all
+        // dashboard content 1 cell inside the frame so list/detail text cannot
+        // overwrite the border glyphs.
+        var contentBody = new View
+        {
+            X = 1, Y = 1, Width = Dim.Fill(2), Height = Dim.Fill(2)
+        };
+        content.Add(contentBody);
+
         var diskList = new ListView
         {
             X = 0, Y = 0,
@@ -497,9 +506,9 @@ public static class TuiGuiDashboard
         SetDiskRows(state.Rows);
         diskList.ValueChanged += (_, _) => UpdateDetail();
         UpdateDetail();
-        content.Add(diskList);
-        content.Add(detail);
-        content.Add(activityLabel);
+        contentBody.Add(diskList);
+        contentBody.Add(detail);
+        contentBody.Add(activityLabel);
         app.AddTimeout(TimeSpan.FromSeconds(1), () =>
         {
             activityLabel.Text = TuiDashboardModel.FormatActivity(TuiMeasurementActivityTracker.Current, context);

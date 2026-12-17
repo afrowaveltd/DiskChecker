@@ -111,7 +111,7 @@
                     <ComboBox ItemsSource="{Binding Disks}" 
                               SelectedItem="{Binding SelectedDisk}"
                               Width="500" HorizontalAlignment="Left"
-                              IsEnabled="{Binding !IsChecking}"
+                              IsEnabled="{Binding !IsSelfTestRunning}"
                               Padding="10,6"
                               Background="{DynamicResource ThemeCardBackgroundBrush}"
                               BorderBrush="{DynamicResource ThemeBorderBrush}">
@@ -469,6 +469,16 @@
                                          BorderThickness="0"
                                          MinHeight="180"/>
                             </ScrollViewer>
+                        </Border>
+                        <Border Grid.Row="1" IsVisible="{Binding IsLoadingSmartData}"
+                                Background="{DynamicResource ThemeCardBackgroundBrush}" Opacity="0.92" CornerRadius="6">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+                                <ProgressBar IsIndeterminate="True" Width="160" Height="4"
+                                             Background="{DynamicResource ThemeBorderLightBrush}"
+                                             Foreground="{DynamicResource ThemePrimaryBrush}"/>
+                                <TextBlock Text="{Binding L[SmartCheck.Ui.LoadingSmartPanel]}"
+                                           FontSize="11" Foreground="{DynamicResource ThemeWarningBrush}"/>
+                            </StackPanel>
                         </Border>
                     </Grid>
                 </Border>

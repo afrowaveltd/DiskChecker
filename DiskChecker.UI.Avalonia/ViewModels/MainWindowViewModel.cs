@@ -815,6 +815,17 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void OnCurrentContentPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == "StatusMessage" && sender is { } source)
+        {
+            if (source.GetType().GetProperty("StatusMessage")?.GetValue(source) is string message &&
+                !string.IsNullOrWhiteSpace(message) &&
+                !string.Equals(StatusMessage, message, StringComparison.Ordinal))
+            {
+                StatusMessage = message;
+            }
+            return;
+        }
+
         if (e.PropertyName is nameof(SurfaceTestViewModel.IsTesting)
             or nameof(SeekTestViewModel.IsTesting)
             or nameof(AbsoluteDestructiveTestViewModel.IsTesting)

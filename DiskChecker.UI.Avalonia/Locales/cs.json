@@ -4173,5 +4173,8 @@
   "Gauge.DefaultSubtitle": "Aktuální telemetrie testu",
   "Gauge.DefaultStatus": "Připraveno",
   "Report.Status.DeletedUi": "Test úspěšně odstraněn",
-  "Settings.ChartPreview": "Živý náhled stylu"
+  "Settings.ChartPreview": "Živý náhled stylu",
+  "SmartCheck.Status.LoadingAttributes": "Načítám SMART atributy...",
+  "SmartCheck.Status.LoadingSelfTestLog": "Načítám self-test log...",
+  "SmartCheck.Ui.LoadingSmartPanel": "Načítám SMART data…"
 }
