@@ -64,6 +64,30 @@ public sealed class TuiSurfaceNativeTests
     }
 
     [Fact]
+    public async Task SurfaceWriteVerifyWritesZerosAndVerifiesThem()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"dc-surface-{Guid.NewGuid():N}.bin");
+        try
+        {
+            byte[] initial = Enumerable.Repeat((byte)0xA5, 64 * 1024).ToArray();
+            await File.WriteAllBytesAsync(path, initial, TestContext.Current.CancellationToken);
+            var report = await TuiSurfaceTestRunner.RunAsync(
+                path, initial.Length,
+                new TuiSurfaceTestOptions(TuiSurfaceOperation.WriteVerify, BlockSizeBytes: 4096),
+                progress: null,
+                TestContext.Current.CancellationToken);
+            Assert.True(report.Completed);
+            Assert.Equal(0, report.ErrorCount);
+            byte[] after = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+            Assert.All(after, b => Assert.Equal((byte)0, b));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void MapperMarksWriteAndPartialRunsHonestly()
     {
         var disk = Disk();

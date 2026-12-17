@@ -156,14 +156,15 @@ public static class TuiGuiSurface
         };
         var resultLabel = new Label
         {
-            X = 1, Y = 7, Width = Dim.Fill(2), Height = Dim.Fill(15)
+            X = 1, Y = 7, Width = Dim.Fill(2), Height = Dim.Fill(5)
         };
         window.Add(header, noteLabel, progressLabel, sparklineLabel, statusLabel, resultLabel);
 
         var actions = new FrameView
         {
-            X = 0, Y = Pos.AnchorEnd(8), Width = Dim.Fill(), Height = 8
+            X = 0, Y = Pos.AnchorEnd(5), Width = Dim.Fill(), Height = 5
         };
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
         var startFullButton = new Button
         {
             X = 1, Y = 0,
@@ -171,26 +172,31 @@ public static class TuiGuiSurface
         };
         var quickButton = new Button
         {
-            X = 1, Y = 1,
+            X = Pos.Right(startFullButton) + 1, Y = 0,
             Text = context.L("Tui.Surface.StartQuick")
+        };
+        var fullTestButton = new Button
+        {
+            X = 1, Y = 1,
+            Text = context.L("Tui.Surface.FullTest")
         };
         var stopButton = new Button
         {
-            X = 1, Y = 2,
+            X = Pos.Right(fullTestButton) + 1, Y = 1,
             Text = context.L("Tui.Surface.Stop")
         };
         var classicButton = new Button
         {
-            X = 1, Y = 4,
+            X = 1, Y = 2,
             Text = context.L("Tui.Surface.Classic")
         };
         var backButton = new Button
         {
-            X = 1, Y = 6,
+            X = Pos.Right(classicButton) + 1, Y = 2,
             Text = context.L("Tui.Surface.Back"),
             IsDefault = true
         };
-        actions.Add(startFullButton, quickButton, stopButton, classicButton, backButton);
+        actionsBody.Add(startFullButton, quickButton, fullTestButton, stopButton, classicButton, backButton);
         window.Add(actions);
 
         string? nextScreen = null;
@@ -210,6 +216,7 @@ public static class TuiGuiSurface
             var running = runningCts != null;
             startFullButton.Enabled = disk != null && !running;
             quickButton.Enabled = disk != null && !running;
+            fullTestButton.Enabled = disk != null && !running;
             stopButton.Enabled = running;
             classicButton.Enabled = !running;
             backButton.Enabled = !running;
@@ -306,7 +313,8 @@ public static class TuiGuiSurface
             }, CancellationToken.None);
         }
 
-        void StartRun(long? maxBytes)
+        void StartRun(long? maxBytes, TuiSurfaceOperation operation = TuiSurfaceOperation.ReadScan,
+            PhysicalTargetIdentity? expectedIdentity = null)
         {
             if (disk == null || runningCts != null) return;
             var runner = context.GetService<ITuiSurfaceTestRunner>();
@@ -317,7 +325,7 @@ public static class TuiGuiSurface
                 return;
             }
 
-            var options = new TuiSurfaceTestOptions(TuiSurfaceOperation.ReadScan, Megabyte, maxBytes);
+            var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes);
             var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runningCts = runCts;
             TuiMeasurementActivityTracker.Start(context.L("Tui.Surface.Title"), disk.Name);
@@ -383,8 +391,21 @@ public static class TuiGuiSurface
                         {
                             context.Selection.SelectedDiskCardId = saved.CardId;
                             context.Selection.SelectedTestSessionId = saved.SessionId;
+                            context.Selection.SelectedCertificateId = null;
                         }
+                        bool offerPartition = operation == TuiSurfaceOperation.WriteVerify &&
+                            report.Completed && report.ErrorCount == 0 && saved != null &&
+                            expectedIdentity != null;
                         FinishRun(runCts);
+                        if (offerPartition)
+                        {
+                            var capturedIdentity = expectedIdentity!;
+                            app.AddTimeout(TimeSpan.Zero, () =>
+                            {
+                                _ = OfferPartitionAsync(capturedIdentity);
+                                return false;
+                            });
+                        }
                     });
                 }
                 catch (OperationCanceledException)
@@ -408,8 +429,76 @@ public static class TuiGuiSurface
             }, CancellationToken.None);
         }
 
+        async Task OfferPartitionAsync(PhysicalTargetIdentity expectedIdentity)
+        {
+            if (disposed || disk == null) return;
+            try
+            {
+                var sanitizer = context.GetRequiredService<IDiskSanitizationService>();
+                var prepared = await PostTestPartitionPreparation.OfferAsync(
+                    context, sanitizer, disk.Path, disk.Name, cancellationToken,
+                    SanitizationTargetIdentity.FromDrive(disk),
+                    (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                        provider.GetRequiredService<IDiskDetectionService>(),
+                        provider.GetRequiredService<ISettingsService>(),
+                        provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct)))
+                    .ConfigureAwait(false);
+                app.Invoke(() =>
+                {
+                    if (prepared?.Success == true)
+                        statusText = context.L("Tui.Surface.PartitionCreated", prepared.FileSystem ?? string.Empty);
+                    else if (prepared is { Success: false })
+                        statusText = context.L("Tui.Surface.PartitionFailed", prepared.ErrorMessage ?? string.Empty);
+                    UpdateAll();
+                });
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                app.Invoke(() =>
+                {
+                    statusText = context.L("Tui.Surface.PartitionFailed", ex.Message);
+                    UpdateAll();
+                });
+            }
+        }
+
+        async Task StartDestructiveAsync()
+        {
+            if (disk == null || runningCts != null) return;
+            if (disk.IsSystemDisk)
+            {
+                context.Dialogs.Error(context.L("Tui.Surface.FullTestTitle"),
+                    context.L("Tui.Surface.SystemDiskBlocked"));
+                return;
+            }
+            var expectedIdentity = PhysicalTargetIdentity.Capture(disk);
+            if (!context.Dialogs.Confirm(
+                    context.L("Tui.Surface.FullTestTitle"),
+                    context.L("Tui.Surface.FullTestConfirm", disk.Name, disk.Path, TuiFormats.Capacity(disk.TotalSize)),
+                    danger: true))
+                return;
+            try
+            {
+                await context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                    provider.GetRequiredService<IDiskDetectionService>(),
+                    provider.GetRequiredService<ISettingsService>(),
+                    provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, disk.Path, cancellationToken))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                context.Dialogs.Error(context.L("Tui.Surface.FullTestTitle"), ex.Message);
+                return;
+            }
+            StartRun(null, TuiSurfaceOperation.WriteVerify, expectedIdentity);
+        }
+
         startFullButton.Accepted += (_, _) => StartRun(null);
         quickButton.Accepted += (_, _) => StartRun(QuickSampleBytes);
+        fullTestButton.Accepted += async (_, _) => await StartDestructiveAsync().ConfigureAwait(false);
         stopButton.Accepted += (_, _) => CancelRun();
         classicButton.Accepted += (_, _) =>
         {

@@ -116,6 +116,7 @@ public static class TuiGuiSettings
         {
             X = 0, Y = Pos.AnchorEnd(11), Width = Dim.Fill(), Height = 11
         };
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
         var languageButton = new Button { X = 1, Y = 0 };
         var themeButton = new Button { X = 1, Y = 1 };
         var reportLanguageButton = new Button { X = 1, Y = 2 };
@@ -131,7 +132,7 @@ public static class TuiGuiSettings
             Text = context.L("Tui.Settings.Overview.Back"),
             IsDefault = true
         };
-        actions.Add(languageButton, themeButton, reportLanguageButton, loggingButton, classicButton, closeButton);
+        actionsBody.Add(languageButton, themeButton, reportLanguageButton, loggingButton, classicButton, closeButton);
         window.Add(actions);
 
         string? nextScreen = null;
@@ -217,6 +218,7 @@ public static class TuiGuiSettings
                 await SaveAndStatus(() => settings.SetTuiThemeAsync(selected),
                     context.L("Tui.Settings.SavedBody")).ConfigureAwait(false);
                 ApplyTheme(selected);
+                TuiGuiLayout.ApplyTheme(window, app);
                 RefreshButtons();
             };
             reportLanguageButton.Accepted += async (_, _) =>

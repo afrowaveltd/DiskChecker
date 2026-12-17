@@ -152,6 +152,7 @@ public static class TuiGuiComparison
         {
             X = 0, Y = Pos.AnchorEnd(7), Width = Dim.Fill(), Height = 7
         };
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
         var firstButton = new Button
         {
             X = 1, Y = 0, Text = context.L("Tui.Comparison.SetDisk1")
@@ -176,7 +177,7 @@ public static class TuiGuiComparison
         {
             X = Pos.Right(classicButton) + 1, Y = 4, Text = context.L("Tui.Comparison.Back")
         };
-        actions.Add(firstButton, secondButton, compareButton, refreshButton, classicButton, backButton);
+        actionsBody.Add(firstButton, secondButton, compareButton, refreshButton, classicButton, backButton);
         window.Add(actions);
 
         string? nextScreen = null;

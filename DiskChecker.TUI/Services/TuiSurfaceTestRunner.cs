@@ -230,23 +230,18 @@ public static class TuiSurfaceTestRunner
         new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, blockSize,
             FileOptions.SequentialScan | FileOptions.WriteThrough);
 
-    private const ulong PatternSeed = 0x9E3779B97F4A7C15UL;
-
     private static void FillPattern(byte[] buffer, int length, long offset)
     {
-        for (int index = 0; index < length; index++)
-        {
-            ulong value = unchecked(PatternSeed * (ulong)(offset + index) + PatternSeed);
-            buffer[index] = (byte)(value >> 32);
-        }
+        // Surface full test writes zeros (same contract as the destructive
+        // write/verify description in the TUI); verification compares against zeros.
+        Array.Clear(buffer, 0, length);
     }
 
     private static bool MatchesPattern(byte[] buffer, int length, long offset)
     {
         for (int index = 0; index < length; index++)
         {
-            ulong value = unchecked(PatternSeed * (ulong)(offset + index) + PatternSeed);
-            if (buffer[index] != (byte)(value >> 32))
+            if (buffer[index] != 0)
             {
                 return false;
             }

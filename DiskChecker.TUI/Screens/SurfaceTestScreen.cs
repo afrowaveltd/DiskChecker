@@ -139,7 +139,7 @@ public sealed class SurfaceTestScreen : ITuiScreen
         {
             new("read", "📖 Čtení celého disku (nedestruktivní)", "změří propustnost všech sektorů"),
             new("quick", "⚡ Rychlý test (512 MB)", "vzorek ze začátku disku"),
-            new("write", "✍ Zápis + ověření (DESTRUKTIVNÍ)", "přepíše celý disk"),
+            new("write", "✍ Plný test: zápis nul + ověření (DESTRUKTIVNÍ)", "jednou zapíše nuly, ověří a nabídne vytvoření oddílu"),
             new("sanitize", "🧹 Sanitizace (DESTRUKTIVNÍ)", "nuly, ověření, volitelně oddíl"),
         };
 
@@ -321,6 +321,27 @@ public sealed class SurfaceTestScreen : ITuiScreen
             : report.Cancelled ? "Test byl přerušen." : "Test selhal: " + (report.FailureMessage ?? "neznámá chyba");
 
         await PersistAsync(context, report, cancellationToken).ConfigureAwait(false);
+
+        if (destructive && report.Completed && report.ErrorCount == 0 &&
+            _lastSessionId.HasValue && _disk != null && expectedIdentity != null)
+        {
+            try
+            {
+                var sanitizer = context.GetRequiredService<IDiskSanitizationService>();
+                var prepared = await PostTestPartitionPreparation.OfferAsync(
+                    context, sanitizer, _disk.Path, _disk.Name, cancellationToken,
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
+                    (devicePath, ct) => VerifyTargetAsync(context, expectedIdentity, ct)).ConfigureAwait(false);
+                if (prepared?.Success == true)
+                    _status += $" GPT / {prepared.FileSystem} (SCCM) vytvořen.";
+                else if (prepared is { Success: false })
+                    _status += " Příprava disku selhala: " + prepared.ErrorMessage;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                _status += " Příprava disku selhala: " + ex.Message;
+            }
+        }
     }
 
     private async Task PersistAsync(TuiContext context, TuiSurfaceTestReport report, CancellationToken cancellationToken)

@@ -133,6 +133,7 @@ public static class TuiGuiRestore
         {
             X = 0, Y = Pos.AnchorEnd(4), Width = Dim.Fill(), Height = 4
         };
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
         var refreshButton = new Button
         {
             X = 1, Y = 0,
@@ -149,7 +150,7 @@ public static class TuiGuiRestore
             Text = context.L("Tui.Restore.Back"),
             IsDefault = true
         };
-        actions.Add(refreshButton, classicButton, closeButton);
+        actionsBody.Add(refreshButton, classicButton, closeButton);
         window.Add(actions);
 
         string? nextScreen = null;

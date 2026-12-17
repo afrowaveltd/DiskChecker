@@ -38,6 +38,39 @@ public sealed class TuiSeekNativeTests
     }
 
     [Fact]
+    public void DefaultSeekTypeIsFullStrokeWithVProfileDescription()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var request = TuiSeekModel.BuildRequest(Disk(), (SeekTestRecommendation?)null, SeekTestType.FullStroke);
+        Assert.Equal(SeekTestType.FullStroke, request.TestType);
+        Assert.Equal(1000, request.SeekCount);
+        Assert.Equal(1000, request.SkipSegments);
+        Assert.Contains("V profile", TuiSeekModel.TypeDescription(SeekTestType.FullStroke, harness.Context));
+        Assert.Equal(SeekTestType.Random, TuiSeekModel.NextType(SeekTestType.FullStroke));
+        Assert.Equal(SeekTestType.Skip, TuiSeekModel.NextType(SeekTestType.Random));
+        Assert.Equal(SeekTestType.FullStroke, TuiSeekModel.NextType(SeekTestType.Skip));
+    }
+
+    [Fact]
+    public void SelectedSeekTypeOverridesRecommendationTypeAndCount()
+    {
+        var recommendation = Recommendation();
+        var selected = TuiSeekModel.BuildRequest(Disk(), recommendation, SeekTestType.FullStroke);
+
+        Assert.Equal(SeekTestType.FullStroke, selected.TestType);
+        Assert.Equal(1000, selected.SeekCount);
+        Assert.Equal(777, selected.SkipSegments);
+
+        var recommended = TuiSeekModel.BuildRequest(Disk(), recommendation, SeekTestType.Random);
+        Assert.Equal(SeekTestType.Random, recommended.TestType);
+        Assert.Equal(1500, recommended.SeekCount);
+
+        var skip = TuiSeekModel.BuildRequest(Disk(), recommendation, SeekTestType.Skip);
+        Assert.Equal(SeekTestType.Skip, skip.TestType);
+        Assert.Equal(1000, skip.SeekCount);
+    }
+
+    [Fact]
     public void ProgressStateUpdatesAndFormatsRealMeasurements()
     {
         using var harness = TestHarness.Create(language: "en");

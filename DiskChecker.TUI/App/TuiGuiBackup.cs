@@ -115,6 +115,7 @@ public static class TuiGuiBackup
         {
             X = 0, Y = Pos.AnchorEnd(6), Width = Dim.Fill(), Height = 6
         };
+        var actionsBody = TuiGuiLayout.CreateBody(actions);
         var modeButton = new Button
         {
             X = 1, Y = 0, Text = context.L("Tui.Backup.Native.CycleMode")
@@ -132,7 +133,7 @@ public static class TuiGuiBackup
             X = Pos.Right(classicButton) + 1, Y = 2, Text = context.L("Tui.Backup.Native.Back"),
             IsDefault = true
         };
-        actions.Add(modeButton, refreshButton, classicButton, backButton);
+        actionsBody.Add(modeButton, refreshButton, classicButton, backButton);
         window.Add(actions);
 
         var disk = context.Selection.SelectedDisk;
