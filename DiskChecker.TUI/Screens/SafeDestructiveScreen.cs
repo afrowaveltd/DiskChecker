@@ -937,15 +937,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
 
         var smart = _smartAfter ?? _smartBefore;
         using var scope = context.CreateScope();
-        var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
-        var repository = scope.ServiceProvider.GetRequiredService<IDiskCardRepository>();
-        var certificateGenerator = scope.ServiceProvider.GetRequiredService<ICertificateGenerator>();
-
-        var card = await cardService.GetOrCreateCardAsync(disk, smart, cancellationToken).ConfigureAwait(false);
+        var persistence = scope.ServiceProvider.GetRequiredService<SafeDestructiveResultPersistenceService>();
 
         var session = new TestSession
         {
-            DiskCardId = card.Id,
             SessionId = Guid.NewGuid(),
             TestType = TestType.AbsoluteDestructive,
             StartedAt = startedAt,
@@ -977,39 +972,44 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 : _smartAfter?.Temperature,
         };
 
-        session = await repository.CreateTestSessionAsync(session).ConfigureAwait(false);
+        var outcome = await persistence.PersistAsync(
+            disk,
+            smart,
+            session,
+            (savedSession, card, certificate) =>
+            {
+                certificate.CertificateNumber = BuildCertificateNumber();
+                certificate.TestType = context.L("Tui.SafeDestructive.Certificate.TestType");
+                certificate.Grade = _grade;
+                certificate.Score = _score;
+                certificate.TestDuration = savedSession.Duration;
+                certificate.SanitizationPerformed = _sanitize is not null;
+                certificate.SanitizationMethod = _sanitize is null ? null : context.L("Tui.SafeDestructive.Certificate.SanitizeMethod");
+                certificate.DataVerified = _backup?.Verified ?? false;
+                certificate.Recommended = _score >= 70;
+                certificate.Notes = BuildNotes(context, smart);
+                certificate.TemperatureRange = _maxTemperature > 0
+                    ? string.Create(CultureInfo.InvariantCulture, $"{_minTemperature}-{_maxTemperature}°C")
+                    : "N/A";
+                certificate.ErrorCount = _sanitize?.ErrorsDetected ?? 0;
+                certificate.SeekAvgLatencyMs = _seeks.Count == 0
+                    ? null
+                    : _seeks.Values.SelectMany(result => result.Samples).Select(sample => sample.LatencyMs).DefaultIfEmpty(0).Average();
+                certificate.SeekTestSummary = _seeks.Count == 0
+                    ? null
+                    : string.Join(" | ", _seeks.Select(pair => string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{pair.Key}: {pair.Value.AverageLatencyMs:F2} ms")));
+                certificate.RecommendationNotes = _results;
+                return certificate;
+            },
+            cancellationToken).ConfigureAwait(false);
 
-        var certificate = await certificateGenerator.GenerateCertificateAsync(session, card).ConfigureAwait(false);
-        certificate.CertificateNumber = BuildCertificateNumber();
-        certificate.TestType = context.L("Tui.SafeDestructive.Certificate.TestType");
-        certificate.Grade = _grade;
-        certificate.Score = _score;
-        certificate.TestDuration = session.Duration;
-        certificate.SanitizationPerformed = _sanitize is not null;
-        certificate.SanitizationMethod = _sanitize is null ? null : context.L("Tui.SafeDestructive.Certificate.SanitizeMethod");
-        certificate.DataVerified = _backup?.Verified ?? false;
-        certificate.Recommended = _score >= 70;
-        certificate.Notes = BuildNotes(context, smart);
-        certificate.TemperatureRange = _maxTemperature > 0
-            ? string.Create(CultureInfo.InvariantCulture, $"{_minTemperature}-{_maxTemperature}°C")
-            : "N/A";
-        certificate.ErrorCount = _sanitize?.ErrorsDetected ?? 0;
-        certificate.SeekAvgLatencyMs = _seeks.Count == 0
-            ? null
-            : _seeks.Values.SelectMany(result => result.Samples).Select(sample => sample.LatencyMs).DefaultIfEmpty(0).Average();
-        certificate.SeekTestSummary = _seeks.Count == 0
-            ? null
-            : string.Join(" | ", _seeks.Select(pair => string.Create(
-                CultureInfo.InvariantCulture,
-                $"{pair.Key}: {pair.Value.AverageLatencyMs:F2} ms")));
-        certificate.RecommendationNotes = _results;
-
-        certificate = await repository.CreateCertificateAsync(certificate).ConfigureAwait(false);
-
+        var certificate = outcome.Certificate;
         _certificate = certificate;
-        _sessionId = session.Id;
-        context.Selection.SelectedDiskCardId = card.Id;
-        context.Selection.SelectedTestSessionId = session.Id;
+        _sessionId = outcome.SessionId;
+        context.Selection.SelectedDiskCardId = outcome.CardId;
+        context.Selection.SelectedTestSessionId = outcome.SessionId;
         context.Selection.SelectedCertificateId = certificate.Id;
         _status = context.L("Tui.SafeDestructive.Status.Saved", certificate.CertificateNumber, _grade, _score);
     }

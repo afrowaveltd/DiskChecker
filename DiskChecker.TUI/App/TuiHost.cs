@@ -70,6 +70,7 @@ public static class TuiHost
         services.AddScoped<CertificateExportService>();
         services.AddScoped<SurfaceTestPersistenceService>();
         services.AddScoped<SeekResultPersistenceService>();
+        services.AddScoped<SafeDestructiveResultPersistenceService>();
         services.AddScoped<SurfaceResultPersistenceService>();
         services.AddScoped<ISurfaceTestService, SurfaceTestService>();
         services.AddScoped<ITestAnalysisDataService, TestAnalysisDataService>();

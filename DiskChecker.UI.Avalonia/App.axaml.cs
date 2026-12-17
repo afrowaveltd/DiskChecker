@@ -279,6 +279,7 @@ public partial class App : global::Avalonia.Application
         // Infrastructure and application surface test components
         services.AddSingleton<DiskChecker.Infrastructure.Hardware.SurfaceTestExecutorFactory>();
         services.AddScoped<SurfaceTestPersistenceService>();
+        services.AddScoped<SafeDestructiveResultPersistenceService>();
         services.AddScoped<ISurfaceTestService, SurfaceTestService>();
         // Register analysis/reporting components
         services.AddSingleton<TestReportAnalysisService>(sp =>
