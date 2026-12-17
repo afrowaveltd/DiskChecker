@@ -153,8 +153,7 @@ public static class TuiHost
         ArgumentNullException.ThrowIfNull(provider);
         using var scope = provider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<DiskCheckerDbContext>();
-        context.Database.EnsureCreated();
-        SchemaCompatibilityPatcher.Apply(context);
+        DatabaseSchemaInitializer.Initialize(context);
     }
 
     private static DatabaseStorageSettings ResolveDatabaseSettings(TuiOptions options, SettingsService settingsService)

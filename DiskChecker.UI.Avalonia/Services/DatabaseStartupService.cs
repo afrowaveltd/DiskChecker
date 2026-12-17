@@ -30,9 +30,7 @@ public sealed class DatabaseStartupService
         {
             using var scope = _scopeFactory.CreateScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<DiskCheckerDbContext>();
-            await dbContext.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
-            await Task.Run(() => SchemaCompatibilityPatcher.Apply(dbContext), cancellationToken)
-                .ConfigureAwait(false);
+            await DatabaseSchemaInitializer.InitializeAsync(dbContext, cancellationToken).ConfigureAwait(false);
             return new DatabaseStartupResult(true, null);
         }
         catch (OperationCanceledException)

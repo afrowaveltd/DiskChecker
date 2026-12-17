@@ -675,8 +675,8 @@ public class DiskCardRepository : IDiskCardRepository
                 FROM TestSessions_TemperatureSamples
                 WHERE TestSessionId = @sessionId
                   AND (Id % @step) = 0
-                ORDER BY {(hasTimestampColumn ? "Timestamp, " : "")}Id
-                LIMIT @maxPoints";
+                ORDER BY {(hasTimestampColumn ? "Timestamp, " : "")}Id"
+             + DatabaseProviderConfiguration.RowLimitClause(connection);
 
          var sessionParam = command.CreateParameter();
          sessionParam.ParameterName = "@sessionId";
@@ -817,15 +817,13 @@ public class DiskCardRepository : IDiskCardRepository
                 WHERE TestSessionId = @sessionId
                   AND (SpeedMBps > 0 OR IsStalled <> 0)
                   AND (Id % @step) = 0
-                ORDER BY Id
-                LIMIT @maxPoints"
+                ORDER BY Id" + DatabaseProviderConfiguration.RowLimitClause(connection)
           : $@"SELECT ProgressPercent, SpeedMBps, {timestampSelect}, {bytesSelect}, 0 AS IsStalled
                 FROM {tableName}
                 WHERE TestSessionId = @sessionId
                   AND SpeedMBps > 0
                   AND (Id % @step) = 0
-                ORDER BY Id
-                LIMIT @maxPoints";
+                ORDER BY Id" + DatabaseProviderConfiguration.RowLimitClause(connection);
 
       var sessionParam = command.CreateParameter();
       sessionParam.ParameterName = "@sessionId";
@@ -939,6 +937,13 @@ public class DiskCardRepository : IDiskCardRepository
 
    private static async Task<bool> ColumnExistsAsync(DbConnection connection, string tableName, string columnName)
    {
+      // Legacy column probes are SQLite-only (PRAGMA table_info). Migrations/current
+      // schemas on PostgreSQL and SQL Server always contain the queried columns.
+      if(connection is not Microsoft.Data.Sqlite.SqliteConnection)
+      {
+         return true;
+      }
+
       await using var command = connection.CreateCommand();
       command.CommandText = $"PRAGMA table_info({tableName});";
       await using var reader = await command.ExecuteReaderAsync();
