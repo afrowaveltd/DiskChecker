@@ -260,6 +260,28 @@ public sealed class TuiSafeWorkflowService
     }
 
     /// <summary>
+    /// Re-verifies the backup image checksum immediately before writing it back to the target,
+    /// then performs the restore. A changed or truncated image fails closed before any target
+    /// I/O is opened.
+    /// </summary>
+    public async Task<TuiSafeRestoreResult> RestoreVerifiedAsync(
+        string imagePath,
+        string targetPath,
+        long totalBytes,
+        string expectedSha256,
+        IProgress<TuiSafeTransferProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expectedSha256);
+        if (!await VerifyImageAsync(imagePath, expectedSha256, totalBytes, null, cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidDataException("Backup image checksum mismatch or truncated image; restore aborted before target I/O.");
+        }
+
+        return await RestoreAsync(imagePath, targetPath, totalBytes, progress, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Streams the image back onto the target in 1 MiB blocks.
     /// </summary>
     public async Task<TuiSafeRestoreResult> RestoreAsync(

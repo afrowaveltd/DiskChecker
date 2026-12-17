@@ -4179,5 +4179,6 @@
   "SmartCheck.Ui.LoadingSmartPanel": "Načítám SMART data…",
   "Tui.Dashboard.Activity.ChartThroughput": "Rychlost: {0}",
   "Tui.Dashboard.Activity.ChartLatency": "Latence: {0}",
-  "Tui.Dashboard.Activity.ChartIdle": "Živý graf: žádné aktivní měření"
+  "Tui.Dashboard.Activity.ChartIdle": "Živý graf: žádné aktivní měření",
+  "Tui.SafeDestructive.Error.BackupChanged": "Ověřená záloha se změnila nebo je poškozená – obnova nebude spuštěna."
 }

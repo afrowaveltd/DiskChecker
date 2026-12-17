@@ -4179,5 +4179,6 @@
   "SmartCheck.Ui.LoadingSmartPanel": "جارٍ تحميل بيانات SMART…",
   "Tui.Dashboard.Activity.ChartThroughput": "السرعة: {0}",
   "Tui.Dashboard.Activity.ChartLatency": "الاستجابة: {0}",
-  "Tui.Dashboard.Activity.ChartIdle": "الرسم الحي: لا يوجد قياس نشط"
+  "Tui.Dashboard.Activity.ChartIdle": "الرسم الحي: لا يوجد قياس نشط",
+  "Tui.SafeDestructive.Error.BackupChanged": "تغيّرت النسخة الاحتياطية الموثّقة أو تلفت – لن يبدأ الاستعادة."
 }

@@ -746,19 +746,34 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             throw new InvalidOperationException(context.L("Tui.SafeDestructive.Error.NoBackup"));
         }
+        if (!backup.Verified || string.IsNullOrWhiteSpace(backup.Sha256))
+        {
+            throw new InvalidOperationException(context.L("SafeDestructive.Error.BackupNotVerified"));
+        }
 
         state.SetPhaseState(PhaseRestore, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.Restore"));
         state.Phase = context.L("Tui.SafeDestructive.Phase.Restore");
 
         await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
         var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, series, null);
-        var restored = await Workflow.RestoreAsync(
-                backup.ImagePath,
-                disk.Path,
-                backup.TotalBytes,
-                reporter,
-                cancellationToken)
-            .ConfigureAwait(false);
+        TuiSafeRestoreResult restored;
+        try
+        {
+            restored = await Workflow.RestoreVerifiedAsync(
+                    backup.ImagePath,
+                    disk.Path,
+                    backup.TotalBytes,
+                    backup.Sha256,
+                    reporter,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (InvalidDataException)
+        {
+            string message = context.L("Tui.SafeDestructive.Error.BackupChanged");
+            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, message);
+            throw new IOException(message);
+        }
 
         state.SetPhaseState(
             PhaseRestore,
@@ -893,7 +908,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
             var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, null, null);
-            await Workflow.RestoreAsync(backup.ImagePath, disk.Path, backup.TotalBytes, reporter, CancellationToken.None)
+            await Workflow.RestoreVerifiedAsync(backup.ImagePath, disk.Path, backup.TotalBytes, backup.Sha256, reporter, CancellationToken.None)
                 .ConfigureAwait(false);
 
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
@@ -918,8 +933,9 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         }
         catch (Exception ex)
         {
-            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, ex.Message);
-            state.AddLog(context.L("Tui.SafeDestructive.Emergency.Failed", ex.Message));
+            string message = ex is InvalidDataException ? context.L("Tui.SafeDestructive.Error.BackupChanged") : ex.Message;
+            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, message);
+            state.AddLog(context.L("Tui.SafeDestructive.Emergency.Failed", message));
         }
     }
 
