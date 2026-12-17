@@ -13,3 +13,7 @@ Baseline master 6429e2c7c0a8d017e55d263c6b4158342e19cbe5: PR #53 merged, exact P
 Parallel CopyMe agent: https://github.com/afrowaveltd/CopyMe/blob/main/DevelopmentHandoff.md ; start CM-01 baseline/audit, then CM-02. Coordinate DC-CM01/CM-05 shared API and fixture contract before implementing common engine. CopyMe never depends on DiskChecker. No integration until upstream capability is verified and pinned; no claims of bootability or lossless partial rescue.
 
 At each slice, commit/push and record exact SHA, PR, commands/results, skips, CI, blockers and next dependency-ready step; preserve previous history. No final release without owner approval. Planning only: no tests rerun, no code or hardware changed.
+
+## TUI icon handoff (2026-12-17)
+
+The isolated code and asset change is `b4399794` on `feat/tui-green-app-icon`. Keep the parallel TUI changes when integrating. Verify the green icon on the published Windows `dcheck.exe` next to the yellow desktop executable. Terminal hosts can supply their own tab icons.
