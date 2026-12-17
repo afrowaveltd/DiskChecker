@@ -22,6 +22,26 @@ public static class DatabaseSchemaInitializer
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        // EF Core compares provider-specific models before applying migrations.
+        // Borrow the application's connection without taking ownership of it.
+        if (context.Database.IsNpgsql())
+        {
+            await using var postgres = new PostgreSqlMigrationContext(
+                new DbContextOptionsBuilder<PostgreSqlMigrationContext>()
+                    .UseNpgsql(context.Database.GetDbConnection()).Options);
+            await postgres.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (context.Database.IsSqlServer())
+        {
+            await using var sqlServer = new SqlServerMigrationContext(
+                new DbContextOptionsBuilder<SqlServerMigrationContext>()
+                    .UseSqlServer(context.Database.GetDbConnection()).Options);
+            await sqlServer.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (!context.Database.IsSqlite())
         {
             await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
