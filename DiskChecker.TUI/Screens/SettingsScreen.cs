@@ -88,7 +88,7 @@ public sealed class SettingsScreen : ITuiScreen
             switch (choice)
             {
                 case ActionLanguage:
-                    ChooseLanguage(context, draft);
+                    await ChooseLanguageAsync(context, settings, draft).ConfigureAwait(false);
                     break;
 
                 case ActionTheme:
@@ -234,6 +234,12 @@ public sealed class SettingsScreen : ITuiScreen
             await settings.ResetToDefaultsAsync().ConfigureAwait(false);
             await LoadAsync(context, settings, draft).ConfigureAwait(false);
             ApplyTheme(draft.Theme);
+            context.Locale.SetLocale(draft.Language);
+            if (context.GetRequiredService<ISmartaProvider>() is IAdvancedSmartaProvider advanced)
+            {
+                await advanced.SetCacheTtlMinutesAsync(draft.SmartCacheTtlMinutes).ConfigureAwait(false);
+                await advanced.SetProbeTimeoutSecondsAsync(draft.SmartProbeTimeoutSeconds).ConfigureAwait(false);
+            }
             context.StatusMessage = context.L("Settings.ResetDone");
             context.Dialogs.Success(context.L("Settings.ResetButton"), context.L("Settings.ResetDone"));
         }
@@ -279,7 +285,7 @@ public sealed class SettingsScreen : ITuiScreen
             draft.ReportLanguage = choice;
     }
 
-    private static void ChooseLanguage(TuiContext context, SettingsDraft draft)
+    private static async Task ChooseLanguageAsync(TuiContext context, ISettingsService settings, SettingsDraft draft)
     {
         var available = context.Locale.AvailableLanguages;
         var choices = available
@@ -301,8 +307,19 @@ public sealed class SettingsScreen : ITuiScreen
         }
 
         draft.Language = choice;
-        context.Locale.SetLocale(choice);
-        context.StatusMessage = context.L("Settings.LanguageChanged", choice);
+        try
+        {
+            // Language switches are applied immediately and must survive leaving
+            // Settings without an explicit Save; persist them at the moment of choice.
+            await settings.SetLanguageAsync(choice).ConfigureAwait(false);
+            context.Locale.SetLocale(choice);
+            context.StatusMessage = context.L("Settings.LanguageChanged", choice);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            context.StatusMessage = context.L("Tui.Settings.SaveFailed", ex.Message);
+            context.Dialogs.Error(context.L("Common.Error"), context.StatusMessage);
+        }
     }
 
     private static async Task ChooseDatabaseActionAsync(TuiContext context, SettingsDraft draft, CancellationToken cancellationToken)

@@ -302,6 +302,25 @@ public sealed class SettingsScreenTests
         Assert.Equal("en", harness.Locale.CurrentLocale);
     }
 
+    [Fact]
+    public async Task LanguageChoiceIsPersistedEvenWhenLeavingWithoutSave()
+    {
+        using var harness = TestHarness.Create();
+        var settings = harness.GetRequiredService<ISettingsService>();
+
+        harness.Io.EnqueueChoice(SettingsScreen.ActionLanguage);
+        harness.Io.EnqueueChoice("en");
+        harness.Io.EnqueueChoice(TuiKeys.Back);
+
+        await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal("en", harness.Locale.CurrentLocale);
+        Assert.Equal("en", await settings.GetLanguageAsync());
+        Assert.Equal("en", await new DiskChecker.Application.Services.SettingsService(
+            Path.GetDirectoryName(harness.GetRequiredService<DiskChecker.Application.Services.SettingsService>().SettingsFilePath))
+            .GetLanguageAsync());
+    }
+
     private static TuiDataBackupService CreateDataBackupService(TestHarness harness) =>
         new(
             harness.GetRequiredService<IServiceScopeFactory>(),
