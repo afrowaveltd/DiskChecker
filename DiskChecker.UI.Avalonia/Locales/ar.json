@@ -4202,5 +4202,9 @@
   "Tui.Surface.FullTestConfirm": "سيكتب الاختبار أصفارًا على القرص كاملًا ثم يتحقق بالقراءة. سيُستبدل كل محتوى القرص.\\n\\n{0}\\n{1}\\n{2}\\n\\nهل تريد المتابعة؟",
   "Tui.Surface.SystemDiskBlocked": "لا يمكن الكتابة المدمّرة على قرص النظام.",
   "Tui.Surface.PartitionCreated": "تم إنشاء GPT / {0} (SCCM).",
-  "Tui.Surface.PartitionFailed": "فشل تحضير القرص: {0}"
+  "Tui.Surface.PartitionFailed": "فشل تحضير القرص: {0}",
+  "Tui.DiskSelection.Native.Loading": "جارٍ تحميل الأقراص...",
+  "Tui.DiskSelection.Native.LoadFailed": "فشل اكتشاف الأقراص: {0}",
+  "Tui.DiskSelection.Native.Classic": "الإجراءات الكلاسيكية (SMART، السجل، القفل)",
+  "Tui.DiskSelection.Native.Hint": "يحدّد ↑/↓ قرصًا (مشترك مع لوحة التحكم)؛ ينقل Tab بين الأزرار، ويعود Esc."
 }

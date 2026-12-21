@@ -74,6 +74,6 @@ public sealed class TuiDiskSelectionNativeTests
         Assert.Contains("Loading SMART data...", loading);
         Assert.DoesNotContain("Grade:", loading);
         Assert.Contains("SMART data: unavailable", unavailable);
-        Assert.Contains("No disk selected", noDisk);
+        Assert.Contains("No disk available", noDisk);
     }
 }

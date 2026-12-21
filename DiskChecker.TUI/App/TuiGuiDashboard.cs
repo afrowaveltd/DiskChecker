@@ -189,6 +189,15 @@ public static class TuiDashboardModel
         return rows;
     }
 
+    /// <summary>Formats one detected disk row (same layout as the dashboard list).</summary>
+    public static string FormatRow(TuiDashboardDisk row, bool unicode = true)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var sep = TuiDashboardFormats.Separator(unicode);
+        return $"{row.Name}{sep}{row.Path}{sep}{row.Capacity}{sep}{row.Serial}" +
+               (string.IsNullOrEmpty(row.Flags) ? string.Empty : $"{sep}{row.Flags}");
+    }
+
     public static void SynchronizeSelection(TuiContext context, CoreDriveInfo? drive)
     {
         if (drive == null) return;
@@ -293,7 +302,8 @@ public static class TuiDashboardModel
                context.L("Tui.Dashboard.Activity.ChartLatency", latencyText);
     }
 
-    public static string FormatDetail(CoreDriveInfo? drive, TuiContext context, SmartaData? smart = null, bool unicode = true)
+    public static string FormatDetail(CoreDriveInfo? drive, TuiContext context, SmartaData? smart = null,
+        bool unicode = true, bool smartLoading = false)
     {
         if (drive == null)
         {
@@ -352,7 +362,9 @@ public static class TuiDashboardModel
         }
         else if (drive.SupportsSmart)
         {
-            lines.Add(context.L("Tui.Dashboard.Detail.SmartDataUnavailable"));
+            lines.Add(context.L(smartLoading
+                ? "Tui.Smart.Overview.Loading"
+                : "Tui.Dashboard.Detail.SmartDataUnavailable"));
         }
 
         return string.Join(Environment.NewLine, lines);
@@ -566,12 +578,10 @@ public static class TuiGuiDashboard
         }
         void SetDiskRows(IReadOnlyList<TuiDashboardDisk> rows, string? preferredPath)
         {
-            var sep = TuiDashboardFormats.Separator(TuiThemeManager.SupportsUnicode);
             var items = rows.Count == 0
                 ? new ObservableCollection<string> { context.L("Tui.Dashboard.Empty") }
                 : new ObservableCollection<string>(rows.Select(row =>
-                    $"{row.Name}{sep}{row.Path}{sep}{row.Capacity}{sep}{row.Serial}" +
-                    (string.IsNullOrEmpty(row.Flags) ? "" : $"{sep}{row.Flags}")));
+                    TuiDashboardModel.FormatRow(row, TuiThemeManager.SupportsUnicode)));
             initializingDiskList = true;
             try
             {

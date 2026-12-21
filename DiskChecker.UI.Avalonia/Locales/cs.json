@@ -4202,5 +4202,9 @@
   "Tui.Surface.FullTestConfirm": "Test ZAPÍŠE nuly na celý disk a poté ověří čtením. Veškerý obsah disku bude přepsán.\\n\\n{0}\\n{1}\\n{2}\\n\\nPokračovat?",
   "Tui.Surface.SystemDiskBlocked": "Systémový disk nelze destruktivně přepsat.",
   "Tui.Surface.PartitionCreated": "GPT / {0} (SCCM) vytvořen.",
-  "Tui.Surface.PartitionFailed": "Příprava disku selhala: {0}"
+  "Tui.Surface.PartitionFailed": "Příprava disku selhala: {0}",
+  "Tui.DiskSelection.Native.Loading": "Načítám disky...",
+  "Tui.DiskSelection.Native.LoadFailed": "Detekce disků selhala: {0}",
+  "Tui.DiskSelection.Native.Classic": "Klasické akce (SMART, historie, zámek)",
+  "Tui.DiskSelection.Native.Hint": "↑/↓ vybere disk (sdílí se s dashboardem); Tab přepíná tlačítka, Esc se vrací."
 }

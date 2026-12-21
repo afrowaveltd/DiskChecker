@@ -4202,5 +4202,9 @@
   "Tui.Surface.FullTestConfirm": "The test WRITES zeros to the whole disk and then verifies by reading. All disk contents will be overwritten.\\n\\n{0}\\n{1}\\n{2}\\n\\nContinue?",
   "Tui.Surface.SystemDiskBlocked": "The system disk cannot be destructively overwritten.",
   "Tui.Surface.PartitionCreated": "GPT / {0} (SCCM) created.",
-  "Tui.Surface.PartitionFailed": "Disk preparation failed: {0}"
+  "Tui.Surface.PartitionFailed": "Disk preparation failed: {0}",
+  "Tui.DiskSelection.Native.Loading": "Loading disks...",
+  "Tui.DiskSelection.Native.LoadFailed": "Disk detection failed: {0}",
+  "Tui.DiskSelection.Native.Classic": "Classic actions (SMART, history, lock)",
+  "Tui.DiskSelection.Native.Hint": "↑/↓ selects a disk (shared with the dashboard); Tab moves to buttons, Esc returns."
 }

@@ -118,6 +118,15 @@ public static class Program
                         continue;
                     }
 
+                    if (target == ScreenIds.DiskSelection)
+                    {
+                        var diskSelectionAction = await TuiGuiDiskSelection.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (diskSelectionAction == null)
+                            continue;
+                        target = diskSelectionAction;
+                    }
+
                     if (target == ScreenIds.SmartCheck)
                     {
                         var smartAction = await TuiGuiSmartOverview.RunAsync(context, cancellation.AppToken)
