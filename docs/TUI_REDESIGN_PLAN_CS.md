@@ -184,6 +184,19 @@ Pravidla:
    s výběrem složek, potvrzení a průběhu) zůstává v klasickém Backup přes tlačítko
    Klasické akce; `TuiBackupModel` čistě formátuje; testy `TuiBackupNativeTests` (4/4),
    celá TUI sada 384/384.
+   **Nativní výběr disku + oprava tlačítek (hotovo 2026-12-21):** `TuiGuiDiskSelection`
+   (Terminal.Gui) nahrazuje klasickou obrazovku po výběru „Výběr disku“ v dashboardu: načítá
+   reálné disky z `ITuiDiskCache`, řádky/detail formátuje čistý `TuiDiskSelectionModel`
+   (skutečné fieldy, `N/A` pro chybějící data), vybraný disk synchronizuje do sdíleného
+   `TuiSelection`, asynchronně (10 s timeout + generation guard) doplní SMART zdraví a
+   známku/skóre vybraného disku, obnovuje seznam mimo UI vlákno a nabízí nativní přechod do
+   SMART přehledu i klasický handoff pro zámek/historii. **Oprava nefunkčních tlačítek:**
+   v Terminal.Gui 2.2.2 `Button.IsDefault` u sourozence přesměruje `Command.Accept`
+   tlačítka, které není výchozí, na default view a spolkne jeho `Accepted`; navíc `FrameView` s
+   `TabStop = NoStop` skrývá děti z Tab řetězce (GetFocusChain čte jen přímé potomky).
+   `TuiGuiLayout.ConfigureFrame` nyní používá `TabBehavior.TabStop` a
+   `TuiGuiLayout.AddActionButtons` přidává tlačítka bez `IsDefault`; všechny nativní obrazovky
+   jdou přes tento helper (`TuiGuiLayoutTests` 2/2, celá TUI sada 418/418).
    **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
    mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
    Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`
@@ -201,7 +214,10 @@ Pravidla:
    stdin/stdout (stávající TUI testy), SSH, Windows Terminal, Linux terminály; screenshot
    acceptance; lokalizace cs/en a dynamické jazyky z `Locales/*.json` + `languages.json`
    (nativní názvy, RTL značka `(RTL)`); plán Arabštiny a RTL acceptance = AUD-P2-09;
-   klávesové zkratky a myš.
+   klávesové zkratky a myš. **Stav 2026-12-21:** myš/klávesy: opraveno směrování kliknutí
+   na vedlejší tlačítka (žádné `IsDefault` mezi sourozenci) a Tab dosažení tlačítek ve
+   framech; testy `TuiGuiLayoutTests` 2/2. Manuální vizuální acceptance (SSH/Windows
+   Terminal/Linux, RTL) zůstává otevřená.
 
 ## Akceptační kritéria
 
