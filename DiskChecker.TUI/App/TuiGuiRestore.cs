@@ -147,10 +147,9 @@ public static class TuiGuiRestore
         var closeButton = new Button
         {
             X = Pos.Right(classicButton) + 1, Y = 0,
-            Text = context.L("Tui.Restore.Back"),
-            IsDefault = true
+            Text = context.L("Tui.Restore.Back")
         };
-        actionsBody.Add(refreshButton, classicButton, closeButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, refreshButton, classicButton, closeButton);
         window.Add(actions);
 
         string? nextScreen = null;

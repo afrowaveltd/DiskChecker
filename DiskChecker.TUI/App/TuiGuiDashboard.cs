@@ -673,7 +673,7 @@ public static class TuiGuiDashboard
         var openButton = new Button
         {
             Text = context.L("Tui.Dashboard.Open"),
-            X = 1, Y = 0, IsDefault = true
+            X = 1, Y = 0
         };
         openButton.Accepted += (_, _) => OpenSelected();
         var refreshButton = new Button
@@ -715,7 +715,7 @@ public static class TuiGuiDashboard
             X = Pos.Right(themeButton) + 1, Y = 0
         };
         exitButton.Accepted += (_, _) => exit();
-        actionsBody.Add(openButton, refreshButton, themeButton, exitButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, openButton, refreshButton, themeButton, exitButton);
 
         var statusDot = TuiDashboardFormats.StatusDot(TuiThemeManager.SupportsUnicode);
         var statusSep = TuiThemeManager.SupportsUnicode ? "   ·   " : "   |   ";

@@ -163,7 +163,7 @@ public static class TuiGuiComparison
         };
         var compareButton = new Button
         {
-            X = 1, Y = 2, Text = context.L("Tui.Comparison.Action.Compare"), IsDefault = true
+            X = 1, Y = 2, Text = context.L("Tui.Comparison.Action.Compare")
         };
         var refreshButton = new Button
         {
@@ -177,7 +177,7 @@ public static class TuiGuiComparison
         {
             X = Pos.Right(classicButton) + 1, Y = 4, Text = context.L("Tui.Comparison.Back")
         };
-        actionsBody.Add(firstButton, secondButton, compareButton, refreshButton, classicButton, backButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, firstButton, secondButton, compareButton, refreshButton, classicButton, backButton);
         window.Add(actions);
 
         string? nextScreen = null;

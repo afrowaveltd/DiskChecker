@@ -193,10 +193,9 @@ public static class TuiGuiSurface
         var backButton = new Button
         {
             X = Pos.Right(classicButton) + 1, Y = 2,
-            Text = context.L("Tui.Surface.Back"),
-            IsDefault = true
+            Text = context.L("Tui.Surface.Back")
         };
-        actionsBody.Add(startFullButton, quickButton, fullTestButton, stopButton, classicButton, backButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, startFullButton, quickButton, fullTestButton, stopButton, classicButton, backButton);
         window.Add(actions);
 
         string? nextScreen = null;

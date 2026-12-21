@@ -129,10 +129,9 @@ public static class TuiGuiSettings
         var closeButton = new Button
         {
             X = Pos.Right(classicButton) + 1, Y = 5,
-            Text = context.L("Tui.Settings.Overview.Back"),
-            IsDefault = true
+            Text = context.L("Tui.Settings.Overview.Back")
         };
-        actionsBody.Add(languageButton, themeButton, reportLanguageButton, loggingButton, classicButton, closeButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, languageButton, themeButton, reportLanguageButton, loggingButton, classicButton, closeButton);
         window.Add(actions);
 
         string? nextScreen = null;

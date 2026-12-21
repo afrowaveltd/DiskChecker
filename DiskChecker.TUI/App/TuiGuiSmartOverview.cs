@@ -161,10 +161,9 @@ public static class TuiGuiSmartOverview
         var closeButton = new Button
         {
             Text = context.L("Tui.Smart.Overview.Close"),
-            X = Pos.Right(classicButton) + 1, Y = 1,
-            IsDefault = true
+            X = Pos.Right(classicButton) + 1, Y = 1
         };
-        actionsBody.Add(refreshButton, certificateButton, classicButton, closeButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, refreshButton, certificateButton, classicButton, closeButton);
         window.Add(actions);
 
         string? nextScreen = null;

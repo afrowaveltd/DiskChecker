@@ -235,10 +235,9 @@ public static class TuiGuiSeek
         var backButton = new Button
         {
             X = 1, Y = 6,
-            Text = context.L("Tui.Seek.Back"),
-            IsDefault = true
+            Text = context.L("Tui.Seek.Back")
         };
-        actionsBody.Add(typeButton, startButton, cancelButton, refreshButton, classicButton, backButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, typeButton, startButton, cancelButton, refreshButton, classicButton, backButton);
         window.Add(actions);
 
         string? nextScreen = null;

@@ -130,10 +130,9 @@ public static class TuiGuiBackup
         };
         var backButton = new Button
         {
-            X = Pos.Right(classicButton) + 1, Y = 2, Text = context.L("Tui.Backup.Native.Back"),
-            IsDefault = true
+            X = Pos.Right(classicButton) + 1, Y = 2, Text = context.L("Tui.Backup.Native.Back")
         };
-        actionsBody.Add(modeButton, refreshButton, classicButton, backButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, modeButton, refreshButton, classicButton, backButton);
         window.Add(actions);
 
         var disk = context.Selection.SelectedDisk;

@@ -161,6 +161,7 @@ public sealed class TuiDashboardTests
 
         Assert.True(frame.CanFocus);
         Assert.True(button.CanFocus);
+        Assert.Equal(TabBehavior.TabStop, frame.TabStop);
         Assert.Same(frame, button.SuperView);
         Assert.Equal(LineStyle.Single, frame.BorderStyle);
         Assert.Equal(new Thickness(1), frame.Border.Thickness);

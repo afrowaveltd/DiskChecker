@@ -119,11 +119,11 @@ public static class TuiGuiAbout
         var closeButton = new Button
         {
             Text = context.L("Common.Back"),
-            X = 1, Y = Pos.AnchorEnd(2),
-            IsDefault = true
+            X = 1, Y = Pos.AnchorEnd(2)
         };
         closeButton.Accepted += (_, _) => app.RequestStop(window);
-        window.Add(content, closeButton);
+        window.Add(content);
+        TuiGuiLayout.AddActionButtons(window, closeButton);
         window.KeyDown += (_, key) =>
         {
             if (key.KeyCode == KeyCode.Esc)

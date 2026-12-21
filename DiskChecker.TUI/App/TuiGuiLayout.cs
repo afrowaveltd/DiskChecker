@@ -32,7 +32,9 @@ public static class TuiGuiLayout
         // A non-focusable parent makes Terminal.Gui refuse SetFocus for every
         // descendant, silently disabling Tab/Enter/Space and mouse activation.
         frame.CanFocus = true;
-        frame.TabStop = TabBehavior.NoStop;
+        // Terminal.Gui builds the Tab chain from direct children only, so a frame
+        // marked NoStop hides its buttons and lists from keyboard navigation.
+        frame.TabStop = TabBehavior.TabStop;
     }
 
     /// <summary>
@@ -43,6 +45,25 @@ public static class TuiGuiLayout
     {
         ConfigureFrame(frame);
         return frame;
+    }
+
+    /// <summary>
+    /// Adds action buttons to a frame body. Terminal.Gui 2.2.2 redirects
+    /// <see cref="Command.Accept"/> from a non-default button to a sibling marked
+    /// <see cref="Button.IsDefault"/> and swallows the clicked button's
+    /// <see cref="View.Accepted"/> event, so sibling action buttons must never be
+    /// default accept targets. Enter/Space on the focused button still activates it.
+    /// </summary>
+    public static void AddActionButtons(View body, params Button[] buttons)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(buttons);
+        foreach (var button in buttons)
+        {
+            ArgumentNullException.ThrowIfNull(button);
+            button.IsDefault = false;
+            body.Add(button);
+        }
     }
 
     /// <summary>Applies the active theme to a window and forces a full redraw.</summary>

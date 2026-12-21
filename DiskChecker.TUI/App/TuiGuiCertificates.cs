@@ -144,10 +144,9 @@ public static class TuiGuiCertificates
         var closeButton = new Button
         {
             X = Pos.Right(classicButton) + 1, Y = 0,
-            Text = context.L("Tui.Certificates.Back"),
-            IsDefault = true
+            Text = context.L("Tui.Certificates.Back")
         };
-        actionsBody.Add(refreshButton, classicButton, closeButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, refreshButton, classicButton, closeButton);
         window.Add(actions);
 
         string? nextScreen = null;
