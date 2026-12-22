@@ -217,6 +217,15 @@ Pravidla:
      `PostTestPartitionSafetyTests` (+2), `AbsoluteDestructiveScreenTests` (+3),
      `SafeDestructiveScreenTests` (+2), `TuiSmartOverviewTests` (+3), celá TUI sada
      **433/433**, build 0/0.
+   **SMART self-testy v nativním přehledu (hotovo 2026-12-22):** `TuiGuiSmartOverview`
+   nabízí Krátký/Rozšířený self-test a Přerušit s nativním potvrzením, odmítnutím systémového
+   disku, asynchronním spuštěním přes `SmartCheckService`, pollingem stavu mimo UI vlákno
+   (`AddTimeout` + `app.Invoke`, žádné UI volání z workeru), zobrazením posledního výsledku
+   z logu (lokalizované typy/stavy) a čerstvým načtením SMART dat po dokončení/abortu.
+   Nové klíče cs/en/ar `Tui.Smart.Overview.SelfTest*` (4239 klíčů); testy
+   `TuiSmartOverviewTests` (+2, celkem 8/8), `LocalizationCoverageTests` zelené, plná TUI
+   sada **435/435**, build 0/0. Ruční acceptance checklist pro závěrečnou společnou revizi:
+   `docs/TUI_REAL_ACCEPTANCE_CS.md`.
    **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
    mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
    Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`
