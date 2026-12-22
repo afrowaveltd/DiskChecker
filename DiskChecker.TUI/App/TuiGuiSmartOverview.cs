@@ -182,7 +182,7 @@ public static class TuiGuiSmartOverview
             var disk = context.Selection.SelectedDisk;
             if (disk == null || currentSmart == null)
             {
-                context.Dialogs.Warning(context.L("SMART.Title"),
+                TuiGuiDialogs.Warning(app, context, context.L("SMART.Title"),
                     context.L("Tui.Smart.Overview.CertificateNeedsData"));
                 return;
             }
@@ -193,7 +193,7 @@ public static class TuiGuiSmartOverview
                 var result = await smartCheck.RunAsync(disk, CancellationToken.None).ConfigureAwait(false);
                 if (result?.SmartaData == null || result.Rating == null)
                 {
-                    context.Dialogs.Warning(context.L("SMART.Title"),
+                    TuiGuiDialogs.Warning(app, context, context.L("SMART.Title"),
                         context.L("Tui.Smart.Overview.CertificateNeedsData"));
                     return;
                 }
@@ -212,7 +212,7 @@ public static class TuiGuiSmartOverview
             catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException
                                        or Microsoft.EntityFrameworkCore.DbUpdateException)
             {
-                context.Dialogs.Error(context.L("SMART.Title"),
+                TuiGuiDialogs.Error(app, context, context.L("SMART.Title"),
                     context.L("Tui.Smart.Overview.CertificateFailed", ex.Message));
             }
         };

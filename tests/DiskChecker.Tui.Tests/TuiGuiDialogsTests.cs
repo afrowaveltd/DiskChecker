@@ -41,4 +41,16 @@ public sealed class TuiGuiDialogsTests
             Assert.NotEqual(buttons[0], buttons[1]);
         }
     }
+
+    [Fact]
+    public void NativeScreensDoNotUseSpectreConsoleDialogs()
+    {
+        string directory = Path.Combine(TestPaths.RepositoryRoot, "DiskChecker.TUI", "App");
+        var offenders = Directory.GetFiles(directory, "*.cs")
+            .Where(file => File.ReadAllText(file).Contains("context.Dialogs", StringComparison.Ordinal))
+            .Select(Path.GetFileName)
+            .ToArray();
+
+        Assert.Empty(offenders);
+    }
 }

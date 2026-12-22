@@ -101,11 +101,12 @@ public static class TuiSurfaceModel
 }
 
 /// <summary>
-/// Native Terminal.Gui surface test limited to non-destructive sequential read scans
-/// (full disk or 512 MB quick sample). Write-verify and sanitization deliberately stay
-/// in the classic screen where their confirmation and safety flows live. A live
-/// throughput sparkline is fed by a bounded ring buffer; the measurement reporter never
-/// calls UI code.
+/// Native Terminal.Gui surface test screen: full or 512 MB sample sequential read scans,
+/// a quick read-only sample and the guarded full write-verify test. Write-verify requires a
+/// native confirmation, re-verifies the captured disk identity, keeps a power-management
+/// session active and offers optional post-test GPT preparation through native dialogs.
+/// A live throughput sparkline is fed by a bounded ring buffer; the measurement reporter
+/// never calls UI code.
 /// </summary>
 public static class TuiGuiSurface
 {
@@ -312,16 +313,16 @@ public static class TuiGuiSurface
             }, CancellationToken.None);
         }
 
-        void StartRun(long? maxBytes, TuiSurfaceOperation operation = TuiSurfaceOperation.ReadScan,
+        async Task<bool> StartRun(long? maxBytes, TuiSurfaceOperation operation = TuiSurfaceOperation.ReadScan,
             PhysicalTargetIdentity? expectedIdentity = null)
         {
-            if (disk == null || runningCts != null) return;
+            if (disk == null || runningCts != null) return false;
             var runner = context.GetService<ITuiSurfaceTestRunner>();
             if (runner == null)
             {
                 statusText = context.L("Tui.Surface.NoService");
                 UpdateAll();
-                return;
+                return false;
             }
 
             var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes);
@@ -333,12 +334,39 @@ public static class TuiGuiSurface
             lastReport = null;
             lastSaved = null;
             saveError = null;
-            statusText = context.L("Tui.Surface.Running");
             resultLabel.Text = string.Empty;
+
+            IPowerManagementSession? powerSession = null;
+            string? powerStatusMessage = null;
+            try
+            {
+                (powerSession, powerStatusMessage) = await TuiPowerSession
+                    .StartAsync(context, runCts.Token,
+                        (title, message) => TuiGuiDialogs.Warning(app, context, title, message))
+                    .ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                TuiMeasurementActivityTracker.Complete();
+                if (ReferenceEquals(runningCts, runCts))
+                    runningCts = null;
+                runCts.Dispose();
+                UpdateAll();
+                return false;
+            }
+
+            statusText = context.L("Tui.Surface.Running");
+            if (!string.IsNullOrWhiteSpace(powerStatusMessage))
+                statusText += " · " + (TuiGuiText.ForTerminal(powerStatusMessage) ?? string.Empty);
             UpdateAll();
 
             _ = Task.Run(async () =>
             {
+                TuiSurfaceTestReport? report = null;
+                SurfacePersistenceOutcome? saved = null;
+                string? persistenceError = null;
+                string? failureStatus = null;
+                bool cancelled = false;
                 try
                 {
                     var reporter = new Progress<SurfaceTestProgress>(update =>
@@ -348,11 +376,9 @@ public static class TuiGuiSurface
                             update.PercentComplete, update.Phase, update.CurrentThroughputMbps);
                         series.Add(update.CurrentThroughputMbps > 0 ? update.CurrentThroughputMbps : null);
                     });
-                    var report = await runner.RunAsync(disk.Path, disk.TotalSize, options, reporter, runCts.Token)
+                    report = await runner.RunAsync(disk.Path, disk.TotalSize, options, reporter, runCts.Token)
                         .ConfigureAwait(false);
 
-                    SurfacePersistenceOutcome? saved = null;
-                    string? persistenceError = null;
                     if (report.Completed)
                     {
                         try
@@ -374,58 +400,72 @@ public static class TuiGuiSurface
                             persistenceError = ex.Message;
                         }
                     }
-
-                    app.Invoke(() =>
-                    {
-                        if (disposed) return;
-                        lastReport = report;
-                        lastSaved = saved;
-                        saveError = persistenceError;
-                        statusText = report.Completed
-                            ? string.Empty
-                            : report.Cancelled
-                                ? context.L("Tui.Surface.Cancelled")
-                                : context.L("Tui.Surface.Failed", report.FailureMessage ?? string.Empty);
-                        if (saved != null)
-                        {
-                            context.Selection.SelectedDiskCardId = saved.CardId;
-                            context.Selection.SelectedTestSessionId = saved.SessionId;
-                            context.Selection.SelectedCertificateId = null;
-                        }
-                        bool offerPartition = operation == TuiSurfaceOperation.WriteVerify &&
-                            report.Completed && report.ErrorCount == 0 && saved != null &&
-                            expectedIdentity != null;
-                        FinishRun(runCts);
-                        if (offerPartition)
-                        {
-                            var capturedIdentity = expectedIdentity!;
-                            app.AddTimeout(TimeSpan.Zero, () =>
-                            {
-                                _ = OfferPartitionAsync(capturedIdentity);
-                                return false;
-                            });
-                        }
-                    });
                 }
                 catch (OperationCanceledException)
                 {
-                    app.Invoke(() =>
-                    {
-                        if (disposed) return;
-                        statusText = context.L("Tui.Surface.Cancelled");
-                        FinishRun(runCts);
-                    });
+                    cancelled = true;
                 }
                 catch (Exception ex)
                 {
-                    app.Invoke(() =>
-                    {
-                        if (disposed) return;
-                        statusText = context.L("Tui.Surface.Failed", ex.Message);
-                        FinishRun(runCts);
-                    });
+                    failureStatus = context.L("Tui.Surface.Failed", ex.Message);
                 }
+
+                string? restoreWarning = await TuiPowerSession.StopAsync(context, powerSession)
+                    .ConfigureAwait(false);
+
+                app.Invoke(() =>
+                {
+                    if (disposed) return;
+                    if (cancelled)
+                    {
+                        statusText = context.L("Tui.Surface.Cancelled");
+                        FinishRun(runCts);
+                        return;
+                    }
+                    if (failureStatus != null)
+                    {
+                        statusText = failureStatus;
+                        FinishRun(runCts);
+                        return;
+                    }
+
+                    var finishedReport = report!;
+                    lastReport = finishedReport;
+                    lastSaved = saved;
+                    saveError = persistenceError;
+                    statusText = finishedReport.Completed
+                        ? string.Empty
+                        : finishedReport.Cancelled
+                            ? context.L("Tui.Surface.Cancelled")
+                            : context.L("Tui.Surface.Failed", finishedReport.FailureMessage ?? string.Empty);
+                    if (!string.IsNullOrWhiteSpace(restoreWarning))
+                    {
+                        statusText = string.IsNullOrWhiteSpace(statusText)
+                            ? restoreWarning!
+                            : statusText + " " + restoreWarning;
+                    }
+                    if (saved != null)
+                    {
+                        context.Selection.SelectedDiskCardId = saved.CardId;
+                        context.Selection.SelectedTestSessionId = saved.SessionId;
+                        context.Selection.SelectedCertificateId = null;
+                    }
+                    bool offerPartition = operation == TuiSurfaceOperation.WriteVerify &&
+                        finishedReport.Completed && finishedReport.ErrorCount == 0 && saved != null &&
+                        expectedIdentity != null;
+                    FinishRun(runCts);
+                    if (offerPartition)
+                    {
+                        var capturedIdentity = expectedIdentity!;
+                        app.AddTimeout(TimeSpan.Zero, () =>
+                        {
+                            _ = OfferPartitionAsync(capturedIdentity);
+                            return false;
+                        });
+                    }
+                });
             }, CancellationToken.None);
+            return true;
         }
 
         async Task OfferPartitionAsync(PhysicalTargetIdentity expectedIdentity)
@@ -434,13 +474,27 @@ public static class TuiGuiSurface
             try
             {
                 var sanitizer = context.GetRequiredService<IDiskSanitizationService>();
+                var prompts = new TuiPartitionPrompts(
+                    (title, message, danger) => TuiGuiDialogs.Confirm(app, context, title, message, danger),
+                    (title, message) => TuiGuiDialogs.Warning(app, context, title, message),
+                    (_, _) => null,
+                    formats =>
+                    {
+                        int? index = TuiGuiDialogs.Choose(
+                            app, context, context.L("PostTest.PrepareTitle"),
+                            context.L("PostTest.SelectFsPrompt"), formats);
+                        return index is { } chosen && chosen >= 0 && chosen < formats.Count
+                            ? formats[chosen]
+                            : null;
+                    });
                 var prepared = await PostTestPartitionPreparation.OfferAsync(
                     context, sanitizer, disk.Path, disk.Name, cancellationToken,
                     SanitizationTargetIdentity.FromDrive(disk),
                     (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
                         provider.GetRequiredService<IDiskDetectionService>(),
                         provider.GetRequiredService<ISettingsService>(),
-                        provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct)))
+                        provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct)),
+                    prompts)
                     .ConfigureAwait(false);
                 app.Invoke(() =>
                 {
@@ -469,12 +523,13 @@ public static class TuiGuiSurface
             if (disk == null || runningCts != null) return;
             if (disk.IsSystemDisk)
             {
-                context.Dialogs.Error(context.L("Tui.Surface.FullTestTitle"),
+                TuiGuiDialogs.Error(app, context, context.L("Tui.Surface.FullTestTitle"),
                     context.L("Tui.Surface.SystemDiskBlocked"));
                 return;
             }
             var expectedIdentity = PhysicalTargetIdentity.Capture(disk);
-            if (!context.Dialogs.Confirm(
+            if (!TuiGuiDialogs.Confirm(
+                    app, context,
                     context.L("Tui.Surface.FullTestTitle"),
                     context.L("Tui.Surface.FullTestConfirm", disk.Name, disk.Path, TuiFormats.Capacity(disk.TotalSize)),
                     danger: true))
@@ -489,15 +544,15 @@ public static class TuiGuiSurface
             }
             catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
             {
-                context.Dialogs.Error(context.L("Tui.Surface.FullTestTitle"), ex.Message);
+                TuiGuiDialogs.Error(app, context, context.L("Tui.Surface.FullTestTitle"), ex.Message);
                 return;
             }
-            StartRun(null, TuiSurfaceOperation.WriteVerify, expectedIdentity);
+            await StartRun(null, TuiSurfaceOperation.WriteVerify, expectedIdentity).ConfigureAwait(false);
         }
 
-        startFullButton.Accepted += (_, _) => StartRun(null);
-        quickButton.Accepted += (_, _) => StartRun(QuickSampleBytes);
-        fullTestButton.Accepted += async (_, _) => await StartDestructiveAsync().ConfigureAwait(false);
+        startFullButton.Accepted += async (_, _) => { await StartRun(null); };
+        quickButton.Accepted += async (_, _) => { await StartRun(QuickSampleBytes); };
+        fullTestButton.Accepted += async (_, _) => { await StartDestructiveAsync(); };
         stopButton.Accepted += (_, _) => CancelRun();
         classicButton.Accepted += (_, _) =>
         {
