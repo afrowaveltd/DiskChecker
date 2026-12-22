@@ -17,28 +17,28 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
 {
     private const int PhaseCount = 8;
 
-    private CoreDriveInfo? _disk;
-    private PhysicalTargetIdentity? _confirmedTarget;
-    private SmartaData? _baseline;
-    private SmartaData? _final;
-    private SanitizationResult? _sanitize1;
-    private SanitizationResult? _sanitize2;
-    private readonly Dictionary<SeekTestType, SeekTestResult> _seeks = new();
+    internal CoreDriveInfo? _disk;
+    internal PhysicalTargetIdentity? _confirmedTarget;
+    internal SmartaData? _baseline;
+    internal SmartaData? _final;
+    internal SanitizationResult? _sanitize1;
+    internal SanitizationResult? _sanitize2;
+    internal readonly Dictionary<SeekTestType, SeekTestResult> _seeks = new();
     // Bounded source-order telemetry for the common A4 PDF charts.
-    private readonly List<(double Percent, double Speed)> _pass1Write = new();
-    private readonly List<(double Percent, double Speed)> _pass1Read = new();
-    private readonly List<(double Percent, double Speed)> _pass2Write = new();
-    private readonly List<(double Percent, double Speed)> _pass2Read = new();
-    private DiskCertificate? _certificate;
-    private bool _certificatePdfSaved;
-    private string? _certificatePdfWarning;
-    private int? _sessionId;
-    private string _status = "Připraven ke spuštění.";
-    private string _results = string.Empty;
-    private string _grade = "-";
-    private double _score;
-    private int _minTemperature;
-    private int _maxTemperature;
+    internal readonly List<(double Percent, double Speed)> _pass1Write = new();
+    internal readonly List<(double Percent, double Speed)> _pass1Read = new();
+    internal readonly List<(double Percent, double Speed)> _pass2Write = new();
+    internal readonly List<(double Percent, double Speed)> _pass2Read = new();
+    internal DiskCertificate? _certificate;
+    internal bool _certificatePdfSaved;
+    internal string? _certificatePdfWarning;
+    internal int? _sessionId;
+    internal string _status = "Připraven ke spuštění.";
+    internal string _results = string.Empty;
+    internal string _grade = "-";
+    internal double _score;
+    internal int _minTemperature;
+    internal int _maxTemperature;
 
     public string Id => ScreenIds.AbsoluteDestructive;
 
@@ -65,7 +65,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             return ScreenResult.Back();
         }
 
-        await LoadBaselineAsync(context, cancellationToken).ConfigureAwait(false);
+        await LoadBaselineCoreAsync(context, cancellationToken).ConfigureAwait(false);
 
         while (true)
         {
@@ -92,7 +92,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
     }
 
-    private async Task LoadBaselineAsync(TuiContext context, CancellationToken cancellationToken)
+    internal async Task LoadBaselineCoreAsync(TuiContext context, CancellationToken cancellationToken)
     {
         _baseline = null;
         if (_disk is null || !_disk.SupportsSmart)
@@ -229,36 +229,8 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         var seekService = context.GetRequiredService<SeekTestService>();
         var startedAt = DateTime.UtcNow;
 
-        _sanitize1 = null;
-        _sanitize2 = null;
-        _seeks.Clear();
-        _pass1Write.Clear();
-        _pass1Read.Clear();
-        _pass2Write.Clear();
-        _pass2Read.Clear();
-        _final = null;
-        _certificate = null;
-        _certificatePdfSaved = false;
-        _certificatePdfWarning = null;
-        _results = string.Empty;
-        _minTemperature = int.MaxValue;
-        _maxTemperature = 0;
-
-        var progress = new TuiProgress();
-        foreach (string phase in new[]
-                 {
-                     "Příprava", "Sanitizace 1", "Seek: Full Stroke", "Seek: Random",
-                     "Seek: Skip", "Sanitizace 2", "Finalizace", "Volitelná příprava disku",
-                 })
-        {
-            progress.AddPhase(phase);
-        }
-
-        var chart = new TuiChart { MinX = 0, MaxX = 100, XSuffix = " %", YFormat = "F0" };
-        var writeSeries = chart.AddSeries("Zápis", TuiTheme.WriteSeries);
-        var readSeries = chart.AddSeries("Čtení", TuiTheme.ReadSeries);
-        var seekSeries = chart.AddSeries("Seek (ms)", TuiTheme.Accent);
-        progress.Chart = chart;
+        ResetRunState();
+        var progress = CreateRunProgress(context, out _, out var writeSeries, out var readSeries, out var seekSeries);
         progress.ShowChart = context.Io.Width >= 90;
 
         using var operationScope = context.GetRequiredService<TuiCancellation>().BeginOperation();
@@ -276,95 +248,13 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
 
             await context.Io.RunLiveAsync("Absolutní destruktivní test", progress, async state =>
             {
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(powerStatusMessage))
-                        state.AddLog(powerStatusMessage!);
-                    // Phase 0 – preparation
-                    state.SetPhaseState(0, TuiPhaseState.Running, "čtu SMART a teplotu");
-                    await LoadBaselineAsync(context, linked.Token).ConfigureAwait(false);
-                    UpdateTemperature(state, _baseline?.Temperature);
-                    state.SetPhaseState(0, TuiPhaseState.Completed, "připraveno");
-                    state.Percent = 100d / PhaseCount;
-
-                    // Phase 1 – sanitization #1
-                    await RunSanitizationPhaseAsync(context, sanitization, state, 1, writeSeries, readSeries, linked.Token)
-                        .ConfigureAwait(false);
-                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-
-                    // Phases 2-4 – seek patterns
-                    await RunSeekPhaseAsync(context, seekService, state, SeekTestType.FullStroke, 2, FullStrokeSeeks, seekSeries, linked.Token)
-                        .ConfigureAwait(false);
-                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-                    await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Random, 3, RandomSeeks, seekSeries, linked.Token)
-                        .ConfigureAwait(false);
-                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-                    await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Skip, 4, SkipSeeks, seekSeries, linked.Token)
-                        .ConfigureAwait(false);
-                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-
-                    // Phase 5 – sanitization #2
-                    await RunSanitizationPhaseAsync(context, sanitization, state, 5, writeSeries, readSeries, linked.Token)
-                        .ConfigureAwait(false);
-
-                    // Phase 6 – finalisation
-                    state.SetPhaseState(6, TuiPhaseState.Running, "sestavuji výsledky");
-                    await CaptureFinalSmartAsync(context, linked.Token).ConfigureAwait(false);
-                    state.SetPhaseState(6, TuiPhaseState.Completed, "výsledky připraveny");
-
-                    // Partitioning is not part of the test: ask only after
-                    // the certificate has been saved, outside this live operation.
-                    state.SetPhaseState(7, TuiPhaseState.Skipped, "příprava disku je volitelná");
-                    state.Percent = 100;
-                }
-                catch (OperationCanceledException)
-                {
-                    aborted = true;
-                    state.AddLog("Test přerušen uživatelem.");
-                }
-                catch (Exception ex)
-                {
-                    aborted = true;
-                    failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
-                    state.AddLog("Chyba: " + failure);
-                }
+                (aborted, failure) = await ExecutePhasesAsync(
+                    context, sanitization, seekService, state, writeSeries, readSeries, seekSeries,
+                    powerStatusMessage, linked.Token).ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
 
-            if (!aborted)
-            {
-                await FinalizeAsync(context, startedAt, cancellationToken).ConfigureAwait(false);
-                if (_certificate != null && _certificatePdfSaved && _disk != null)
-                {
-                    var expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
-                    var prepared = await PostTestPartitionPreparation.OfferAsync(
-                        context, sanitization, _disk.Path, _disk.Name, cancellationToken,
-                        DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
-                        (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
-                            provider.GetRequiredService<IDiskDetectionService>(),
-                            provider.GetRequiredService<ISettingsService>(),
-                            provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct))).ConfigureAwait(false);
-                    if (prepared == null)
-                    {
-                        progress.SetPhaseState(7, TuiPhaseState.Skipped, "přeskočeno");
-                    }
-                    else if (prepared.Success)
-                    {
-                        progress.SetPhaseState(7, TuiPhaseState.Completed, prepared.FileSystem ?? "GPT");
-                        _status += $" Připraven GPT / {prepared.FileSystem}, SCCM.";
-                    }
-                    else
-                    {
-                        progress.SetPhaseState(7, TuiPhaseState.Failed, prepared.ErrorMessage ?? "selhalo");
-                        _status += " Příprava disku selhala: " + prepared.ErrorMessage;
-                    }
-                }
-            }
-            else
-            {
-                _status = failure is null
-                    ? "Test byl přerušen uživatelem. Část fází nemusí být dokončena."
-                    : context.L("Tui.AbsoluteDestructive.Status.Failed", failure);
-            }
+            await CompleteRunAsync(context, startedAt, sanitization, progress, aborted, failure,
+                prompts: null, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -378,7 +268,172 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
     }
 
-    private Task VerifyTargetAsync(TuiContext context, CancellationToken ct)
+    internal void ResetRunState()
+    {
+        _sanitize1 = null;
+        _sanitize2 = null;
+        _seeks.Clear();
+        _pass1Write.Clear();
+        _pass1Read.Clear();
+        _pass2Write.Clear();
+        _pass2Read.Clear();
+        _final = null;
+        _certificate = null;
+        _certificatePdfSaved = false;
+        _certificatePdfWarning = null;
+        _results = string.Empty;
+        _minTemperature = int.MaxValue;
+        _maxTemperature = 0;
+    }
+
+    internal TuiProgress CreateRunProgress(
+        TuiContext context,
+        out TuiChart chart,
+        out TuiSeries writeSeries,
+        out TuiSeries readSeries,
+        out TuiSeries seekSeries)
+    {
+        var progress = new TuiProgress();
+        foreach (string phase in new[]
+                 {
+                     context.L("Tui.AbsoluteDestructive.Phase.Prepare"),
+                     context.L("Tui.AbsoluteDestructive.Phase.Sanitize1"),
+                     context.L("Tui.AbsoluteDestructive.Phase.SeekFullStroke"),
+                     context.L("Tui.AbsoluteDestructive.Phase.SeekRandom"),
+                     context.L("Tui.AbsoluteDestructive.Phase.SeekSkip"),
+                     context.L("Tui.AbsoluteDestructive.Phase.Sanitize2"),
+                     context.L("Tui.AbsoluteDestructive.Phase.Finalize"),
+                     context.L("Tui.AbsoluteDestructive.Phase.Partition"),
+                 })
+        {
+            progress.AddPhase(phase);
+        }
+
+        chart = new TuiChart { MinX = 0, MaxX = 100, XSuffix = " %", YFormat = "F0" };
+        writeSeries = chart.AddSeries(context.L("Tui.AbsoluteDestructive.Series.Write"), TuiTheme.WriteSeries);
+        readSeries = chart.AddSeries(context.L("Tui.AbsoluteDestructive.Series.Read"), TuiTheme.ReadSeries);
+        seekSeries = chart.AddSeries(context.L("Tui.AbsoluteDestructive.Series.Seek"), TuiTheme.Accent);
+        progress.Chart = chart;
+        return progress;
+    }
+
+    internal async Task<(bool Aborted, string? Failure)> ExecutePhasesAsync(
+        TuiContext context,
+        IDiskSanitizationService sanitization,
+        SeekTestService seekService,
+        TuiProgress state,
+        TuiSeries writeSeries,
+        TuiSeries readSeries,
+        TuiSeries seekSeries,
+        string? powerStatusMessage,
+        CancellationToken linkedToken)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(powerStatusMessage))
+                state.AddLog(powerStatusMessage!);
+            // Phase 0 – preparation
+            state.Phase = context.L("Tui.AbsoluteDestructive.Detail.ReadingSmart");
+            state.SetPhaseState(0, TuiPhaseState.Running, context.L("Tui.AbsoluteDestructive.Detail.ReadingSmart"));
+            await LoadBaselineCoreAsync(context, linkedToken).ConfigureAwait(false);
+            UpdateTemperature(state, _baseline?.Temperature);
+            state.SetPhaseState(0, TuiPhaseState.Completed, context.L("Tui.AbsoluteDestructive.Detail.Ready"));
+            state.Percent = 100d / PhaseCount;
+
+            // Phase 1 – sanitization #1
+            await RunSanitizationPhaseAsync(context, sanitization, state, 1, writeSeries, readSeries, linkedToken)
+                .ConfigureAwait(false);
+            await CooldownAsync(context, state, linkedToken).ConfigureAwait(false);
+
+            // Phases 2-4 – seek patterns
+            await RunSeekPhaseAsync(context, seekService, state, SeekTestType.FullStroke, 2, FullStrokeSeeks, seekSeries, linkedToken)
+                .ConfigureAwait(false);
+            await CooldownAsync(context, state, linkedToken).ConfigureAwait(false);
+            await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Random, 3, RandomSeeks, seekSeries, linkedToken)
+                .ConfigureAwait(false);
+            await CooldownAsync(context, state, linkedToken).ConfigureAwait(false);
+            await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Skip, 4, SkipSeeks, seekSeries, linkedToken)
+                .ConfigureAwait(false);
+            await CooldownAsync(context, state, linkedToken).ConfigureAwait(false);
+
+            // Phase 5 – sanitization #2
+            await RunSanitizationPhaseAsync(context, sanitization, state, 5, writeSeries, readSeries, linkedToken)
+                .ConfigureAwait(false);
+
+            // Phase 6 – finalisation
+            state.Phase = context.L("Tui.AbsoluteDestructive.Detail.BuildingResults");
+            state.SetPhaseState(6, TuiPhaseState.Running, context.L("Tui.AbsoluteDestructive.Detail.BuildingResults"));
+            await CaptureFinalSmartAsync(context, linkedToken).ConfigureAwait(false);
+            state.SetPhaseState(6, TuiPhaseState.Completed, context.L("Tui.AbsoluteDestructive.Detail.ResultsReady"));
+
+            // Partitioning is not part of the test: ask only after
+            // the certificate has been saved, outside this live operation.
+            state.Phase = context.L("Tui.AbsoluteDestructive.Phase.Partition");
+            state.SetPhaseState(7, TuiPhaseState.Skipped, context.L("Tui.AbsoluteDestructive.Detail.PartitionOptional"));
+            state.Percent = 100;
+            return (false, null);
+        }
+        catch (OperationCanceledException)
+        {
+            state.AddLog(context.L("Tui.AbsoluteDestructive.Log.Cancelled"));
+            return (true, null);
+        }
+        catch (Exception ex)
+        {
+            string failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+            state.AddLog(context.L("Tui.AbsoluteDestructive.Log.Error", failure));
+            return (true, failure);
+        }
+    }
+
+    internal async Task CompleteRunAsync(
+        TuiContext context,
+        DateTime startedAt,
+        IDiskSanitizationService sanitization,
+        TuiProgress progress,
+        bool aborted,
+        string? failure,
+        TuiPartitionPrompts? prompts,
+        CancellationToken cancellationToken)
+    {
+        if (!aborted)
+        {
+            await FinalizeAsync(context, startedAt, cancellationToken).ConfigureAwait(false);
+            if (_certificate != null && _certificatePdfSaved && _disk != null)
+            {
+                var expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
+                var prepared = await PostTestPartitionPreparation.OfferAsync(
+                    context, sanitization, _disk.Path, _disk.Name, cancellationToken,
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
+                    (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                        provider.GetRequiredService<IDiskDetectionService>(),
+                        provider.GetRequiredService<ISettingsService>(),
+                        provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct)),
+                    prompts).ConfigureAwait(false);
+                if (prepared == null)
+                {
+                    progress.SetPhaseState(7, TuiPhaseState.Skipped, context.L("Tui.AbsoluteDestructive.Detail.Skipped"));
+                }
+                else if (prepared.Success)
+                {
+                    progress.SetPhaseState(7, TuiPhaseState.Completed, prepared.FileSystem ?? "GPT");
+                    _status += " " + context.L("Tui.AbsoluteDestructive.Status.PartitionDone", prepared.FileSystem ?? "GPT");
+                }
+                else
+                {
+                    progress.SetPhaseState(7, TuiPhaseState.Failed, prepared.ErrorMessage ?? "selhalo");
+                    _status += " " + context.L("Tui.AbsoluteDestructive.Status.PartitionFailed", prepared.ErrorMessage ?? string.Empty);
+                }
+            }
+        }
+        else
+        {
+            _status = failure is null
+                ? context.L("Tui.AbsoluteDestructive.Status.Cancelled")
+                : context.L("Tui.AbsoluteDestructive.Status.Failed", failure);
+        }
+    }
+    internal Task VerifyTargetAsync(TuiContext context, CancellationToken ct)
     {
         var expected = _confirmedTarget ?? throw new InvalidOperationException("Destructive target identity has not been confirmed.");
         var path = _disk?.Path ?? throw new InvalidOperationException("Destructive target is unavailable.");
@@ -388,7 +443,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
     }
 
-    private async Task RunSanitizationPhaseAsync(
+    internal async Task RunSanitizationPhaseAsync(
         TuiContext context,
         IDiskSanitizationService sanitization,
         TuiProgress state,
@@ -402,7 +457,9 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             return;
         }
 
-        state.SetPhaseState(phaseIndex, TuiPhaseState.Running, "zápis nul + ověření");
+        state.Phase = context.L("Tui.AbsoluteDestructive.Detail.WriteVerify");
+        state.SetPhaseState(phaseIndex, TuiPhaseState.Running,
+            context.L("Tui.AbsoluteDestructive.Detail.WriteVerify"));
         double phaseBase = phaseIndex * 100d / PhaseCount;
         double phaseSpan = 100d / PhaseCount;
 
@@ -480,14 +537,18 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
 
             state.SetPhaseState(phaseIndex,
                 result.Success ? TuiPhaseState.Completed : TuiPhaseState.Failed,
-                $"Write {TuiFormats.SpeedNoUnit(result.WriteSpeedMBps)} MB/s | Read {TuiFormats.SpeedNoUnit(result.ReadSpeedMBps)} MB/s | chyby {result.ErrorsDetected}");
+                context.L("Tui.AbsoluteDestructive.Detail.SanitizeDone",
+                    TuiFormats.SpeedNoUnit(result.WriteSpeedMBps),
+                    TuiFormats.SpeedNoUnit(result.ReadSpeedMBps),
+                    result.ErrorsDetected));
 
             if (!result.Success)
-                throw new IOException(result.ErrorMessage ?? "Sanitizace selhala – test není dokončen.");
+                throw new IOException(context.L("Tui.AbsoluteDestructive.Detail.SanitizeFailed"));
         }
         catch (OperationCanceledException)
         {
-            state.SetPhaseState(phaseIndex, TuiPhaseState.Failed, "přerušeno");
+            state.SetPhaseState(phaseIndex, TuiPhaseState.Failed,
+                context.L("Tui.AbsoluteDestructive.Detail.Aborted"));
             throw;
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
@@ -497,7 +558,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
     }
 
-    private async Task RunSeekPhaseAsync(
+    internal async Task RunSeekPhaseAsync(
         TuiContext context,
         SeekTestService seekService,
         TuiProgress state,
@@ -513,7 +574,10 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
 
         await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
-        state.SetPhaseState(phaseIndex, TuiPhaseState.Running, $"spouštím {type}");
+        state.Phase = context.L(SeekPhaseKey(type));
+        state.SetPhaseState(phaseIndex, TuiPhaseState.Running,
+            context.L("Tui.AbsoluteDestructive.Detail.SeekStarting",
+                context.L(SeekPhaseKey(type))));
         double phaseBase = phaseIndex * 100d / PhaseCount;
         double phaseSpan = 100d / PhaseCount;
 
@@ -533,7 +597,8 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             {
                 state.Percent = Math.Min(99, phaseBase + (update.PercentComplete / 100d * phaseSpan));
                 state.SpeedText = TuiFormats.Latency(update.CurrentAverageLatencyMs);
-                state.Detail = $"{update.SeeksCompleted} / {update.TotalSeeks} seeků";
+                state.Detail = context.L("Tui.AbsoluteDestructive.Detail.SeekProgress",
+                    update.SeeksCompleted, update.TotalSeeks);
                 if (update.LatestSample is { HasError: false } sample)
                 {
                     series.Add(update.SeeksCompleted, sample.LatencyMs);
@@ -543,16 +608,20 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             _seeks[type] = result;
             UpdateTemperature(state, result.SmartaData?.Temperature);
             state.SetPhaseState(phaseIndex, TuiPhaseState.Completed,
-                $"avg {result.AverageLatencyMs:F2} ms | P95 {result.P95LatencyMs:F2} ms | vzorků {result.Samples.Count}");
+                context.L("Tui.AbsoluteDestructive.Detail.SeekDone",
+                    result.AverageLatencyMs.ToString("F2", CultureInfo.InvariantCulture),
+                    result.P95LatencyMs.ToString("F2", CultureInfo.InvariantCulture),
+                    result.Samples.Count));
         }
         catch (OperationCanceledException)
         {
-            state.SetPhaseState(phaseIndex, TuiPhaseState.Failed, "přerušeno");
+            state.SetPhaseState(phaseIndex, TuiPhaseState.Failed,
+                context.L("Tui.AbsoluteDestructive.Detail.Aborted"));
             throw;
         }
     }
 
-    private async Task CooldownAsync(TuiProgress state, CancellationToken cancellationToken)
+    internal async Task CooldownAsync(TuiContext context, TuiProgress state, CancellationToken cancellationToken)
     {
         if (Cooldown <= TimeSpan.Zero)
         {
@@ -562,7 +631,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         var remaining = Cooldown;
         while (remaining > TimeSpan.Zero)
         {
-            state.Detail = "Teplotní stabilizace: " + ((int)remaining.TotalSeconds) + " s";
+            state.Detail = context.L("Tui.AbsoluteDestructive.Detail.Cooldown", (int)remaining.TotalSeconds);
             var step = TimeSpan.FromMilliseconds(500);
             await Task.Delay(step < remaining ? step : remaining, cancellationToken).ConfigureAwait(false);
             remaining -= step;
@@ -571,7 +640,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         state.Detail = string.Empty;
     }
 
-    private void UpdateTemperature(TuiProgress state, int? temperature)
+    internal void UpdateTemperature(TuiProgress state, int? temperature)
     {
         if (temperature is not > 0)
         {
@@ -583,7 +652,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         state.TemperatureText = $"{temperature.Value}°C (min {_minTemperature}, max {_maxTemperature})";
     }
 
-    private async Task CaptureFinalSmartAsync(TuiContext context, CancellationToken cancellationToken)
+    internal async Task CaptureFinalSmartAsync(TuiContext context, CancellationToken cancellationToken)
     {
         _final = null;
         if (_disk is null || !_disk.SupportsSmart)
@@ -605,7 +674,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
     }
 
-    private async Task FinalizeAsync(TuiContext context, DateTime startedAt, CancellationToken cancellationToken)
+    internal async Task FinalizeAsync(TuiContext context, DateTime startedAt, CancellationToken cancellationToken)
     {
         if (_disk is null)
         {
@@ -618,7 +687,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         double score = ComputeScore(smart);
         _score = score;
         _grade = TuiFormats.GradeFromScore(score);
-        _results = BuildResults(startedAt, smart);
+        _results = BuildResults(context, startedAt);
 
         try
         {
@@ -714,23 +783,27 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
             context.Selection.SelectedTestSessionId = session.Id;
             context.Selection.SelectedCertificateId = certificate.Id;
 
-            _status = $"Test dokončen – známka {_grade}, skóre {score:F0}/100, certifikát {certificate.CertificateNumber} uložen."
-                + (_certificatePdfWarning == null ? string.Empty : $" PDF export selhal: {_certificatePdfWarning}");
+            _status = context.L("Tui.AbsoluteDestructive.Status.Completed",
+                _grade, score.ToString("F0", CultureInfo.InvariantCulture), certificate.CertificateNumber);
             try
             {
                 var pdfPath = await certificateGenerator.GeneratePdfAsync(certificate).ConfigureAwait(false);
                 _certificatePdfSaved = File.Exists(pdfPath);
                 if (!_certificatePdfSaved)
-                    _certificatePdfWarning = "PDF soubor po exportu neexistuje.";
+                    _certificatePdfWarning = context.L("Tui.AbsoluteDestructive.Results.PdfMissing");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 _certificatePdfWarning = ex.Message;
             }
+            if (!string.IsNullOrWhiteSpace(_certificatePdfWarning))
+            {
+                _status += " " + context.L("Tui.AbsoluteDestructive.Status.PdfFailed", _certificatePdfWarning!);
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
         {
-            _status = $"Test dokončen, ale uložení selhalo: {ex.Message}";
+            _status = context.L("Tui.AbsoluteDestructive.Status.SaveFailed", ex.Message);
         }
     }
 
@@ -752,45 +825,69 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         DiskChecker.Core.Scoring.AbsoluteDestructiveScoring.CalculateScore(
             _sanitize1, _sanitize2, _seeks.Values, smart);
 
-    private string BuildResults(DateTime startedAt, SmartaData? smart)
+    internal string BuildResults(TuiContext context, DateTime startedAt)
     {
         var builder = new System.Text.StringBuilder();
-        builder.AppendLine("=== ABSOLUTNÍ DESTRUKTIVNÍ TEST – VÝSLEDKY ===");
+        builder.AppendLine("=== " + context.L("Tui.AbsoluteDestructive.Results.Title") + " ===");
         builder.AppendLine();
         if (_sanitize1 is not null && _sanitize2 is not null)
         {
-            builder.AppendLine($"Sanitizace 1: Write {_sanitize1.WriteSpeedMBps:F1} / Read {_sanitize1.ReadSpeedMBps:F1} MB/s | chyby {_sanitize1.ErrorsDetected}");
-            builder.AppendLine($"Sanitizace 2: Write {_sanitize2.WriteSpeedMBps:F1} / Read {_sanitize2.ReadSpeedMBps:F1} MB/s | chyby {_sanitize2.ErrorsDetected}");
+            builder.AppendLine(context.L("Tui.AbsoluteDestructive.Results.SanitizeLine", "1",
+                _sanitize1.WriteSpeedMBps.ToString("F1", CultureInfo.InvariantCulture),
+                _sanitize1.ReadSpeedMBps.ToString("F1", CultureInfo.InvariantCulture),
+                _sanitize1.ErrorsDetected));
+            builder.AppendLine(context.L("Tui.AbsoluteDestructive.Results.SanitizeLine", "2",
+                _sanitize2.WriteSpeedMBps.ToString("F1", CultureInfo.InvariantCulture),
+                _sanitize2.ReadSpeedMBps.ToString("F1", CultureInfo.InvariantCulture),
+                _sanitize2.ErrorsDetected));
             builder.AppendLine();
         }
 
         foreach (var pair in _seeks)
         {
-            builder.AppendLine($"{pair.Key}: avg {pair.Value.AverageLatencyMs:F2} ms, P95 {pair.Value.P95LatencyMs:F2} ms, chyby {pair.Value.ErrorCount}");
+            builder.AppendLine(context.L("Tui.AbsoluteDestructive.Results.SeekLine",
+                context.L(SeekPhaseKey(pair.Key)),
+                pair.Value.AverageLatencyMs.ToString("F2", CultureInfo.InvariantCulture),
+                pair.Value.P95LatencyMs.ToString("F2", CultureInfo.InvariantCulture),
+                pair.Value.ErrorCount));
         }
 
         builder.AppendLine();
-        builder.AppendLine(_minTemperature > 0 ? $"Teplota: {_minTemperature}–{_maxTemperature} °C" : "Teplota: N/A");
-        builder.AppendLine("SMART změny: " + BuildSmartDelta());
-        builder.AppendLine($"Celková doba: {TuiFormats.Duration(DateTime.UtcNow - startedAt)}");
-        builder.AppendLine($"Známka: {_grade} ({_score:F0}/100)");
-        _ = smart;
+        builder.AppendLine(_minTemperature > 0
+            ? context.L("Tui.AbsoluteDestructive.Results.TemperatureLine", _minTemperature, _maxTemperature)
+            : context.L("Tui.AbsoluteDestructive.Results.TemperatureNA"));
+        builder.AppendLine(context.L("Tui.AbsoluteDestructive.Results.SmartDelta", BuildSmartDelta(context)));
+        builder.AppendLine(context.L("Tui.AbsoluteDestructive.Results.TotalTime",
+            TuiFormats.Duration(DateTime.UtcNow - startedAt)));
+        builder.AppendLine(context.L("Tui.AbsoluteDestructive.Results.GradeLine",
+            _grade, _score.ToString("F0", CultureInfo.InvariantCulture)));
         return builder.ToString();
     }
 
-    private string BuildSmartDelta()
+    private static string SeekPhaseKey(SeekTestType type) => type switch
+    {
+        SeekTestType.FullStroke => "Tui.AbsoluteDestructive.Phase.SeekFullStroke",
+        SeekTestType.Random => "Tui.AbsoluteDestructive.Phase.SeekRandom",
+        _ => "Tui.AbsoluteDestructive.Phase.SeekSkip"
+    };
+
+    internal string BuildSmartDelta(TuiContext context)
     {
         if (_baseline is null && _final is null)
         {
-            return "SMART nedostupný – změny nelze porovnat.";
+            return context.L("Tui.AbsoluteDestructive.SmartDelta.Unavailable");
         }
 
         var parts = new List<string>();
-        Add("Realokované", _baseline?.ReallocatedSectorCount, _final?.ReallocatedSectorCount, parts);
-        Add("Čekající", _baseline?.PendingSectorCount, _final?.PendingSectorCount, parts);
-        Add("Neopravitelné", _baseline?.UncorrectableErrorCount, _final?.UncorrectableErrorCount, parts);
-        Add("Teplota", _baseline?.Temperature, _final?.Temperature, parts);
-        return parts.Count == 0 ? "beze změn" : string.Join(" | ", parts);
+        Add(context.L("Tui.AbsoluteDestructive.SmartDelta.Reallocated"),
+            _baseline?.ReallocatedSectorCount, _final?.ReallocatedSectorCount, parts);
+        Add(context.L("Tui.AbsoluteDestructive.SmartDelta.Pending"),
+            _baseline?.PendingSectorCount, _final?.PendingSectorCount, parts);
+        Add(context.L("Tui.AbsoluteDestructive.SmartDelta.Uncorrectable"),
+            _baseline?.UncorrectableErrorCount, _final?.UncorrectableErrorCount, parts);
+        Add(context.L("Tui.AbsoluteDestructive.SmartDelta.Temperature"),
+            _baseline?.Temperature, _final?.Temperature, parts);
+        return parts.Count == 0 ? context.L("Tui.AbsoluteDestructive.SmartDelta.None") : string.Join(" | ", parts);
 
         static void Add(string label, int? before, int? after, List<string> parts)
         {

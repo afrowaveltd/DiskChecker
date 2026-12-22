@@ -72,7 +72,7 @@ public sealed class AbsoluteDestructiveNativeTests
         Assert.Contains(lines, line => line.Contains("Sanitization 1")
                                        && line.Contains("100") && line.Contains("120"));
         Assert.Contains(lines, line => line.Contains("Sanitization 2")
-                                       && line.Contains("90") && line.Contains("1"));
+                                       && line.Contains("90") && line.Contains('1'));
         Assert.Contains(lines, line => line.Contains("1.23") && line.Contains("2.50"));
         Assert.Contains(lines, line => line.Contains("35–45 °C"));
         Assert.Contains(lines, line => line.Contains("DEST-1"));

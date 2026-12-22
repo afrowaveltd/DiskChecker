@@ -172,6 +172,15 @@ public static class Program
                         target = surfaceAction;
                     }
 
+                    if (target == ScreenIds.AbsoluteDestructive)
+                    {
+                        var destructiveAction = await TuiGuiAbsoluteDestructive.RunAsync(context, cancellation.AppToken)
+                            .ConfigureAwait(false);
+                        if (destructiveAction == null)
+                            continue;
+                        target = destructiveAction;
+                    }
+
                     if (target == ScreenIds.Certificates)
                     {
                         var certificateAction = await TuiGuiCertificates.RunAsync(context, cancellation.AppToken)
