@@ -485,7 +485,7 @@ public static class TuiGuiSmartOverview
             {
                 StopPollingSelfTest();
                 UpdateSelfTestControls();
-                LoadSmart();
+                LoadSmart(fresh: true);
                 return;
             }
             app.LayoutAndDraw();
@@ -523,7 +523,7 @@ public static class TuiGuiSmartOverview
             {
                 TuiGuiDialogs.Info(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
                     context.L("Tui.Smart.Overview.SelfTest.Aborted"));
-                LoadSmart();
+                LoadSmart(fresh: true);
             }
             else
             {
@@ -532,7 +532,7 @@ public static class TuiGuiSmartOverview
             }
         }
 
-        void LoadSmart()
+        void LoadSmart(bool fresh = false)
         {
             var disk = context.Selection.SelectedDisk;
             if (disk == null)
@@ -571,8 +571,11 @@ public static class TuiGuiSmartOverview
                 SmartTrendReport? report = null;
                 try
                 {
-                    smart = await provider.GetSmartaDataAsync(disk.Path, cts.Token)
-                        .ConfigureAwait(false);
+                    smart = fresh && provider is IAdvancedSmartaProvider advanced
+                        ? await advanced.GetFreshSmartaDataAsync(disk.Path, cts.Token)
+                            .ConfigureAwait(false)
+                        : await provider.GetSmartaDataAsync(disk.Path, cts.Token)
+                            .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
