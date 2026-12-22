@@ -197,6 +197,26 @@ Pravidla:
    `TuiGuiLayout.ConfigureFrame` nyní používá `TabBehavior.TabStop` a
    `TuiGuiLayout.AddActionButtons` přidává tlačítka bez `IsDefault`; všechny nativní obrazovky
    jdou přes tento helper (`TuiGuiLayoutTests` 2/2, celá TUI sada 418/418).
+   **Rámečky navigace, výkonové guardy a nativní dialogy (hotovo 2026-12-22):**
+   * Rozpadlý rámeček hlavní navigace způsobily lokalizované popisky s emoji variant
+     selectorem U+FE0F (`🛡️`, `⚙️`, `ℹ️`): Terminal.Gui 2.2.2 je měří na 1 buňku, ale
+     terminál je vykreslí na 2, takže řádkový padding přeskočí o buňku do levého rámečku
+     obsahu. `TuiGuiText.ForTerminal` odstraní U+FE0F z textů předávaných Terminal.Gui
+     (navigation labels, tlačítka přes `AddActionButtons`, titulky About/Settings).
+   * TUI destruktivní workflow dříve vůbec nespouštělo `IPowerManagementService` (na rozdíl
+     od Avalonia), takže dlouhý test mohl selhat uspáním. `TuiPowerSession` sdílí
+     `PowerSessionGuard` start/stop včetně lokalizovaných varování; `AbsoluteDestructiveScreen`,
+     `SafeDestructiveScreen` a nativní `TuiGuiSurface` drží relaci aktivní a obnoví ji i při
+     selhání/zrušení.
+   * Nativní obrazovky nesmí volat Spectre `context.Dialogs` během běhu Terminal.Gui driveru;
+     `TuiGuiDialogs` obaluje nativní `MessageBox` (Continue/Cancel s Cancel jako výchozím,
+     danger schéma, výběr FS tlačítky) a `TuiPartitionPrompts` umožňuje nativní potvrzení
+     i post-test nabídce GPT oddílu. SMART přehled nově zobrazuje reálnou uloženou historii
+     trendů (`SmartTrendService`, karta přes `TuiDiskCardLookup`, snapshoty/rozsah/degradace
+     nebo explicitní nedostupnost). Testy: `TuiDashboardTests` (+2), `TuiGuiDialogsTests` (3/3),
+     `PostTestPartitionSafetyTests` (+2), `AbsoluteDestructiveScreenTests` (+3),
+     `SafeDestructiveScreenTests` (+2), `TuiSmartOverviewTests` (+3), celá TUI sada
+     **433/433**, build 0/0.
    **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
    mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
    Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`
