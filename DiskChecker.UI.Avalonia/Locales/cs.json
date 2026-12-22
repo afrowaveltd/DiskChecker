@@ -4206,5 +4206,11 @@
   "Tui.DiskSelection.Native.Loading": "Načítám disky...",
   "Tui.DiskSelection.Native.LoadFailed": "Detekce disků selhala: {0}",
   "Tui.DiskSelection.Native.Classic": "Klasické akce (SMART, historie, zámek)",
-  "Tui.DiskSelection.Native.Hint": "↑/↓ vybere disk (sdílí se s dashboardem); Tab přepíná tlačítka, Esc se vrací."
+  "Tui.DiskSelection.Native.Hint": "↑/↓ vybere disk (sdílí se s dashboardem); Tab přepíná tlačítka, Esc se vrací.",
+  "Tui.Smart.Overview.TrendsTitle": "Historie trendů",
+  "Tui.Smart.Overview.TrendsLoading": "Načítám SMART trendy...",
+  "Tui.Smart.Overview.TrendsSummary": "{0} snapshotů ({1} – {2})",
+  "Tui.Smart.Overview.TrendsNeedMore": "Pro trendy jsou potřeba alespoň 2 snapshoty.",
+  "Tui.Smart.Overview.TrendsDegrading": "{0} metrik vykazuje degradaci ({1} kritických)",
+  "Tui.Smart.Overview.TrendsStable": "V uložených snapshotech nebyl zjištěn trend degradace."
 }

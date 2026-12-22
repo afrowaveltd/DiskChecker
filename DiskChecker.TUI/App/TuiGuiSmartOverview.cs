@@ -4,6 +4,7 @@ using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
 using DiskChecker.Core.Scoring;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Terminal.Gui.App;
@@ -89,6 +90,49 @@ public static class TuiSmartOverviewModel
 
         return new TuiSmartOverviewData(header, summary, rows);
     }
+
+    /// <summary>
+    /// Formats the real persisted SMART trend history summary. Missing history and loading
+    /// are explicit states; no degradation claim is made without stored snapshots/trends.
+    /// </summary>
+    public static IReadOnlyList<string> FormatTrends(
+        SmartTrendReport? report, bool cardFound, bool loading, TuiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (loading)
+            return new[] { context.L("Tui.Smart.Overview.TrendsLoading") };
+        if (!cardFound || report == null || report.SnapshotCount <= 0)
+            return new[] { context.L("Analysis.Smart.NoTrends") };
+
+        var lines = new List<string>
+        {
+            context.L("Tui.Smart.Overview.TrendsTitle") + ": " +
+            context.L("Tui.Smart.Overview.TrendsSummary",
+                report.SnapshotCount.ToString(CultureInfo.InvariantCulture),
+                FormatTrendDate(report.FirstSnapshot),
+                FormatTrendDate(report.LastSnapshot))
+        };
+        if (report.SnapshotCount < 2)
+        {
+            lines.Add(context.L("Tui.Smart.Overview.TrendsNeedMore"));
+            return lines;
+        }
+
+        int degrading = report.Trends.Count(trend => trend.IsDegrading);
+        int critical = report.Trends.Count(trend => trend.IsDegrading &&
+            trend.DaysUntilCritical.HasValue && trend.DaysUntilCritical.Value < 90);
+        lines.Add(degrading > 0
+            ? context.L("Tui.Smart.Overview.TrendsDegrading",
+                degrading.ToString(CultureInfo.InvariantCulture),
+                critical.ToString(CultureInfo.InvariantCulture))
+            : context.L("Tui.Smart.Overview.TrendsStable"));
+        return lines;
+    }
+
+    private static string FormatTrendDate(DateTime? value) =>
+        value.HasValue
+            ? value.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : "N/A";
 }
 
 /// <summary>
@@ -122,6 +166,10 @@ public static class TuiGuiSmartOverview
         {
             X = 1, Y = 1, Width = Dim.Fill(1), Height = 5
         };
+        var trends = new Label
+        {
+            X = 1, Y = Pos.Bottom(summary), Width = Dim.Fill(1), Height = 3
+        };
         var attributes = new ListView
         {
             X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(),
@@ -130,12 +178,12 @@ public static class TuiGuiSmartOverview
         var attributesFrame = new FrameView
         {
             Title = context.L("Tui.Smart.Overview.Attributes"),
-            X = 0, Y = Pos.Bottom(summary), Width = Dim.Fill(), Height = Dim.Fill(5),
+            X = 0, Y = Pos.Bottom(trends), Width = Dim.Fill(), Height = Dim.Fill(5),
             CanFocus = true
         };
         var attributesBody = TuiGuiLayout.CreateBody(attributesFrame);
         attributesBody.Add(attributes);
-        window.Add(header, summary, attributesFrame);
+        window.Add(header, summary, trends, attributesFrame);
 
         var actions = new FrameView
         {
@@ -167,15 +215,20 @@ public static class TuiGuiSmartOverview
         window.Add(actions);
 
         string? nextScreen = null;
+        bool disposed = false;
         int loadGeneration = 0;
         CancellationTokenSource? loadCts = null;
         SmartaData? currentSmart = null;
 
-        void Close()
+        void StopForNavigation(string? target)
         {
-            nextScreen = null;
+            disposed = true;
+            loadCts?.Cancel();
+            nextScreen = target;
             app.RequestStop(window);
         }
+
+        void Close() => StopForNavigation(null);
         refreshButton.Accepted += (_, _) => LoadSmart();
         certificateButton.Accepted += async (_, _) =>
         {
@@ -206,8 +259,7 @@ public static class TuiGuiSmartOverview
                 context.Selection.SelectedDiskCardId = card.Id;
                 context.Selection.SelectedTestSessionId = session.Id;
                 context.Selection.SelectedCertificateId = null;
-                nextScreen = Screens.ScreenIds.Certificate;
-                app.RequestStop(window);
+                StopForNavigation(Screens.ScreenIds.Certificate);
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException
                                        or Microsoft.EntityFrameworkCore.DbUpdateException)
@@ -216,11 +268,7 @@ public static class TuiGuiSmartOverview
                     context.L("Tui.Smart.Overview.CertificateFailed", ex.Message));
             }
         };
-        classicButton.Accepted += (_, _) =>
-        {
-            nextScreen = Screens.ScreenIds.SmartCheck;
-            app.RequestStop(window);
-        };
+        classicButton.Accepted += (_, _) => StopForNavigation(Screens.ScreenIds.SmartCheck);
         closeButton.Accepted += (_, _) => Close();
         window.KeyDown += (_, key) =>
         {
@@ -231,12 +279,13 @@ public static class TuiGuiSmartOverview
             }
         };
 
-        void Apply(TuiSmartOverviewData data, SmartaData? smart)
+        void Apply(TuiSmartOverviewData data, SmartaData? smart, IReadOnlyList<string> trendLines)
         {
             currentSmart = smart;
             certificateButton.Enabled = smart != null;
             header.Text = data.Header;
             summary.Text = string.Join(Environment.NewLine, data.SummaryLines);
+            trends.Text = string.Join(Environment.NewLine, trendLines);
             attributes.SetSource(new ObservableCollection<string>(data.AttributeRows));
             attributes.SelectedItem = 0;
             app.LayoutAndDraw();
@@ -248,7 +297,8 @@ public static class TuiGuiSmartOverview
             if (disk == null)
             {
                 Apply(TuiSmartOverviewModel.Build(null, null, context,
-                    TuiThemeManager.SupportsUnicode), null);
+                        TuiThemeManager.SupportsUnicode), null,
+                    TuiSmartOverviewModel.FormatTrends(null, false, false, context));
                 return;
             }
 
@@ -260,13 +310,14 @@ public static class TuiGuiSmartOverview
             {
                 SummaryLines = new[] { context.L("Tui.Smart.Overview.Loading") }
             };
-            Apply(loading, null);
+            Apply(loading, null, TuiSmartOverviewModel.FormatTrends(null, false, true, context));
 
             if (!disk.SupportsSmart ||
                 context.GetService<ISmartaProvider>() is not { } provider)
             {
                 Apply(TuiSmartOverviewModel.Build(disk, null, context,
-                    TuiThemeManager.SupportsUnicode), null);
+                        TuiThemeManager.SupportsUnicode), null,
+                    TuiSmartOverviewModel.FormatTrends(null, false, false, context));
                 return;
             }
 
@@ -274,26 +325,60 @@ public static class TuiGuiSmartOverview
             loadCts = cts;
             _ = Task.Run(async () =>
             {
+                SmartaData? smart = null;
+                bool cardFound = false;
+                SmartTrendReport? report = null;
                 try
                 {
-                    var smart = await provider.GetSmartaDataAsync(disk.Path, cts.Token)
+                    smart = await provider.GetSmartaDataAsync(disk.Path, cts.Token)
                         .ConfigureAwait(false);
-                    app.Invoke(() =>
-                    {
-                        if (generation != loadGeneration) return;
-                        Apply(TuiSmartOverviewModel.Build(disk, smart, context,
-                            TuiThemeManager.SupportsUnicode), smart);
-                    });
                 }
                 catch (OperationCanceledException)
                 {
-                    // Timed out or closed: the explicit unavailable state stays visible.
+                    // Timeout, refresh or close: SMART stays explicitly unavailable.
                 }
                 catch (Exception)
                 {
-                    // Provider failure: Build(disk, null) already shows unavailable.
+                    // Provider failure: Build(disk, null) shows the unavailable state.
                 }
-            }, cts.Token);
+
+                try
+                {
+                    await context.UseScopedAsync(async services =>
+                    {
+                        cts.Token.ThrowIfCancellationRequested();
+                        var repository = services.GetRequiredService<IDiskCardRepository>();
+                        var card = await TuiDiskCardLookup.FindAsync(repository, disk, smart)
+                            .ConfigureAwait(false);
+                        if (card != null)
+                        {
+                            cardFound = true;
+                            var trendService = new SmartTrendService(repository);
+                            report = await trendService.BuildTrendReportAsync(card.Id, cts.Token)
+                                .ConfigureAwait(false);
+                        }
+                    }).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Timeout, refresh or close: trend history stays unavailable.
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException
+                                           or UnauthorizedAccessException
+                                           or Microsoft.EntityFrameworkCore.DbUpdateException)
+                {
+                    cardFound = false;
+                    report = null;
+                }
+
+                app.Invoke(() =>
+                {
+                    if (disposed || generation != loadGeneration) return;
+                    Apply(TuiSmartOverviewModel.Build(disk, smart, context,
+                            TuiThemeManager.SupportsUnicode), smart,
+                        TuiSmartOverviewModel.FormatTrends(report, cardFound, false, context));
+                });
+            }, CancellationToken.None);
         }
 
         LoadSmart();

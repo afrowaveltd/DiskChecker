@@ -4206,5 +4206,11 @@
   "Tui.DiskSelection.Native.Loading": "Loading disks...",
   "Tui.DiskSelection.Native.LoadFailed": "Disk detection failed: {0}",
   "Tui.DiskSelection.Native.Classic": "Classic actions (SMART, history, lock)",
-  "Tui.DiskSelection.Native.Hint": "↑/↓ selects a disk (shared with the dashboard); Tab moves to buttons, Esc returns."
+  "Tui.DiskSelection.Native.Hint": "↑/↓ selects a disk (shared with the dashboard); Tab moves to buttons, Esc returns.",
+  "Tui.Smart.Overview.TrendsTitle": "Trend history",
+  "Tui.Smart.Overview.TrendsLoading": "Loading SMART trends...",
+  "Tui.Smart.Overview.TrendsSummary": "{0} snapshots ({1} – {2})",
+  "Tui.Smart.Overview.TrendsNeedMore": "At least 2 snapshots are required for trends.",
+  "Tui.Smart.Overview.TrendsDegrading": "{0} metrics show degradation ({1} critical)",
+  "Tui.Smart.Overview.TrendsStable": "No degradation trend detected in stored snapshots."
 }

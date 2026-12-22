@@ -4206,5 +4206,11 @@
   "Tui.DiskSelection.Native.Loading": "جارٍ تحميل الأقراص...",
   "Tui.DiskSelection.Native.LoadFailed": "فشل اكتشاف الأقراص: {0}",
   "Tui.DiskSelection.Native.Classic": "الإجراءات الكلاسيكية (SMART، السجل، القفل)",
-  "Tui.DiskSelection.Native.Hint": "يحدّد ↑/↓ قرصًا (مشترك مع لوحة التحكم)؛ ينقل Tab بين الأزرار، ويعود Esc."
+  "Tui.DiskSelection.Native.Hint": "يحدّد ↑/↓ قرصًا (مشترك مع لوحة التحكم)؛ ينقل Tab بين الأزرار، ويعود Esc.",
+  "Tui.Smart.Overview.TrendsTitle": "سجل الاتجاهات",
+  "Tui.Smart.Overview.TrendsLoading": "جارٍ تحميل اتجاهات SMART...",
+  "Tui.Smart.Overview.TrendsSummary": "{0} لقطات ({1} – {2})",
+  "Tui.Smart.Overview.TrendsNeedMore": "يلزم وجود لقطتين على الأقل للاتجاهات.",
+  "Tui.Smart.Overview.TrendsDegrading": "{0} مقاييس تُظهر تدهورًا ({1} حرجة)",
+  "Tui.Smart.Overview.TrendsStable": "لم يُكتشف اتجاه تدهور في اللقطات المخزنة."
 }
