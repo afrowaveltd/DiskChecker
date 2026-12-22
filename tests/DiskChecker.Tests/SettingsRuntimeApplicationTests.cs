@@ -35,6 +35,7 @@ public sealed class SettingsRuntimeApplicationTests
                 Substitute.For<IDiskCacheService>(), Substitute.For<INavigationService>(),
                 smtp, Substitute.For<IEmailSender>(), provider);
 
+            await vm.SettingsLoadTask;
             vm.SmartCacheTtlMinutes = 42;
             vm.SmartProbeTimeoutSeconds = 33;
             await vm.SaveSettingsCommand.ExecuteAsync(null);

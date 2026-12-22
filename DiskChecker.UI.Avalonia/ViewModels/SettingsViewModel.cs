@@ -204,9 +204,16 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 AvailableLanguages.Add(new LanguageItem { Code = "en", Name = "English", Flag = "🇬🇧" });
             }
             
-            _ = LoadSettingsAsync();
+            SettingsLoadTask = LoadSettingsAsync();
             _ = RefreshBackupsAsync();
         }
+
+        /// <summary>
+        /// Background initial settings load started by the constructor. Saving waits for it
+        /// so a fast Save cannot persist defaults before persisted values have been read.
+        /// Exposed internally for deterministic tests.
+        /// </summary>
+        internal Task SettingsLoadTask { get; private set; } = Task.CompletedTask;
 
         public bool AutoCheckForUpdates
         {
@@ -549,6 +556,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         {
             try
             {
+                await SettingsLoadTask;
                 IsSaving = true;
                 StatusMessage = L.Get("Settings.Saving");
                 
