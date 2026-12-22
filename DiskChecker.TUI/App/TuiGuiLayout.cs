@@ -6,6 +6,20 @@ using Terminal.Gui.Views;
 
 namespace DiskChecker.TUI.App;
 
+/// <summary>
+/// Normalizes localized text for Terminal.Gui. Terminal.Gui 2.2.2 measures emoji
+/// variation selectors (U+FE0F) as zero width while terminals render such sequences two
+/// cells wide; the one-cell drift lets labels and list rows overdraw the adjacent frame
+/// border. Stripping variation selectors makes measured and rendered widths agree.
+/// </summary>
+public static class TuiGuiText
+{
+    public static string? ForTerminal(string? text) =>
+        string.IsNullOrEmpty(text) || !text.Contains('\uFE0F')
+            ? text
+            : text.Replace("\uFE0F", string.Empty, StringComparison.Ordinal);
+}
+
 /// <summary>Shared layout helpers for the native Terminal.Gui screens.</summary>
 public static class TuiGuiLayout
 {
@@ -62,6 +76,7 @@ public static class TuiGuiLayout
         {
             ArgumentNullException.ThrowIfNull(button);
             button.IsDefault = false;
+            button.Text = TuiGuiText.ForTerminal(button.Text) ?? string.Empty;
             body.Add(button);
         }
     }

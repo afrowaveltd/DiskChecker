@@ -102,7 +102,7 @@ public static class TuiGuiAbout
         var colors = TuiGuiTheme.FromTheme(TuiThemeManager.Current, TuiThemeManager.ColorMode);
         using var window = new Window
         {
-            Title = context.L("Nav.About"),
+            Title = TuiGuiText.ForTerminal(context.L("Nav.About"))!,
             X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill()
         };
         window.SetScheme(TuiGuiTheme.ToTerminalScheme(colors));

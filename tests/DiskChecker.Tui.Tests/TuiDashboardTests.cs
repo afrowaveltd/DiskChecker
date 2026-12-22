@@ -311,7 +311,7 @@ public sealed class TuiDashboardTests
             var state = TuiDashboardModel.Create(harness.Context, Array.Empty<CoreDriveInfo>(), "ready");
             Assert.All(state.Navigation, entry =>
             {
-                Assert.DoesNotContain("\uFE0F", entry.Label);
+                Assert.DoesNotContain("\uFE0F", entry.Label, StringComparison.Ordinal);
                 Assert.False(string.IsNullOrWhiteSpace(entry.Label));
             });
         }

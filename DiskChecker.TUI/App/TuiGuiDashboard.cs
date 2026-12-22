@@ -231,24 +231,25 @@ public static class TuiDashboardModel
         TuiContext context, IReadOnlyList<CoreDriveInfo> drives, string status, bool unicode = true)
     {
         var rows = BuildRows(drives, context.L("Tui.Dashboard.SystemDisk"), unicode);
+        string NavLabel(string key) => TuiGuiText.ForTerminal(context.L(key))!;
         var navigation = new List<(string Id, string Label)>
         {
-            (ScreenIds.DiskSelection, context.L("Nav.DiskSelection")),
-            (ScreenIds.DiskCards, context.L("Nav.DiskCards")),
-            (ScreenIds.SmartCheck, context.L("Nav.SmartCheck")),
-            (ScreenIds.SurfaceTest, context.L("Nav.SurfaceTest")),
-            (ScreenIds.SeekTest, context.L("Nav.SeekTest")),
-            (ScreenIds.SafeDestructive, context.L("Nav.SafeDestructiveTest")),
-            (ScreenIds.AbsoluteDestructive, context.L("Nav.DestructiveTest")),
-            (ScreenIds.Analysis, context.L("Nav.Analysis")),
-            (ScreenIds.Comparison, context.L("Nav.Comparison")),
-            (ScreenIds.History, context.L("Nav.History")),
-            (ScreenIds.Certificates, context.L("Nav.Certificates")),
-            (ScreenIds.Report, context.L("Nav.Report")),
-            (ScreenIds.Backup, context.L("Nav.Backup")),
-            (ScreenIds.Restore, context.L("Nav.Restore")),
-            (ScreenIds.Settings, context.L("Nav.Settings")),
-            (ScreenIds.About, context.L("Nav.About"))
+            (ScreenIds.DiskSelection, NavLabel("Nav.DiskSelection")),
+            (ScreenIds.DiskCards, NavLabel("Nav.DiskCards")),
+            (ScreenIds.SmartCheck, NavLabel("Nav.SmartCheck")),
+            (ScreenIds.SurfaceTest, NavLabel("Nav.SurfaceTest")),
+            (ScreenIds.SeekTest, NavLabel("Nav.SeekTest")),
+            (ScreenIds.SafeDestructive, NavLabel("Nav.SafeDestructiveTest")),
+            (ScreenIds.AbsoluteDestructive, NavLabel("Nav.DestructiveTest")),
+            (ScreenIds.Analysis, NavLabel("Nav.Analysis")),
+            (ScreenIds.Comparison, NavLabel("Nav.Comparison")),
+            (ScreenIds.History, NavLabel("Nav.History")),
+            (ScreenIds.Certificates, NavLabel("Nav.Certificates")),
+            (ScreenIds.Report, NavLabel("Nav.Report")),
+            (ScreenIds.Backup, NavLabel("Nav.Backup")),
+            (ScreenIds.Restore, NavLabel("Nav.Restore")),
+            (ScreenIds.Settings, NavLabel("Nav.Settings")),
+            (ScreenIds.About, NavLabel("Nav.About"))
         };
         return new TuiDashboardState(drives, rows, navigation, status,
             context.SystemInfo.OsName + TuiDashboardFormats.Separator(unicode) + context.SystemInfo.RuntimeInfo);
