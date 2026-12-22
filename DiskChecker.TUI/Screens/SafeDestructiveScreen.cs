@@ -433,67 +433,86 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         _status = context.L("Tui.SafeDestructive.Status.Running");
         bool aborted = false;
         string? failure = null;
-
-        await context.Io.RunLiveAsync(context.L("SafeDestructive.Title"), progress, async state =>
+        IPowerManagementSession? powerSession = null;
+        string? powerStatusMessage = null;
+        try
         {
-            try
+            (powerSession, powerStatusMessage) = await TuiPowerSession
+                .StartAsync(context, linked.Token).ConfigureAwait(false);
+
+            await context.Io.RunLiveAsync(context.L("SafeDestructive.Title"), progress, async state =>
             {
-                await RunPrepareAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
-                await RunBackupAsync(context, state, weights, bases, target, backupSeries, linked.Token).ConfigureAwait(false);
-                await RunVerifyBackupAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
-
-                if (_mode == TuiSafeMode.BackupOnly)
+                try
                 {
-                    string skipped = context.L("Tui.SafeDestructive.Phase.Skipped");
-                    state.SetPhaseState(PhaseTest, TuiPhaseState.Skipped, skipped);
-                    state.SetPhaseState(PhaseRestore, TuiPhaseState.Skipped, skipped);
-                    state.SetPhaseState(PhaseVerifyRestore, TuiPhaseState.Skipped, skipped);
-                }
-                else
-                {
-                    await VerifyTargetAsync(context, linked.Token).ConfigureAwait(false);
-                    _destructivePhaseStarted = true;
-                    await RunTestAsync(context, state, weights, bases, writeSeries, readSeries, linked.Token).ConfigureAwait(false);
-                    await RunRestoreAsync(context, state, weights, bases, writeSeries, linked.Token).ConfigureAwait(false);
-                    await RunVerifyRestoreAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
-                }
+                    if (!string.IsNullOrWhiteSpace(powerStatusMessage))
+                        state.AddLog(powerStatusMessage!);
+                    await RunPrepareAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
+                    await RunBackupAsync(context, state, weights, bases, target, backupSeries, linked.Token).ConfigureAwait(false);
+                    await RunVerifyBackupAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
 
-                await RunFinaliseAsync(context, state, weights, bases, startedAt, linked.Token).ConfigureAwait(false);
-                state.Percent = 100;
-            }
-            catch (OperationCanceledException)
+                    if (_mode == TuiSafeMode.BackupOnly)
+                    {
+                        string skipped = context.L("Tui.SafeDestructive.Phase.Skipped");
+                        state.SetPhaseState(PhaseTest, TuiPhaseState.Skipped, skipped);
+                        state.SetPhaseState(PhaseRestore, TuiPhaseState.Skipped, skipped);
+                        state.SetPhaseState(PhaseVerifyRestore, TuiPhaseState.Skipped, skipped);
+                    }
+                    else
+                    {
+                        await VerifyTargetAsync(context, linked.Token).ConfigureAwait(false);
+                        _destructivePhaseStarted = true;
+                        await RunTestAsync(context, state, weights, bases, writeSeries, readSeries, linked.Token).ConfigureAwait(false);
+                        await RunRestoreAsync(context, state, weights, bases, writeSeries, linked.Token).ConfigureAwait(false);
+                        await RunVerifyRestoreAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
+                    }
+
+                    await RunFinaliseAsync(context, state, weights, bases, startedAt, linked.Token).ConfigureAwait(false);
+                    state.Percent = 100;
+                }
+                catch (OperationCanceledException)
+                {
+                    aborted = true;
+                    if (_destructivePhaseStarted && !_restoreCompleted)
+                    {
+                        await EmergencyRestoreAsync(context, state, weights, bases,
+                            context.L("SafeDestructive.Emergency.CancelledAfterDestructive")).ConfigureAwait(false);
+                    }
+
+                    state.AddLog(context.L("SafeDestructive.Log.OperationCancelled"));
+                }
+                catch (Exception ex)
+                {
+                    aborted = true;
+                    failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+                    if (_destructivePhaseStarted && !_restoreCompleted)
+                    {
+                        await EmergencyRestoreAsync(context, state, weights, bases,
+                            context.L("SafeDestructive.Emergency.ErrorAfterDestructive", failure)).ConfigureAwait(false);
+                    }
+
+                    state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", failure));
+                }
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (!aborted)
             {
-                aborted = true;
-                if (_destructivePhaseStarted && !_restoreCompleted)
-                {
-                    await EmergencyRestoreAsync(context, state, weights, bases,
-                        context.L("SafeDestructive.Emergency.CancelledAfterDestructive")).ConfigureAwait(false);
-                }
-
-                state.AddLog(context.L("SafeDestructive.Log.OperationCancelled"));
+                return;
             }
-            catch (Exception ex)
-            {
-                aborted = true;
-                failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
-                if (_destructivePhaseStarted && !_restoreCompleted)
-                {
-                    await EmergencyRestoreAsync(context, state, weights, bases,
-                        context.L("SafeDestructive.Emergency.ErrorAfterDestructive", failure)).ConfigureAwait(false);
-                }
 
-                state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", failure));
-            }
-        }, cancellationToken).ConfigureAwait(false);
-
-        if (!aborted)
-        {
-            return;
+            _status = failure is null
+                ? context.L("Tui.SafeDestructive.Status.Cancelled")
+                : context.L("Tui.SafeDestructive.Status.Error", failure);
         }
-
-        _status = failure is null
-            ? context.L("Tui.SafeDestructive.Status.Cancelled")
-            : context.L("Tui.SafeDestructive.Status.Error", failure);
+        finally
+        {
+            string? restoreWarning = await TuiPowerSession.StopAsync(context, powerSession).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(restoreWarning))
+            {
+                _status = string.IsNullOrWhiteSpace(_status)
+                    ? restoreWarning!
+                    : _status + " " + restoreWarning;
+            }
+        }
     }
 
     private async Task RunPrepareAsync(

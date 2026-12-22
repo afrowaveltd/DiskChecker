@@ -267,94 +267,114 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
 
         bool aborted = false;
         string? failure = null;
-        await context.Io.RunLiveAsync("Absolutní destruktivní test", progress, async state =>
+        IPowerManagementSession? powerSession = null;
+        string? powerStatusMessage = null;
+        try
         {
-            try
+            (powerSession, powerStatusMessage) = await TuiPowerSession
+                .StartAsync(context, linked.Token).ConfigureAwait(false);
+
+            await context.Io.RunLiveAsync("Absolutní destruktivní test", progress, async state =>
             {
-                // Phase 0 – preparation
-                state.SetPhaseState(0, TuiPhaseState.Running, "čtu SMART a teplotu");
-                await LoadBaselineAsync(context, linked.Token).ConfigureAwait(false);
-                UpdateTemperature(state, _baseline?.Temperature);
-                state.SetPhaseState(0, TuiPhaseState.Completed, "připraveno");
-                state.Percent = 100d / PhaseCount;
-
-                // Phase 1 – sanitization #1
-                await RunSanitizationPhaseAsync(context, sanitization, state, 1, writeSeries, readSeries, linked.Token)
-                    .ConfigureAwait(false);
-                await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-
-                // Phases 2-4 – seek patterns
-                await RunSeekPhaseAsync(context, seekService, state, SeekTestType.FullStroke, 2, FullStrokeSeeks, seekSeries, linked.Token)
-                    .ConfigureAwait(false);
-                await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-                await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Random, 3, RandomSeeks, seekSeries, linked.Token)
-                    .ConfigureAwait(false);
-                await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-                await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Skip, 4, SkipSeeks, seekSeries, linked.Token)
-                    .ConfigureAwait(false);
-                await CooldownAsync(state, linked.Token).ConfigureAwait(false);
-
-                // Phase 5 – sanitization #2
-                await RunSanitizationPhaseAsync(context, sanitization, state, 5, writeSeries, readSeries, linked.Token)
-                    .ConfigureAwait(false);
-
-                // Phase 6 – finalisation
-                state.SetPhaseState(6, TuiPhaseState.Running, "sestavuji výsledky");
-                await CaptureFinalSmartAsync(context, linked.Token).ConfigureAwait(false);
-                state.SetPhaseState(6, TuiPhaseState.Completed, "výsledky připraveny");
-
-                // Partitioning is not part of the test: ask only after
-                // the certificate has been saved, outside this live operation.
-                state.SetPhaseState(7, TuiPhaseState.Skipped, "příprava disku je volitelná");
-                state.Percent = 100;
-            }
-            catch (OperationCanceledException)
-            {
-                aborted = true;
-                state.AddLog("Test přerušen uživatelem.");
-            }
-            catch (Exception ex)
-            {
-                aborted = true;
-                failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
-                state.AddLog("Chyba: " + failure);
-            }
-        }, cancellationToken).ConfigureAwait(false);
-
-        if (!aborted)
-        {
-            await FinalizeAsync(context, startedAt, cancellationToken).ConfigureAwait(false);
-            if (_certificate != null && _certificatePdfSaved && _disk != null)
-            {
-                var expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
-                var prepared = await PostTestPartitionPreparation.OfferAsync(
-                    context, sanitization, _disk.Path, _disk.Name, cancellationToken,
-                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
-                    (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
-                        provider.GetRequiredService<IDiskDetectionService>(),
-                        provider.GetRequiredService<ISettingsService>(),
-                        provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct))).ConfigureAwait(false);
-                if (prepared == null)
+                try
                 {
-                    progress.SetPhaseState(7, TuiPhaseState.Skipped, "přeskočeno");
+                    if (!string.IsNullOrWhiteSpace(powerStatusMessage))
+                        state.AddLog(powerStatusMessage!);
+                    // Phase 0 – preparation
+                    state.SetPhaseState(0, TuiPhaseState.Running, "čtu SMART a teplotu");
+                    await LoadBaselineAsync(context, linked.Token).ConfigureAwait(false);
+                    UpdateTemperature(state, _baseline?.Temperature);
+                    state.SetPhaseState(0, TuiPhaseState.Completed, "připraveno");
+                    state.Percent = 100d / PhaseCount;
+
+                    // Phase 1 – sanitization #1
+                    await RunSanitizationPhaseAsync(context, sanitization, state, 1, writeSeries, readSeries, linked.Token)
+                        .ConfigureAwait(false);
+                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
+
+                    // Phases 2-4 – seek patterns
+                    await RunSeekPhaseAsync(context, seekService, state, SeekTestType.FullStroke, 2, FullStrokeSeeks, seekSeries, linked.Token)
+                        .ConfigureAwait(false);
+                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
+                    await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Random, 3, RandomSeeks, seekSeries, linked.Token)
+                        .ConfigureAwait(false);
+                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
+                    await RunSeekPhaseAsync(context, seekService, state, SeekTestType.Skip, 4, SkipSeeks, seekSeries, linked.Token)
+                        .ConfigureAwait(false);
+                    await CooldownAsync(state, linked.Token).ConfigureAwait(false);
+
+                    // Phase 5 – sanitization #2
+                    await RunSanitizationPhaseAsync(context, sanitization, state, 5, writeSeries, readSeries, linked.Token)
+                        .ConfigureAwait(false);
+
+                    // Phase 6 – finalisation
+                    state.SetPhaseState(6, TuiPhaseState.Running, "sestavuji výsledky");
+                    await CaptureFinalSmartAsync(context, linked.Token).ConfigureAwait(false);
+                    state.SetPhaseState(6, TuiPhaseState.Completed, "výsledky připraveny");
+
+                    // Partitioning is not part of the test: ask only after
+                    // the certificate has been saved, outside this live operation.
+                    state.SetPhaseState(7, TuiPhaseState.Skipped, "příprava disku je volitelná");
+                    state.Percent = 100;
                 }
-                else if (prepared.Success)
+                catch (OperationCanceledException)
                 {
-                    progress.SetPhaseState(7, TuiPhaseState.Completed, prepared.FileSystem ?? "GPT");
-                    _status += $" Připraven GPT / {prepared.FileSystem}, SCCM.";
+                    aborted = true;
+                    state.AddLog("Test přerušen uživatelem.");
                 }
-                else
+                catch (Exception ex)
                 {
-                    progress.SetPhaseState(7, TuiPhaseState.Failed, prepared.ErrorMessage ?? "selhalo");
-                    _status += " Příprava disku selhala: " + prepared.ErrorMessage;
+                    aborted = true;
+                    failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+                    state.AddLog("Chyba: " + failure);
                 }
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (!aborted)
+            {
+                await FinalizeAsync(context, startedAt, cancellationToken).ConfigureAwait(false);
+                if (_certificate != null && _certificatePdfSaved && _disk != null)
+                {
+                    var expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
+                    var prepared = await PostTestPartitionPreparation.OfferAsync(
+                        context, sanitization, _disk.Path, _disk.Name, cancellationToken,
+                        DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
+                        (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                            provider.GetRequiredService<IDiskDetectionService>(),
+                            provider.GetRequiredService<ISettingsService>(),
+                            provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct))).ConfigureAwait(false);
+                    if (prepared == null)
+                    {
+                        progress.SetPhaseState(7, TuiPhaseState.Skipped, "přeskočeno");
+                    }
+                    else if (prepared.Success)
+                    {
+                        progress.SetPhaseState(7, TuiPhaseState.Completed, prepared.FileSystem ?? "GPT");
+                        _status += $" Připraven GPT / {prepared.FileSystem}, SCCM.";
+                    }
+                    else
+                    {
+                        progress.SetPhaseState(7, TuiPhaseState.Failed, prepared.ErrorMessage ?? "selhalo");
+                        _status += " Příprava disku selhala: " + prepared.ErrorMessage;
+                    }
+                }
+            }
+            else
+            {
+                _status = failure is null
+                    ? "Test byl přerušen uživatelem. Část fází nemusí být dokončena."
+                    : context.L("Tui.AbsoluteDestructive.Status.Failed", failure);
             }
         }
-        else
+        finally
         {
-            _status = failure is null
-                ? "Test byl přerušen uživatelem. Část fází nemusí být dokončena."
-                : context.L("Tui.AbsoluteDestructive.Status.Failed", failure);
+            string? restoreWarning = await TuiPowerSession.StopAsync(context, powerSession).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(restoreWarning))
+            {
+                _status = string.IsNullOrWhiteSpace(_status)
+                    ? restoreWarning!
+                    : _status + " " + restoreWarning;
+            }
         }
     }
 
