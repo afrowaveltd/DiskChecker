@@ -299,6 +299,33 @@ public sealed class TuiDashboardTests
         Assert.Equal(1, detection.Calls);
     }
 
+    [Fact]
+    public void NavigationLabelsAvoidVariationSelectorsThatBreakTerminalGuiWidth()
+    {
+        using var cs = TestHarness.Create(language: "cs");
+        using var en = TestHarness.Create(language: "en");
+        using var ar = TestHarness.Create(language: "ar");
+
+        foreach (var harness in new[] { cs, en, ar })
+        {
+            var state = TuiDashboardModel.Create(harness.Context, Array.Empty<CoreDriveInfo>(), "ready");
+            Assert.All(state.Navigation, entry =>
+            {
+                Assert.DoesNotContain("\uFE0F", entry.Label);
+                Assert.False(string.IsNullOrWhiteSpace(entry.Label));
+            });
+        }
+    }
+
+    [Fact]
+    public void TerminalTextNormalizationStripsVariationSelectorsOnly()
+    {
+        Assert.Equal("🛡 Bezpečný destr.", TuiGuiText.ForTerminal("🛡️ Bezpečný destr."));
+        Assert.Equal("↩ Back", TuiGuiText.ForTerminal("↩️ Back"));
+        Assert.Equal("plain text", TuiGuiText.ForTerminal("plain text"));
+        Assert.Null(TuiGuiText.ForTerminal(null));
+    }
+
     private sealed class BlockingDetectionService : IDiskDetectionService
     {
         public int Calls;
