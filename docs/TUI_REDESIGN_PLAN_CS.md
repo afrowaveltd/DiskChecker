@@ -226,6 +226,21 @@ Pravidla:
    `TuiSmartOverviewTests` (+2, celkem 8/8), `LocalizationCoverageTests` zelené, plná TUI
    sada **435/435**, build 0/0. Ruční acceptance checklist pro závěrečnou společnou revizi:
    `docs/TUI_REAL_ACCEPTANCE_CS.md`.
+   **Nativní absolutní destruktivní test (hotovo 2026-12-22):** `TuiGuiAbsoluteDestructive`
+   je nyní plnohodnotná nativní obrazovka (start/stop, průběh 8 fází, sparkline, výsledkový
+   panel s známkou/skóre/sanitizacemi/seeky/teplotou/certifikátem, tlačítka Výsledky,
+   Certifikát, Klasické akce, Zpět). Sdílí stejný ověřený workflow s klasickou obrazovkou
+   (`AbsoluteDestructiveScreen` nově nabízí interní `ResetRunState`, `CreateRunProgress`,
+   `ExecutePhasesAsync`, `CompleteRunAsync`): 2× zero-fill+verify, 3 seek vzory, SMART
+   před/po, uložení session/certifikátu a volitelná příprava GPT oddílu. Bezpečnost odpovídá
+   plnému sanitizačnímu testu: systémový disk odmítnut, identita cíle svázána před potvrzením
+   a fail-closed ověřována před každou sanitizací i seek fází, potvrzení jako nebezpečné
+   s výchozím Zrušit, napájení přes `TuiPowerSession` (varování nativním dialogem, obnova
+   vždy), partition prompt přes nativní `TuiPartitionPrompts` (UI vlákno přes `app.Invoke`),
+   žádné Spectre dialogy. Klasická obrazovka zůstává dostupná přes „Klasické akce“. Nové
+   cs/en/ar klíče `Tui.AbsoluteDestructive.*` (4314 klíčů); testy
+   `AbsoluteDestructiveNativeTests` (3/3), stávající `AbsoluteDestructiveScreenTests`
+   a `PostTestPartitionSafetyTests` beze změn, plná TUI sada **438/438**, build 0/0.
    **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
    mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
    Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`

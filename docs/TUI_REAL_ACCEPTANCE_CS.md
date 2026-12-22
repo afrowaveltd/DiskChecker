@@ -51,11 +51,20 @@ tento checklist ověřuje skutečný terminál, ovladače a reálné služby.
       průběh/Stop, po úspěchu nativní nabídka GPT oddílu; po skončení obnovené napájení.
       Jen na vyřazeném disku.
 
+- **Nativní absolutní destruktivní test:** start/stop, průběh 8 fází + sparkline, výsledkový
+  panel (známka, skóre, oba průchody sanitizace, tři seek vzory, teplota, certifikát + PDF),
+  tlačítka Výsledky / Certifikát / Klasické akce / Zpět; nativní potvrzení s výchozím Zrušit
+  a nativní varování; kontrola identity cíle před každou destruktivní fází; napájení aktivní
+  (`🔋 Aktivováno řízení napájení`) a po skončení/zrušení obnovené; volitelná příprava GPT
+  přes nativní dialogy; certifikát se uloží a otevře se z něj detail.
+  Jen na vyřazeném disku.
+
 ## 5. Klasické destruktivní workflow (guardy + napájení)
 - [ ] **Bezpečný destr.**: režimy, volba cíle, potvrzení, záloha+ověření, test, restore,
       ověření; v logu `🔋 Aktivováno řízení napájení`, po skončení/chybě/zrušení obnoveno.
-- [ ] **Destruktivní test**: 8 fází, potvrzení, kontrola identity před každou fází,
-      napájení aktivní po celou dobu, výsledky + certifikát, volitelná příprava disku.
+- [ ] **Absolutní destr. klasicky** (tlačítko Klasické akce z nativní obrazovky): 8 fází,
+      potvrzení, kontrola identity před každou fází, napájení aktivní po celou dobu,
+      výsledky + certifikát, volitelná příprava disku (fallback mimo nativní UI).
 - [ ] Záměrně ověřit chybovou cestu (např. odmítnutý inhibitor nebo přerušení):
       test nesmí tiše selhat bez detailu a napájení musí být obnoveno.
 
