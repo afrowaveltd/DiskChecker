@@ -970,7 +970,9 @@ public class SeekTestExecutor : ISeekTestExecutor
         if (result < 0)
         {
             var errno = Marshal.GetLastWin32Error();
-            throw new IOException($"lseek failed: errno={errno}, offset={byteOffset}");
+            var native = new System.ComponentModel.Win32Exception(errno);
+            throw new IOException(
+                $"lseek failed: errno={errno} ({native.Message}), offset={byteOffset}", native);
         }
     }
 
@@ -1069,7 +1071,9 @@ public class SeekTestExecutor : ISeekTestExecutor
         if (!SetFilePointerEx(handle.WindowsHandle, byteOffset, out _, FILE_BEGIN))
         {
             var error = Marshal.GetLastWin32Error();
-            throw new IOException($"SetFilePointerEx failed: error={error}, offset={byteOffset}");
+            var native = new System.ComponentModel.Win32Exception(error);
+            throw new IOException(
+                $"SetFilePointerEx failed: error={error} ({native.Message}), offset={byteOffset}", native);
         }
     }
 
