@@ -274,6 +274,36 @@ Pravidla:
    checksumu, změna identity před zápisem, poškozený obraz před cílovým I/O, read-back
    neshoda, obrazovka fyzické obnovy, odmítnutí systémového/malého disku, ručně zadaný
    block device bez identity. Plná TUI sada **462/462**, build 0/0, commit `bab531b`.
+   **Diagnóza selhání a odolnost proti zmizení disku / USB můstku (audit hotovo 2026-12-22):**
+   `DiskFailureClassifier` (Core) rozlišuje `DeviceDisappeared`, `DeviceNotReady`,
+   `UsbBridgeCommunication`, `IoTimeout`, `MediaReadError`, `DataIntegrity`, `AccessDenied`,
+   `DeviceBusy`, `OpenFailed`, `InvalidOperation` a pravděpodobnou stranu (`Device` /
+   `UsbBridgeOrCable` / `HostOrPermission`) včetně lokalizovaných doporučení
+   `DiskFailure.Advice.*` (cs/en/ar 4340 klíčů). `SeekTestExecutor` zachytává nativní
+   chybu čtení (Win32 kód / Linux errno), okamžitě ukončí test při zmizení disku, not-ready,
+   odepření přístupu nebo busy a po 3 po sobě jdoucích timeoutech/USB chybách, místo aby
+   dokončil tisíce seeků; neotevření zařízení už není „dokončený“ výsledek se samými chybami;
+   výsledek nese `FailureKind/Side/Code/AdviceKey`. Nativní i klasický seek v TUI zobrazí
+   chybu zařízení s doporučením místo záměny za zrušení uživatelem. `SurfaceReadScanner`
+   nikdy neoznačí `FullDiskRead` po předčasném konci nebo I/O chybě, klasifikuje je a čtení
+   běží přes `DiskStreamIoWatchdog` s timeout diagnózou; `TuiSurfaceTestRunner` odmítne
+   nulové zařízení, klasifikuje předčasný konec/zápis/ověření (s příznakem USB), přenáší
+   diagnózu do `SurfaceTestResult` a používá watchdog pro čtení/zápis/flush; obě TUI
+   obrazovky přidávají doporučení. `AbsoluteDestructiveScreen` i `SafeDestructiveScreen`
+   přeruší workflow při abortovaném seek výsledku (dříve fázi označily jako hotovou a
+   pokračovaly; Safe spustí nouzovou obnovu), přidávají diagnózu k chybám, diagnostikují
+   chybové detaily sanitizace a Absolute lokalizuje recovery stavy. Záloha/obnova: opraveny
+   dvě chyby Windows device cest (`File.Exists`/`FileInfo` odmítly `\\.\PhysicalDriveN`) v
+   `TuiSafeWorkflowService.VerifyRestoreAsync` a `TuiImageBackupService.RunImageAsync`;
+   záloha při zmizení disku nebo zkráceném zdroji okamžitě selže s diagnózou místo
+   doplnění až 64 bloků nul a obvinění disku; obrazovky Backup/Restore přidávají doporučení.
+   Repozitář: chybějící `TestSessions_TemperatureSamples` při čerstvém `EnsureCreated`
+   vrací povrchové teploty místo pádu. Settings: load/save race vyřešen awaitem úvodního
+   načtení. Testy: `DiskFailureClassifierTests` (8), `SeekTestExecutorDiagnosticsTests` (11),
+   rozšířené `SurfaceReadScannerTests`, `TuiSurfaceNativeTests`, `TuiSeekNativeTests`,
+   `AbsoluteDestructiveScreenTests`, `SafeDestructiveScreenTests`,
+   `SafeVirtualDiskRoundTripTests`, `BackupDevicePathTests` (2); TUI sada **473/473**,
+   build 0/0, commity `43eff7f`, `301601a`, `e946e5f`.
    **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
    mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
    Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`

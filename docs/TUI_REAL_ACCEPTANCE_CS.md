@@ -65,6 +65,12 @@ tento checklist ověřuje skutečný terminál, ovladače a reálné služby.
   být odmítnut), potvrzení s formátem, záloha + SHA-256 ověření, destruktivní test, obnova
   a ověření; po úspěchu je záloha vidět v modulu Obnova a lze ji obnovit do souboru;
   při selhání/zrušení proběhne automatická obnova; u VHDx ověřit hlavičku i payload.
+- [ ] **Odolnost proti zmizení disku / USB můstku:** při přerušení USB během Surface/Seek/
+  Safe/Destructive testu nebo zálohy musí aplikace zobrazit lokalizované doporučení
+  (rozpoznat odpojení zařízení vs. CRC/timeout USB můstku vs. oprávnění/busy), nepokračovat
+  v testu jako by byl dokončen a u bezpečného testu zachovat záložní obraz + nabídnout
+  nouzovou obnovu po znovupřipojení. Ověřit i zálohu z fyzického Windows disku
+  (`\\.\PhysicalDriveN`) a ověření obnovy na fyzický disk po obnově.
 - [ ] **Bezpečný destr. (klasický modul Obnova):** objevování záloh (Raw/VHDx i bezpečnostní),
   obnova do souboru; **fyzický cíl jen z detekovaných disků** – systémový a malý disk musí být
   odmítnut, potvrzení ukazuje model/cestu/sériové číslo/velikost, identita cíle se ověřuje
