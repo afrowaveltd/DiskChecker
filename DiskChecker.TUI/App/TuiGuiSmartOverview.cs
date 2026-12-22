@@ -427,28 +427,32 @@ public static class TuiGuiSmartOverview
                 error = ex.Message;
             }
             selfTestBusy = false;
-            if (!started)
+            app.Invoke(() =>
             {
+                if (disposed) return;
+                if (!started)
+                {
+                    UpdateSelfTestControls();
+                    app.LayoutAndDraw();
+                    string message = context.L("Tui.Smart.Overview.SelfTest.StartFailed");
+                    if (!string.IsNullOrWhiteSpace(error))
+                        message += " " + error;
+                    TuiGuiDialogs.Error(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"), message);
+                    return;
+                }
+
+                selfTestRunning = true;
+                selfTestStatusLabel.Text = context.L("Tui.Smart.Overview.SelfTest.Started", typeLabel);
                 UpdateSelfTestControls();
                 app.LayoutAndDraw();
-                string message = context.L("Tui.Smart.Overview.SelfTest.StartFailed");
-                if (!string.IsNullOrWhiteSpace(error))
-                    message += " " + error;
-                TuiGuiDialogs.Error(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"), message);
-                return;
-            }
-
-            selfTestRunning = true;
-            selfTestStatusLabel.Text = context.L("Tui.Smart.Overview.SelfTest.Started", typeLabel);
-            UpdateSelfTestControls();
-            app.LayoutAndDraw();
-            selfTestTimerToken = app.AddTimeout(TimeSpan.FromSeconds(3), () =>
-            {
-                if (disposed || !selfTestRunning) return false;
+                selfTestTimerToken = app.AddTimeout(TimeSpan.FromSeconds(3), () =>
+                {
+                    if (disposed || !selfTestRunning) return false;
+                    _ = PollSelfTestOnceAsync(disk, typeLabel);
+                    return true;
+                });
                 _ = PollSelfTestOnceAsync(disk, typeLabel);
-                return true;
             });
-            _ = PollSelfTestOnceAsync(disk, typeLabel);
         }
 
         async Task PollSelfTestOnceAsync(CoreDriveInfo disk, string typeLabel)
@@ -473,22 +477,26 @@ public static class TuiGuiSmartOverview
 
             if (disposed || !selfTestRunning) return;
             string statusText = TuiSmartOverviewModel.DescribeSelfTestStatus(status, context);
-            selfTestStatusLabel.Text = context.L("Tui.Smart.Overview.SelfTest.Running", typeLabel, statusText);
-            if (!status.HasValue)
+            app.Invoke(() =>
             {
-                StopPollingSelfTest();
-                UpdateSelfTestControls();
+                if (disposed || !selfTestRunning) return;
+                selfTestStatusLabel.Text = context.L("Tui.Smart.Overview.SelfTest.Running", typeLabel, statusText);
+                if (!status.HasValue)
+                {
+                    StopPollingSelfTest();
+                    UpdateSelfTestControls();
+                    app.LayoutAndDraw();
+                    return;
+                }
+                if (status.Value != SmartaSelfTestStatus.InProgress)
+                {
+                    StopPollingSelfTest();
+                    UpdateSelfTestControls();
+                    LoadSmart(fresh: true);
+                    return;
+                }
                 app.LayoutAndDraw();
-                return;
-            }
-            if (status.Value != SmartaSelfTestStatus.InProgress)
-            {
-                StopPollingSelfTest();
-                UpdateSelfTestControls();
-                LoadSmart(fresh: true);
-                return;
-            }
-            app.LayoutAndDraw();
+            });
         }
 
         async Task AbortSelfTestAsync()
@@ -515,21 +523,25 @@ public static class TuiGuiSmartOverview
                 aborted = false;
             }
             selfTestBusy = false;
-            if (aborted)
-                StopPollingSelfTest();
-            UpdateSelfTestControls();
-            app.LayoutAndDraw();
-            if (aborted)
+            app.Invoke(() =>
             {
-                TuiGuiDialogs.Info(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
-                    context.L("Tui.Smart.Overview.SelfTest.Aborted"));
-                LoadSmart(fresh: true);
-            }
-            else
-            {
-                TuiGuiDialogs.Error(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
-                    context.L("Tui.Smart.Overview.SelfTest.AbortFailed"));
-            }
+                if (disposed) return;
+                if (aborted)
+                    StopPollingSelfTest();
+                UpdateSelfTestControls();
+                app.LayoutAndDraw();
+                if (aborted)
+                {
+                    TuiGuiDialogs.Info(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
+                        context.L("Tui.Smart.Overview.SelfTest.Aborted"));
+                    LoadSmart(fresh: true);
+                }
+                else
+                {
+                    TuiGuiDialogs.Error(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
+                        context.L("Tui.Smart.Overview.SelfTest.AbortFailed"));
+                }
+            });
         }
 
         void LoadSmart(bool fresh = false)
