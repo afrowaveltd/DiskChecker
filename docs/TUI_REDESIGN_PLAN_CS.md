@@ -258,11 +258,22 @@ Pravidla:
    volba formátu a odmítnutí stejného disku jako cíle. Soubory:
    `tests/DiskChecker.Tui.Tests/SafeVirtualDiskRoundTripTests.cs` (8 testů),
    `BackupDestinationSafetyTests.cs` (4 testy), plná TUI sada **450/450**, build 0/0.
-   Známé omezení (nezměněno): `TuiImageBackupService.RestoreAsync` stále záměrně odmítá
-   obnovu přímo na fyzický disk bez identity validace – klasická Restore obrazovka fyzické
-   cíle nabízí, ale obnova skončí chybou; bezpečný test má vlastní identity-guardovanou
-   obnovu. Doporučeno před reálným testem rozhodnout, zda doplnit guardovanou fyzickou obnovu
-   do modulu, nebo fyzické cíle v klasickém Restore odstranit/označit jako nedostupné.
+   **Guardovaná obnova na fyzický disk + integritní kontrola (hotovo 2026-12-22):**
+   `TuiImageBackupService.RestoreAsync` podporuje obnovu na fyzický disk pouze s potvrzeným
+   `TargetDisk` z detekce a `VerifyTarget` callbackem; ručně zadaná cesta `/dev/...` nebo
+   `PhysicalDrive...` bez identity dál končí `NotSupportedException`. Před otevřením cíle se
+   ověří SHA-256 celého payloadu obrazu, vyžaduje se manifestový checksum a bezeztrátový obraz
+   (`UnreadableBytes == 0`), odmítne se systémový disk, malý cíl, neplatná VHDx geometrie či
+   neshoda cesty; identita cíle se znovu ověří před zápisem i po něm před read-backem;
+   zápis jde přes `DiskStreamIoWatchdog`, write-through, flush na disk a po zápisu se celý
+   cílový region znovu zahashuje a porovná. Klasická `RestoreScreen` nabízí fyzické cíle jen
+   z detekovaných disků, zachytí `PhysicalTargetIdentity` před potvrzeními, zobrazí model,
+   cestu, sériové číslo a velikost, odmítne systémový/malý disk a použije `PhysicalTargetGuard`.
+   Testy `RestoreDeviceIntegrityTests` (12): guardovaný zápis + read-back + dvojí ověření
+   identity, VHDx na zařízení, chybějící guard, systémový disk, malý cíl, částečný obraz bez
+   checksumu, změna identity před zápisem, poškozený obraz před cílovým I/O, read-back
+   neshoda, obrazovka fyzické obnovy, odmítnutí systémového/malého disku, ručně zadaný
+   block device bez identity. Plná TUI sada **462/462**, build 0/0, commit `bab531b`.
    **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
    mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
    Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`

@@ -66,8 +66,10 @@ tento checklist ověřuje skutečný terminál, ovladače a reálné služby.
   a ověření; po úspěchu je záloha vidět v modulu Obnova a lze ji obnovit do souboru;
   při selhání/zrušení proběhne automatická obnova; u VHDx ověřit hlavičku i payload.
 - [ ] **Bezpečný destr. (klasický modul Obnova):** objevování záloh (Raw/VHDx i bezpečnostní),
-  obnova do souboru; fyzický cíl v klasickém Restore je zatím záměrně odmítnut
-  (`NotSupportedException`) – známé omezení, nutné rozhodnutí před reálným testem.
+  obnova do souboru; **fyzický cíl jen z detekovaných disků** – systémový a malý disk musí být
+  odmítnut, potvrzení ukazuje model/cestu/sériové číslo/velikost, identita cíle se ověřuje
+  před a po zápisu, před zápisem se ověří SHA-256 obrazu, po zápisu read-back SHA-256;
+  vyzkoušet i záměrné odmítnutí (poškozený obraz, ručně zadaný `/dev/...` bez identity).
 - [ ] **Bezpečný destr. klasicky** (tlačítko Klasické akce z nativní obrazovky): 8 fází,
       potvrzení, kontrola identity před každou fází, napájení aktivní po celou dobu,
       výsledky + certifikát, volitelná příprava disku (fallback mimo nativní UI).
