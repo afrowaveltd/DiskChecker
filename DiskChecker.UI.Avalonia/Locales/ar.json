@@ -4318,5 +4318,10 @@
   "Tui.SafeDestructive.FormatTitle": "صيغة صورة النسخ الاحتياطي",
   "Tui.SafeDestructive.Format.RawDesc": "صورة قطاعية خام للقرص",
   "Tui.SafeDestructive.Format.VhdxDesc": "صورة VHDx ثابتة (قابلة للتركيب والفحص)",
-  "Tui.SafeDestructive.Error.TargetNotIndependent": "هدف النسخ الاحتياطي يقع على نفس القرص الفيزيائي للقرص المختبر. اختر قرصًا آخر – وإلا فقد يكتب الاختبار فوق صورة نسخه الاحتياطي."
+  "Tui.SafeDestructive.Error.TargetNotIndependent": "هدف النسخ الاحتياطي يقع على نفس القرص الفيزيائي للقرص المختبر. اختر قرصًا آخر – وإلا فقد يكتب الاختبار فوق صورة نسخه الاحتياطي.",
+  "Tui.Restore.Phase.VerifyingImage": "جارٍ التحقق من صورة النسخ الاحتياطي",
+  "Tui.Restore.Error.SystemDisk": "لا يُسمح بالاستعادة على قرص النظام في هذا التطبيق. اختر قرصًا فيزيائيًا آخر.",
+  "Tui.Restore.Error.TargetTooSmall": "قرص الهدف أصغر من صورة النسخ الاحتياطي ({0} < {1}).",
+  "Tui.Restore.Error.PhysicalNeedsIdentity": "لا يمكن استعادة هدف فيزيائي إلا باختياره من الأقراص المكتشفة للتحقق من هويته.",
+  "Tui.Restore.ConfirmPhysicalBody": "سيتم الكتابة فوق القرص الفيزيائي الهدف:\n{0}\n{1}\nالرقم التسلسلي: {2}\nالحجم: {3}\n\nمصدر النسخة الاحتياطية: {4}\nحجم الصورة: {5}\n\nهل تريد المتابعة؟"
 }

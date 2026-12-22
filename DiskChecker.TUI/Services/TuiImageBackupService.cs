@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using DiskChecker.Infrastructure.Hardware.Sanitization;
 
 namespace DiskChecker.TUI.Services;
 
@@ -102,6 +103,19 @@ public sealed class TuiRestoreRequest
 
     /// <summary>Bytes that the rescue backup could not recover from the original source.</summary>
     public long UnreadableBytes { get; init; }
+
+    /// <summary>
+    /// Confirmed physical target disk for a guarded restore to a device. Null means a
+    /// regular-file target. Physical devices require this, a <see cref="VerifyTarget"/>
+    /// callback, a manifest checksum and a lossless image; system disks are refused.
+    /// </summary>
+    public CoreDriveInfo? TargetDisk { get; init; }
+
+    /// <summary>
+    /// Fail-closed identity check executed before opening the physical target and again
+    /// after the write before read-back verification.
+    /// </summary>
+    public Func<CancellationToken, Task>? VerifyTarget { get; init; }
 }
 
 /// <summary>Outcome of a restore.</summary>
@@ -467,13 +481,13 @@ public sealed class TuiImageBackupService
         ArgumentOutOfRangeException.ThrowIfNegative(request.DataStartOffset);
         ArgumentOutOfRangeException.ThrowIfNegative(request.UnreadableBytes);
 
-        // Physical-device selection and revalidation must be implemented before any
-        // direct write: a typed /dev or PhysicalDrive path is not a sufficient identity.
-        if (IsBlockDeviceTarget(request.TargetPath))
+        // A typed /dev or PhysicalDrive path is not a sufficient identity: direct device
+        // restore is allowed only through the guarded path below with a confirmed TargetDisk.
+        if (IsBlockDeviceTarget(request.TargetPath) && request.TargetDisk is null)
         {
             throw new NotSupportedException(
-                "Direct restore to a physical disk is temporarily disabled. " +
-                "Use a regular-file target until disk identity and mounted-volume checks are implemented.");
+                "Direct restore to a physical disk requires a confirmed target disk identity. " +
+                "Choose the physical target from the detected disk list so its identity can be verified.");
         }
 
         if (request.ImagePaths.Count == 0)
@@ -537,6 +551,12 @@ public sealed class TuiImageBackupService
         if (totalBytes <= 0 || available < totalBytes)
         {
             throw new InvalidDataException("Záložní obraz je kratší než požadovaná obnova.");
+        }
+
+        if (request.TargetDisk is not null)
+        {
+            return await RestoreToDeviceAsync(request, targetPath, parts, totalBytes, progress, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         string directory = Path.GetDirectoryName(targetPath)
@@ -652,6 +672,212 @@ public sealed class TuiImageBackupService
                 File.Delete(stagingPath);
             }
         }
+    }
+
+    /// <summary>
+    /// Guarded restore directly onto a confirmed physical device: verifies the manifest
+    /// checksum over the image payload before opening the target, requires a lossless image,
+    /// refuses system disks and undersized targets, re-verifies the target identity before
+    /// and after writing, streams with I/O watchdog, flushes to disk, and verifies the full
+    /// restored payload by read-back SHA-256.
+    /// </summary>
+    private async Task<TuiRestoreResult> RestoreToDeviceAsync(
+        TuiRestoreRequest request,
+        string targetPath,
+        IReadOnlyList<string> parts,
+        long totalBytes,
+        TuiProgress? progress,
+        CancellationToken cancellationToken)
+    {
+        var targetDisk = request.TargetDisk!;
+        if (string.IsNullOrWhiteSpace(request.ExpectedSha256))
+        {
+            throw new InvalidDataException(
+                "Obnova na fyzický disk vyžaduje kontrolní součet SHA-256 z manifestu.");
+        }
+        if (request.UnreadableBytes > 0)
+        {
+            throw new InvalidDataException(
+                "Obraz zálohy obsahuje nečitelné bloky; obnova na fyzický disk není bezpečná.");
+        }
+        if (request.VerifyTarget is null)
+        {
+            throw new InvalidOperationException(
+                "Obnova na fyzický disk vyžaduje ověření identity cílového disku.");
+        }
+
+        var pathComparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (string.IsNullOrWhiteSpace(targetDisk.Path) ||
+            !string.Equals(targetDisk.Path, targetPath, pathComparison))
+        {
+            throw new InvalidOperationException("Cíl obnovy neodpovídá potvrzenému fyzickému disku.");
+        }
+        if (!targetDisk.IsPhysical || !targetDisk.IsReady)
+        {
+            throw new InvalidOperationException("Cílový fyzický disk není dostupný.");
+        }
+        if (targetDisk.IsSystemDisk)
+        {
+            throw new InvalidOperationException("Na systémový disk nelze v této aplikaci obnovovat.");
+        }
+        if (targetDisk.TotalSize <= 0 || targetDisk.TotalSize < totalBytes)
+        {
+            throw new IOException(
+                $"Cílový disk je menší než obraz zálohy ({targetDisk.TotalSize} B < {totalBytes} B).");
+        }
+
+        if (progress is not null)
+        {
+            progress.Phase = _localize("Tui.Restore.Phase.VerifyingImage");
+        }
+
+        // Verify the complete image payload before touching the target device.
+        string imageSha256 = await ComputePayloadSha256Async(
+            parts, request.DataStartOffset, totalBytes, progress, cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(imageSha256, request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                "SHA-256 obrazu zálohy neodpovídá manifestu. Cílový disk nebyl změněn.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await request.VerifyTarget(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        long written = 0;
+        var startedUtc = DateTime.UtcNow;
+        var buffer = new byte[BlockSize];
+
+        if (progress is not null)
+        {
+            progress.Phase = _localize("Tui.Restore.Phase.Writing");
+        }
+
+        // Physical device: FileMode.Open only (never create), no truncation, write-through.
+        using (var target = new FileStream(
+                   targetPath, FileMode.Open, FileAccess.Write, FileShare.Read,
+                   BlockSize, FileOptions.SequentialScan | FileOptions.WriteThrough))
+        {
+            for (int index = 0; index < parts.Count && written < totalBytes; index++)
+            {
+                using var source = new FileStream(
+                    parts[index], FileMode.Open, FileAccess.Read, FileShare.Read,
+                    BlockSize, FileOptions.SequentialScan);
+                if (index == 0)
+                {
+                    source.Position = request.DataStartOffset;
+                }
+
+                while (written < totalBytes)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int wanted = (int)Math.Min(BlockSize, totalBytes - written);
+                    int read = await source.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    await DiskStreamIoWatchdog.RunAsync(() =>
+                    {
+                        target.Write(buffer, 0, read);
+                        return read;
+                    }, "Restore write", written, _ => { }, cancellationToken).ConfigureAwait(false);
+
+                    written += read;
+                    Report(progress, written, totalBytes, startedUtc, "Tui.Restore.Metric.Blocks",
+                        written / BlockSize, totalBytes / BlockSize);
+                }
+            }
+
+            if (written != totalBytes)
+            {
+                throw new EndOfStreamException($"Obraz byl během obnovy zkrácen ({written}/{totalBytes} B).");
+            }
+
+            await DiskStreamIoWatchdog.RunAsync(() =>
+            {
+                target.Flush(flushToDisk: true);
+                return true;
+            }, "Restore flush", written, _ => { }, cancellationToken).ConfigureAwait(false);
+        }
+
+        await request.VerifyTarget(cancellationToken).ConfigureAwait(false);
+        string readbackSha256 = await HashStagedFileAsync(targetPath, totalBytes, cancellationToken)
+            .ConfigureAwait(false);
+        if (!string.Equals(readbackSha256, imageSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new IOException(
+                "Ověření obnoveného fyzického disku selhalo: SHA-256 nesouhlasí. Obraz zálohy zůstal zachován.");
+        }
+
+        if (progress is not null)
+        {
+            progress.Percent = 100;
+            progress.Phase = _localize("Tui.Restore.Phase.Done");
+            progress.Detail = TuiFormats.DecimalSize(written);
+            progress.AddLog(_localize("Tui.Restore.Log.Done", TuiFormats.DecimalSize(written)));
+            progress.AddLog(_localize("Tui.Restore.Log.Verified"));
+            progress.UpdateFromElapsed(startedUtc);
+        }
+
+        return new TuiRestoreResult
+        {
+            BytesWritten = written,
+            Sha256 = readbackSha256,
+            Verified = true,
+            Partial = false,
+            Message = _localize("Tui.Restore.Log.Verified"),
+        };
+    }
+
+    /// <summary>Hashes the image payload region(s) without modifying any target.</summary>
+    private async Task<string> ComputePayloadSha256Async(
+        IReadOnlyList<string> parts,
+        long dataStartOffset,
+        long totalBytes,
+        TuiProgress? progress,
+        CancellationToken cancellationToken)
+    {
+        var startedUtc = DateTime.UtcNow;
+        var buffer = new byte[BlockSize];
+        long processed = 0;
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for (int index = 0; index < parts.Count && processed < totalBytes; index++)
+        {
+            using var source = new FileStream(
+                parts[index], FileMode.Open, FileAccess.Read, FileShare.Read,
+                BlockSize, FileOptions.SequentialScan);
+            if (index == 0)
+            {
+                source.Position = dataStartOffset;
+            }
+
+            while (processed < totalBytes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int wanted = (int)Math.Min(BlockSize, totalBytes - processed);
+                int read = await source.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                hash.AppendData(buffer, 0, read);
+                processed += read;
+                Report(progress, processed, totalBytes, startedUtc, "Tui.Restore.Metric.Blocks",
+                    processed / BlockSize, totalBytes / BlockSize);
+            }
+        }
+
+        if (processed != totalBytes)
+        {
+            throw new InvalidDataException("Záložní obraz je kratší než požadovaná obnova.");
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     /// <summary>Resolves file and ancestor-directory symlinks before comparing paths.</summary>

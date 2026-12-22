@@ -4318,5 +4318,10 @@
   "Tui.SafeDestructive.FormatTitle": "Formát záložního obrazu",
   "Tui.SafeDestructive.Format.RawDesc": "Raw sektorový obraz disku",
   "Tui.SafeDestructive.Format.VhdxDesc": "Pevný VHDx obraz (možné připojit a prohlédnout)",
-  "Tui.SafeDestructive.Error.TargetNotIndependent": "Záložní cíl leží na stejném fyzickém disku jako testovaný disk. Vyberte jiný disk – jinak by test mohl přepsat i záložní obraz."
+  "Tui.SafeDestructive.Error.TargetNotIndependent": "Záložní cíl leží na stejném fyzickém disku jako testovaný disk. Vyberte jiný disk – jinak by test mohl přepsat i záložní obraz.",
+  "Tui.Restore.Phase.VerifyingImage": "Ověřuji obraz zálohy",
+  "Tui.Restore.Error.SystemDisk": "Na systémový disk nelze v této aplikaci obnovovat. Vyberte jiný fyzický disk.",
+  "Tui.Restore.Error.TargetTooSmall": "Cílový disk je menší než obraz zálohy ({0} < {1}).",
+  "Tui.Restore.Error.PhysicalNeedsIdentity": "Fyzický cíl lze obnovit pouze výběrem z nalezených disků, aby byla ověřena jeho identita.",
+  "Tui.Restore.ConfirmPhysicalBody": "Cílový fyzický disk bude PŘEPSÁN:\n{0}\n{1}\nSériové číslo: {2}\nVelikost: {3}\n\nZdroj zálohy: {4}\nVelikost obrazu: {5}\n\nPokračovat?"
 }

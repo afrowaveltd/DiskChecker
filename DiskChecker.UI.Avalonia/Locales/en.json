@@ -4318,5 +4318,10 @@
   "Tui.SafeDestructive.FormatTitle": "Backup image format",
   "Tui.SafeDestructive.Format.RawDesc": "Raw sector image of the disk",
   "Tui.SafeDestructive.Format.VhdxDesc": "Fixed VHDx image (mountable and inspectable)",
-  "Tui.SafeDestructive.Error.TargetNotIndependent": "The backup target is on the same physical disk as the tested disk. Choose another disk – otherwise the test could overwrite its own backup image."
+  "Tui.SafeDestructive.Error.TargetNotIndependent": "The backup target is on the same physical disk as the tested disk. Choose another disk – otherwise the test could overwrite its own backup image.",
+  "Tui.Restore.Phase.VerifyingImage": "Verifying the backup image",
+  "Tui.Restore.Error.SystemDisk": "Restore onto the system disk is not allowed in this application. Choose another physical disk.",
+  "Tui.Restore.Error.TargetTooSmall": "The target disk is smaller than the backup image ({0} < {1}).",
+  "Tui.Restore.Error.PhysicalNeedsIdentity": "A physical target can only be restored after selecting it from the detected disks so its identity can be verified.",
+  "Tui.Restore.ConfirmPhysicalBody": "The target physical disk will be OVERWRITTEN:\n{0}\n{1}\nSerial number: {2}\nSize: {3}\n\nBackup source: {4}\nImage size: {5}\n\nContinue?"
 }
