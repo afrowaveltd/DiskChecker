@@ -1,5 +1,6 @@
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Screens;
 using DiskChecker.TUI.Services;
 using DiskChecker.Tui.Tests.Support;
@@ -98,6 +99,40 @@ public sealed class AbsoluteDestructiveScreenTests
         Assert.Equal(1, power.DisposeCalls);
         Assert.Equal(0, power.ActiveCount);
         Assert.Contains("Aktivováno řízení napájení", harness.Io.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AbortedSeekStopsAbsoluteWorkflowAndShowsUsbAdvice()
+    {
+        var sanitization = new FakeSanitizationService();
+        var seek = new FakeSeekExecutor
+        {
+            ReturnAbortedResult = true,
+            AbortedFailureKind = DiskFailureKind.DeviceDisappeared,
+            AbortedFailureSide = DiskFailureSide.UsbBridgeOrCable,
+            AbortedAdviceKey = DiskFailureClassifier.AdviceUsbDisconnected,
+            AbortedNotes = "Seek test aborted at sample 3: DeviceDisappeared",
+        };
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            sanitization,
+            seek,
+            out var detection);
+        var disk = detection.Drives[0];
+        disk.BusType = CoreBusType.Usb;
+        harness.Context.Selection.SelectedDisk = disk;
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        var screen = CreateScreen();
+        await screen.ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, sanitization.SanitizeCalls);
+        Assert.Equal(0, sanitization.PartitionCalls);
+        Assert.Contains("Seek test selhal", harness.Io.Output, StringComparison.Ordinal);
+        Assert.Contains("USB", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Test selhal", harness.Io.Output, StringComparison.Ordinal);
     }
 
     [Fact]

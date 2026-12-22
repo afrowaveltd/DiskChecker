@@ -545,6 +545,11 @@ public class DiskCardRepository : IDiskCardRepository
 
       try
       {
+         if (!await TableExistsAsync(connection, "TestSessions_TemperatureSamples"))
+         {
+            return await ReadSurfaceTemperaturesAsync(sessionId);
+         }
+
          await using var command = connection.CreateCommand();
          command.CommandText = "SELECT Timestamp, TemperatureCelsius, Phase, ProgressPercent FROM TestSessions_TemperatureSamples WHERE TestSessionId = @sessionId ORDER BY Timestamp, Id";
          var parameter = command.CreateParameter();
@@ -635,6 +640,11 @@ public class DiskCardRepository : IDiskCardRepository
 
       try
       {
+         if (!await TableExistsAsync(connection, "TestSessions_TemperatureSamples"))
+         {
+            return await ReadSurfaceTemperaturesAsync(sessionId, maxPoints, cancellationToken);
+         }
+
          var hasTimestampColumn = await ColumnExistsAsync(connection, "TestSessions_TemperatureSamples", "Timestamp");
 
          // Get total count (cheap with index)
@@ -1018,6 +1028,23 @@ public class DiskCardRepository : IDiskCardRepository
       }
 
       return values;
+   }
+
+   private static async Task<bool> TableExistsAsync(DbConnection connection, string tableName)
+   {
+      if(connection is not Microsoft.Data.Sqlite.SqliteConnection)
+      {
+         return true;
+      }
+
+      await using var command = connection.CreateCommand();
+      command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = @name;";
+      var parameter = command.CreateParameter();
+      parameter.ParameterName = "@name";
+      parameter.Value = tableName;
+      command.Parameters.Add(parameter);
+      var result = await command.ExecuteScalarAsync();
+      return Convert.ToInt64(result ?? 0, System.Globalization.CultureInfo.InvariantCulture) > 0;
    }
 
    private static async Task<bool> ColumnExistsAsync(DbConnection connection, string tableName, string columnName)

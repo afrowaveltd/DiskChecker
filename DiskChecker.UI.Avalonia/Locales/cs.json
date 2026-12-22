@@ -4323,5 +4323,20 @@
   "Tui.Restore.Error.SystemDisk": "Na systémový disk nelze v této aplikaci obnovovat. Vyberte jiný fyzický disk.",
   "Tui.Restore.Error.TargetTooSmall": "Cílový disk je menší než obraz zálohy ({0} < {1}).",
   "Tui.Restore.Error.PhysicalNeedsIdentity": "Fyzický cíl lze obnovit pouze výběrem z nalezených disků, aby byla ověřena jeho identita.",
-  "Tui.Restore.ConfirmPhysicalBody": "Cílový fyzický disk bude PŘEPSÁN:\n{0}\n{1}\nSériové číslo: {2}\nVelikost: {3}\n\nZdroj zálohy: {4}\nVelikost obrazu: {5}\n\nPokračovat?"
+  "Tui.Restore.ConfirmPhysicalBody": "Cílový fyzický disk bude PŘEPSÁN:\n{0}\n{1}\nSériové číslo: {2}\nVelikost: {3}\n\nZdroj zálohy: {4}\nVelikost obrazu: {5}\n\nPokračovat?",
+  "DiskFailure.Advice.DeviceDisappeared": "Zařízení přestalo odpovídat nebo zmizelo. Zkontrolujte napájení a datový kabel; znovu připojte pouze testovaný disk. Rozpracovaná záloha zůstala zachována.",
+  "DiskFailure.Advice.UsbDisconnected": "USB zařízení se během operace odpojilo nebo resetovalo. U externího disku zkontrolujte napájení, kabel a USB můstek/adapter; znovu připojte stejný disk do původního portu. Data zálohy zůstala zachována.",
+  "DiskFailure.Advice.DeviceNotReady": "Zařízení zatím není připraveno (může se načítat nebo bylo právě připojeno). Počkejte na inicializaci, případně znovu připojte pouze testovaný disk.",
+  "DiskFailure.Advice.UsbBridge": "Porucha komunikace USB (CRC nebo přerušený přenos). Pravděpodobně jde o USB můstek, kabel, port nebo napájení – zkuste jiný kabel/port či přímé SATA. Disk ověřte znovu.",
+  "DiskFailure.Advice.UsbTimeout": "USB zařízení neodpovědělo v časovém limitu. Může jít o USB můstek, kabel nebo napájení; odpojte a znovu připojte stejný disk do původního portu.",
+  "DiskFailure.Advice.DeviceTimeout": "Zařízení neodpovědělo v časovém limitu. Zkontrolujte napájení a kabely; pokud přestane reagovat opakovaně, může být vadné.",
+  "DiskFailure.Advice.MediaError": "Chyba čtení nebo zápisu na disku (I/O nebo CRC). Média mohou být poškozená – zazálohujte data a zkontrolujte SMART.",
+  "DiskFailure.Advice.DataIntegrity": "Ověření dat selhalo – zapsaná a přečtená data nesouhlasí. Média mohou být poškozená; zazálohujte data a zkontrolujte SMART.",
+  "DiskFailure.Advice.AccessDenied": "Přístup odepřen. Spusťte aplikaci jako správce/root a zavřete programy, které disk používají.",
+  "DiskFailure.Advice.DeviceBusy": "Zařízení je používáno jiným procesem nebo svazek nelze odemknout. Zavřete programy nad diskem a zkuste to znovu.",
+  "DiskFailure.Advice.OpenFailed": "Zařízení nelze otevřít pro přímý přístup. Zkontrolujte oprávnění, připojení a zda disk neblokuje jiný proces.",
+  "DiskFailure.Advice.InvalidOperation": "Operace není pro toto zařízení nebo parametry povolena. Zkontrolujte připojení a nastavení zařízení.",
+  "DiskFailure.Advice.Unknown": "I/O operace selhala. Zkontrolujte připojení a kabely zařízení; podrobnosti jsou v logu.",
+  "Tui.AbsoluteDestructive.Detail.SeekFailed": "Seek test selhal: {0}",
+  "Tui.SafeDestructive.Detail.SeekFailed": "Seek test selhal: {0}"
 }

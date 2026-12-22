@@ -48,7 +48,40 @@ public sealed class SurfaceReadScannerTests
     }
 
     [Fact]
-    public async Task PrematureEndOfDeviceCannotBeReportedAsSuccess()
+    public async Task PrematureEndCannotBeFullDiskAndCarriesDeviceDiagnosis()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllBytesAsync(path, new byte[512], TestContext.Current.CancellationToken);
+            var result = await SurfaceReadScanner.ScanAsync(path, 4096, null, null, isUsb: true,
+                TestContext.Current.CancellationToken);
+
+            Assert.True(result.ErrorCount > 0);
+            Assert.False(result.FullDiskRead);
+            Assert.Equal(DiskChecker.Core.Services.DiskFailureKind.DeviceDisappeared, result.FailureKind);
+            Assert.Equal(DiskChecker.Core.Services.DiskFailureSide.UsbBridgeOrCable, result.FailureSide);
+            Assert.Equal(DiskChecker.Core.Services.DiskFailureClassifier.AdviceUsbDisconnected, result.FailureAdviceKey);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task MissingDeviceIsDiagnosedAndNeverMarkedAsFullDiskRead()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"dc-missing-{Guid.NewGuid():N}.bin");
+
+        var result = await SurfaceReadScanner.ScanAsync(path, 4096, null, null,
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.ErrorCount > 0);
+        Assert.False(result.FullDiskRead);
+        Assert.Equal(DiskChecker.Core.Services.DiskFailureKind.DeviceDisappeared, result.FailureKind);
+        Assert.NotNull(result.FailureAdviceKey);
+    }
+
+    [Fact]
+    public async Task PrematureEndIsNotReportedAsSuccess()
     {
         string path = Path.GetTempFileName();
         try
@@ -58,6 +91,7 @@ public sealed class SurfaceReadScannerTests
             Assert.True(result.ErrorCount > 0);
             Assert.Equal(512, result.TotalBytesTested);
             Assert.Contains("Unexpected end", result.Notes);
+            Assert.False(result.FullDiskRead);
         }
         finally { File.Delete(path); }
     }

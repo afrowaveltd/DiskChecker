@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using DiskChecker.Core.Services;
 using DiskChecker.Infrastructure.Hardware.Sanitization;
 
 namespace DiskChecker.TUI.Services;
@@ -56,6 +57,9 @@ public sealed class TuiBackupRequest
 
     /// <summary>Estimated payload of the file level copy; used for progress only.</summary>
     public long EstimatedBytes { get; init; }
+
+    /// <summary>True when the source disk is connected through USB (enables bridge diagnostics).</summary>
+    public bool SourceIsUsb { get; init; }
 }
 
 /// <summary>Outcome of a completed backup.</summary>
@@ -950,6 +954,18 @@ public sealed class TuiImageBackupService
         static path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             BlockSize, FileOptions.SequentialScan);
 
+    /// <summary>
+    /// Source device stream seam. Production opens a read-only unbuffered-friendly stream;
+    /// block-device paths are never pre-validated with <see cref="File.Exists"/>.
+    /// </summary>
+    internal Func<string, Stream> SourceStreamFactory { get; set; } =
+        static path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            BlockSize, FileOptions.SequentialScan);
+
+    /// <summary>Independence check seam for synthetic device-path tests.</summary>
+    internal Func<string, string, bool> DestinationSafetyCheck { get; set; } =
+        TuiBackupDestinationSafety.IsIndependent;
+
     private static IReadOnlyList<string> DefaultScanRoots()
     {
         var roots = new List<string>();
@@ -1033,18 +1049,28 @@ public sealed class TuiImageBackupService
         TuiProgress? progress,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.SourcePath) || !File.Exists(request.SourcePath))
+        bool isVirtualOrRegular = !IsBlockDeviceTarget(request.SourcePath);
+        if (string.IsNullOrWhiteSpace(request.SourcePath) ||
+            (isVirtualOrRegular && !File.Exists(request.SourcePath)))
         {
             throw new FileNotFoundException("Zdrojový disk nebyl nalezen.", request.SourcePath);
         }
 
-        if (!TuiBackupDestinationSafety.IsIndependent(request.SourcePath, request.TargetRoot))
+        if (!DestinationSafetyCheck(request.SourcePath, request.TargetRoot))
         {
             throw new InvalidOperationException(
                 "Záložní cíl leží na stejném fyzickém disku jako zdrojový disk. Vyberte jiný disk.");
         }
 
-        long totalSize = request.TotalSize > 0 ? request.TotalSize : new FileInfo(request.SourcePath).Length;
+        long totalSize = request.TotalSize;
+        if (totalSize <= 0)
+        {
+            if (!isVirtualOrRegular)
+            {
+                throw new InvalidOperationException("Zdrojový disk hlásí nulovou velikost — zálohu nelze vytvořit.");
+            }
+            totalSize = new FileInfo(request.SourcePath).Length;
+        }
         if (totalSize <= 0)
         {
             throw new InvalidOperationException("Zdrojový disk hlásí nulovou velikost — zálohu nelze vytvořit.");
@@ -1079,7 +1105,7 @@ public sealed class TuiImageBackupService
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
         // The source device is opened read-only: the backup path never writes to it.
-        using (var device = new FileStream(request.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, BlockSize, FileOptions.SequentialScan))
+        using (var device = SourceStreamFactory(request.SourcePath))
         using (var image = new FileStream(
                    imagePath,
                    isVhdx ? FileMode.Open : FileMode.Create,
@@ -1102,6 +1128,16 @@ public sealed class TuiImageBackupService
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
+                    var diagnosis = DiskFailureClassifier.Classify(ex, request.SourceIsUsb);
+                    if (diagnosis.Kind is DiskFailureKind.DeviceDisappeared or DiskFailureKind.DeviceNotReady
+                        or DiskFailureKind.AccessDenied or DiskFailureKind.DeviceBusy
+                        or DiskFailureKind.UsbBridgeCommunication)
+                    {
+                        // Never fabricate zero-filled "readable" data after the device or its
+                        // USB bridge vanished; abort immediately and keep the diagnosis.
+                        throw new IOException(
+                            $"Záloha přerušena ({diagnosis.Kind}): {ex.Message}", ex);
+                    }
                     readable = false;
                 }
 

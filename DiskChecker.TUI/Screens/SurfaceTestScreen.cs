@@ -255,7 +255,10 @@ public sealed class SurfaceTestScreen : ITuiScreen
         }
 
         var runner = context.GetRequiredService<ITuiSurfaceTestRunner>();
-        var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes);
+        var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes)
+        {
+            IsUsb = _disk.BusType == CoreBusType.Usb,
+        };
         var progress = new TuiProgress();
         var chart = new TuiChart { MinX = 0, MaxX = 100, XSuffix = " %", YFormat = "F0" };
         var series = chart.AddSeries(operation == TuiSurfaceOperation.ReadScan ? "Čtení" : "Zápis", TuiTheme.ReadSeries);
@@ -307,7 +310,8 @@ public sealed class SurfaceTestScreen : ITuiScreen
             state.SpeedText = TuiFormats.Speed(report.AverageSpeedMbps);
             state.AddLog(report.Completed
                 ? "Test dokončen: " + TuiFormats.Speed(report.AverageSpeedMbps)
-                : report.Cancelled ? "Test přerušen." : "Test selhal: " + (report.FailureMessage ?? "neznámá chyba"));
+                : report.Cancelled ? "Test přerušen." : TuiDiskFailureText.AppendAdvice(
+                    context, "Test selhal: " + (report.FailureMessage ?? "neznámá chyba"), report.FailureAdviceKey));
         }, cancellationToken).ConfigureAwait(false);
 
         _report = report;
@@ -318,7 +322,10 @@ public sealed class SurfaceTestScreen : ITuiScreen
 
         _status = report.Completed
             ? $"Test dokončen – průměr {TuiFormats.Speed(report.AverageSpeedMbps)}, chyby {report.ErrorCount}."
-            : report.Cancelled ? "Test byl přerušen." : "Test selhal: " + (report.FailureMessage ?? "neznámá chyba");
+            : report.Cancelled
+                ? "Test byl přerušen."
+                : TuiDiskFailureText.AppendAdvice(
+                    context, "Test selhal: " + (report.FailureMessage ?? "neznámá chyba"), report.FailureAdviceKey);
 
         await PersistAsync(context, report, cancellationToken).ConfigureAwait(false);
 

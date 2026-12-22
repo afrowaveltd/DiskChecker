@@ -4,6 +4,8 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
+using DiskChecker.Infrastructure.Hardware.Sanitization;
 
 namespace DiskChecker.Infrastructure.Hardware;
 
@@ -17,12 +19,31 @@ public static class SurfaceReadScanner
     private const long MinimumSampleInterval = 16L * 1024 * 1024;
     private const long MaximumSamples = 4000;
 
-    public static async Task<SurfaceTestResult> ScanAsync(
+    public static Task<SurfaceTestResult> ScanAsync(
         string path,
         long deviceSizeBytes,
         long? maxBytes,
         IProgress<SurfaceTestProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ScanCoreAsync(path, deviceSizeBytes, maxBytes, progress, isUsb: false, cancellationToken);
+
+    /// <summary>Scans a disk or image, using USB/bridge diagnostics when <paramref name="isUsb"/> is set.</summary>
+    public static Task<SurfaceTestResult> ScanAsync(
+        string path,
+        long deviceSizeBytes,
+        long? maxBytes,
+        IProgress<SurfaceTestProgress>? progress,
+        bool isUsb,
+        CancellationToken cancellationToken = default) =>
+        ScanCoreAsync(path, deviceSizeBytes, maxBytes, progress, isUsb, cancellationToken);
+
+    private static async Task<SurfaceTestResult> ScanCoreAsync(
+        string path,
+        long deviceSizeBytes,
+        long? maxBytes,
+        IProgress<SurfaceTestProgress>? progress,
+        bool isUsb,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(deviceSizeBytes);
@@ -36,7 +57,7 @@ public static class SurfaceReadScanner
             StartedAtUtc = DateTime.UtcNow,
             DriveTotalBytes = deviceSizeBytes,
             Operation = SurfaceTestOperation.ReadOnly,
-            FullDiskRead = targetBytes == deviceSizeBytes
+            FullDiskRead = false
         };
         long processed = 0;
         long sampledBytes = 0;
@@ -91,11 +112,28 @@ public static class SurfaceReadScanner
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int count = (int)Math.Min(BlockSize, targetBytes - processed);
-                int read = await stream.ReadAsync(buffer.AsMemory(0, count), cancellationToken)
-                    .ConfigureAwait(false);
+                int read = await DiskStreamIoWatchdog.RunAsync(
+                    () => stream.Read(buffer, 0, count),
+                    "Surface read",
+                    processed,
+                    detail => progress?.Report(new SurfaceTestProgress
+                    {
+                        PercentComplete = targetBytes > 0 ? processed * 100d / targetBytes : 0,
+                        BytesProcessed = processed,
+                        CurrentThroughputMbps = 0,
+                        TotalElapsed = clock.Elapsed,
+                        Phase = "Waiting for device",
+                        TimestampUtc = DateTime.UtcNow
+                    }),
+                    cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
+                    var diagnosis = DiskFailureClassifier.ClassifyPrematureEnd(isUsb);
                     result.ErrorCount++;
+                    result.FailureKind = diagnosis.Kind;
+                    result.FailureSide = diagnosis.LikelySide;
+                    result.FailureCode = diagnosis.Code;
+                    result.FailureAdviceKey = diagnosis.AdviceKey;
                     result.Notes = "Unexpected end of device at byte offset " + processed
                         + "; expected " + targetBytes + " bytes.";
                     break;
@@ -110,14 +148,34 @@ public static class SurfaceReadScanner
         {
             throw;
         }
+        catch (TimeoutException ex)
+        {
+            var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
+            result.ErrorCount++;
+            result.FailureKind = diagnosis.Kind;
+            result.FailureSide = diagnosis.LikelySide;
+            result.FailureCode = diagnosis.Code ?? "IO_TIMEOUT";
+            result.FailureAdviceKey = diagnosis.AdviceKey;
+            result.Notes = "Read timeout at byte offset " + processed + ": " + ex.Message;
+        }
         catch (IOException ex)
         {
+            var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
             result.ErrorCount++;
+            result.FailureKind = diagnosis.Kind;
+            result.FailureSide = diagnosis.LikelySide;
+            result.FailureCode = diagnosis.Code ?? diagnosis.NativeErrorCode?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            result.FailureAdviceKey = diagnosis.AdviceKey;
             result.Notes = "Read I/O failure at byte offset " + processed + ": " + ex.Message;
         }
         catch (UnauthorizedAccessException ex)
         {
+            var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
             result.ErrorCount++;
+            result.FailureKind = diagnosis.Kind;
+            result.FailureSide = diagnosis.LikelySide;
+            result.FailureCode = diagnosis.Code;
+            result.FailureAdviceKey = diagnosis.AdviceKey;
             result.Notes = "Read access denied: " + ex.Message;
         }
         finally
@@ -126,6 +184,7 @@ public static class SurfaceReadScanner
             clock.Stop();
             result.TotalBytesTested = processed;
             result.CompletedAtUtc = DateTime.UtcNow;
+            result.FullDiskRead = result.ErrorCount == 0 && processed == targetBytes && targetBytes == deviceSizeBytes;
             result.MinSpeedMbps = minSpeed == double.MaxValue ? 0 : minSpeed;
             result.PeakSpeedMbps = maxSpeed;
             result.AverageSpeedMbps = clock.Elapsed.TotalSeconds > 0
@@ -136,7 +195,12 @@ public static class SurfaceReadScanner
             result.Notes = "Read-only scan completed: " + processed + " / " + targetBytes + " bytes.";
         else if (result.ErrorCount == 0)
         {
+            var diagnosis = DiskFailureClassifier.ClassifyPrematureEnd(isUsb);
             result.ErrorCount = 1;
+            result.FailureKind = diagnosis.Kind;
+            result.FailureSide = diagnosis.LikelySide;
+            result.FailureCode = diagnosis.Code;
+            result.FailureAdviceKey = diagnosis.AdviceKey;
             result.Notes = "Incomplete scan: " + processed + " / " + targetBytes + " bytes.";
         }
         return result;

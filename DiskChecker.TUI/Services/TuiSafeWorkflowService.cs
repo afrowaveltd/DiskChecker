@@ -1,3 +1,4 @@
+using DiskChecker.Core.Services;
 using DiskChecker.Infrastructure.Hardware.Sanitization;
 using System.Diagnostics;
 using System.Globalization;
@@ -164,6 +165,14 @@ public sealed class TuiSafeWorkflowService
     internal Func<string, Stream> TargetStreamFactory { get; set; } = CreateTargetStream;
 
     /// <summary>
+    /// Test seam for region verification/hash reads. Production opens a fresh read-only
+    /// stream directly; device paths (for example <c>\\.\PhysicalDriveN</c>) must not be
+    /// rejected by <see cref="File.Exists"/> before the stream is opened.
+    /// </summary>
+    internal Func<string, Stream> RegionStreamFactory { get; set; } = static path =>
+        new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, BlockSize, FileOptions.SequentialScan);
+
+    /// <summary>
     /// Streams the complete source device into a raw image inside a fresh backup
     /// folder below <paramref name="targetDirectory"/> and writes the manifest.
     /// Unreadable blocks are zero filled and counted; the operation aborts when more
@@ -177,7 +186,7 @@ public sealed class TuiSafeWorkflowService
         IProgress<TuiSafeTransferProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
         CreateBackupCoreAsync(sourcePath, targetDirectory, totalBytes, sourceModel, progress,
-            TuiBackupMode.RawImage, cancellationToken);
+            TuiBackupMode.RawImage, sourceIsUsb: false, cancellationToken);
 
     /// <summary>Creates a raw or fixed VHDx backup image with a durable manifest.</summary>
     public Task<TuiSafeBackupResult> CreateBackupAsync(
@@ -189,7 +198,20 @@ public sealed class TuiSafeWorkflowService
         TuiBackupMode imageFormat,
         CancellationToken cancellationToken) =>
         CreateBackupCoreAsync(sourcePath, targetDirectory, totalBytes, sourceModel, progress,
-            imageFormat, cancellationToken);
+            imageFormat, sourceIsUsb: false, cancellationToken);
+
+    /// <summary>Creates a raw or fixed VHDx backup image with USB-aware failure diagnostics.</summary>
+    public Task<TuiSafeBackupResult> CreateBackupAsync(
+        string sourcePath,
+        string targetDirectory,
+        long totalBytes,
+        string sourceModel,
+        IProgress<TuiSafeTransferProgress>? progress,
+        TuiBackupMode imageFormat,
+        bool sourceIsUsb,
+        CancellationToken cancellationToken) =>
+        CreateBackupCoreAsync(sourcePath, targetDirectory, totalBytes, sourceModel, progress,
+            imageFormat, sourceIsUsb, cancellationToken);
 
     private async Task<TuiSafeBackupResult> CreateBackupCoreAsync(
         string sourcePath,
@@ -198,6 +220,7 @@ public sealed class TuiSafeWorkflowService
         string sourceModel,
         IProgress<TuiSafeTransferProgress>? progress,
         TuiBackupMode imageFormat,
+        bool sourceIsUsb,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
@@ -246,16 +269,37 @@ public sealed class TuiSafeWorkflowService
 
                 int wanted = (int)Math.Min(BlockSize, totalBytes - bytesCopied);
                 int read;
+                bool readFailed = false;
                 try
                 {
                     read = await source.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
+                    var diagnosis = DiskFailureClassifier.Classify(ex, sourceIsUsb);
+                    if (diagnosis.Kind is DiskFailureKind.DeviceDisappeared or DiskFailureKind.DeviceNotReady
+                        or DiskFailureKind.AccessDenied or DiskFailureKind.DeviceBusy
+                        or DiskFailureKind.UsbBridgeCommunication or DiskFailureKind.OpenFailed
+                        or DiskFailureKind.IoTimeout)
+                    {
+                        // Do not fabricate zero-filled "recovered" data after the device or USB
+                        // bridge vanished; abort immediately and keep the diagnosis.
+                        throw new IOException(
+                            $"Záloha přerušena ({diagnosis.Kind}): {ex.Message}", ex);
+                    }
                     read = 0;
+                    readFailed = true;
                 }
 
-                if (read <= 0)
+                if (!readFailed && read <= 0)
+                {
+                    // End-of-device before the declared size means the source shrank or vanished.
+                    throw new IOException(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"Zdroj skončil předčasně na pozici {TuiFormats.Bytes(bytesCopied)} z {TuiFormats.Bytes(totalBytes)} ({DiskFailureKind.DeviceDisappeared}). Záloha přerušena."));
+                }
+
+                if (readFailed)
                 {
                     // Unreadable sector: the image stays restorable up to this point,
                     // the gap is preserved as zeros and counted in the manifest.
@@ -540,7 +584,10 @@ public sealed class TuiSafeWorkflowService
         ArgumentException.ThrowIfNullOrWhiteSpace(targetPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedSha256);
 
-        if (!File.Exists(targetPath))
+        // File.Exists returns false for Windows device paths such as \\.\PhysicalDriveN.
+        // Block devices must be opened/read directly so restore verification works on real
+        // hardware; only regular-file targets use the existence shortcut.
+        if (!IsBlockDevicePath(targetPath) && !File.Exists(targetPath))
         {
             return false;
         }
@@ -584,7 +631,7 @@ public sealed class TuiSafeWorkflowService
         var startedAt = Stopwatch.StartNew();
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, BlockSize, FileOptions.SequentialScan);
+        await using Stream stream = RegionStreamFactory(path);
         if (startOffset > 0)
         {
             stream.Position = startOffset;

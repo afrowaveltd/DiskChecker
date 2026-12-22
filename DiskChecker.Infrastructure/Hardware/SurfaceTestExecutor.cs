@@ -30,7 +30,7 @@ public sealed class SurfaceTestExecutor : ISurfaceTestExecutor
         if (_logger.IsEnabled(LogLevel.Information))
             _logger.LogInformation("Starting read-only surface scan: {DrivePath}", drive.Path);
         var result = await SurfaceReadScanner.ScanAsync(drive.Path, drive.TotalSize,
-            request.MaxBytesToTest, progress, cancellationToken);
+            request.MaxBytesToTest, progress, drive.BusType == CoreBusType.Usb, cancellationToken);
         result.DriveModel = drive.Name ?? drive.Model;
         result.DriveSerialNumber = drive.SerialNumber;
         result.DriveInterface = drive.BusType.ToString();

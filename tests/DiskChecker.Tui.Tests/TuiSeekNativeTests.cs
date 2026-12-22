@@ -143,4 +143,40 @@ public sealed class TuiSeekNativeTests
         Assert.Contains("N/A", text);
         Assert.DoesNotContain("0.00 ms", text);
     }
+
+    [Fact]
+    public void AbortedDeviceSeekShowsFailureWithUsbAdviceInsteadOfCancelled()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var result = new SeekTestResult
+        {
+            IsCompleted = false,
+            WasAborted = true,
+            Notes = "Seek test aborted at sample 4: DeviceDisappeared",
+            FailureKind = DiskChecker.Core.Services.DiskFailureKind.DeviceDisappeared,
+            FailureSide = DiskChecker.Core.Services.DiskFailureSide.UsbBridgeOrCable,
+            FailureAdviceKey = DiskChecker.Core.Services.DiskFailureClassifier.AdviceUsbDisconnected,
+        };
+
+        var failed = TuiSeekModel.FormatOutcomeStatus(result, userCancelled: false, harness.Context);
+        var cancelled = TuiSeekModel.FormatOutcomeStatus(result, userCancelled: true, harness.Context);
+
+        Assert.Contains("Test failed", failed, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("USB", failed, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("cancelled by user", failed, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cancelled by user", cancelled, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void CompletedSeekHasNoFailureStatus()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var result = new SeekTestResult
+        {
+            IsCompleted = true,
+            FailureAdviceKey = DiskChecker.Core.Services.DiskFailureClassifier.AdviceUnknown,
+        };
+
+        Assert.Equal(string.Empty, TuiSeekModel.FormatOutcomeStatus(result, false, harness.Context));
+    }
 }

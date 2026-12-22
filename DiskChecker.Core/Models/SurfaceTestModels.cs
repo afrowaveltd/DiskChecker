@@ -1,3 +1,5 @@
+using DiskChecker.Core.Services;
+
 namespace DiskChecker.Core.Models;
 
 /// <summary>
@@ -348,6 +350,18 @@ public class SurfaceTestResult
    /// Human-readable notes/summary.
    /// </summary>
    public string? Notes { get; set; }
+
+   /// <summary>Classified failure kind when the scan stopped because of an I/O or device failure.</summary>
+   public DiskFailureKind? FailureKind { get; set; }
+
+   /// <summary>Likely side of the I/O path that caused the failure.</summary>
+   public DiskFailureSide? FailureSide { get; set; }
+
+   /// <summary>Stable failure code for diagnostics (for example UNEXPECTED_END_OF_DEVICE).</summary>
+   public string? FailureCode { get; set; }
+
+   /// <summary>Localization key of actionable advice for the classified failure.</summary>
+   public string? FailureAdviceKey { get; set; }
 
    /// <summary>
    /// Detected drive technology used for scoring heuristics.

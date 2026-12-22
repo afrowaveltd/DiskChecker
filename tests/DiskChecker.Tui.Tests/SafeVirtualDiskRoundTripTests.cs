@@ -288,6 +288,88 @@ public sealed class SafeVirtualDiskRoundTripTests
     }
 
     [Fact]
+    public async Task VerifyRestoreWorksForWindowsDevicePathWithoutFileExists()
+    {
+        using var harness = TestHarness.Create();
+        string root = BackupTestFixtures.NewDirectory(harness.Root, "verify-windows-device-path");
+        string source = BackupTestFixtures.CreateSourceImage(root);
+        byte[] content = await File.ReadAllBytesAsync(source, TestContext.Current.CancellationToken);
+        string expectedSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content));
+        const string devicePath = @"\\.\PhysicalDrive9";
+        var workflow = new TuiSafeWorkflowService
+        {
+            RegionStreamFactory = path => string.Equals(path, devicePath, StringComparison.Ordinal)
+                ? new MemoryStream(content, writable: false)
+                : new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite),
+        };
+
+        bool verified = await workflow.VerifyRestoreAsync(
+            devicePath, content.Length, expectedSha, null, TestContext.Current.CancellationToken);
+
+        Assert.True(verified);
+        Assert.False(await workflow.VerifyRestoreAsync(
+            devicePath, content.Length, new string('0', 64), null, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SafeBackupAbortsImmediatelyWhenDeviceDisappearsOrTruncates()
+    {
+        using var harness = TestHarness.Create();
+        string root = BackupTestFixtures.NewDirectory(harness.Root, "safe-backup-device-gone");
+        string targetDirectory = BackupTestFixtures.NewDirectory(harness.Root, "safe-backup-target");
+        string source = BackupTestFixtures.CreateSourceImage(root, sizeBytes: 2 * 1024 * 1024);
+        byte[] data = await File.ReadAllBytesAsync(source, TestContext.Current.CancellationToken);
+        var disappearing = new TuiSafeWorkflowService
+        {
+            SourceStreamFactory = _ => new DisappearingStream(data),
+        };
+
+        var ex = await Assert.ThrowsAsync<IOException>(() => disappearing.CreateBackupAsync(
+            source, targetDirectory, data.Length, "Synthetic USB disk", null,
+            TuiBackupMode.RawImage, sourceIsUsb: true, TestContext.Current.CancellationToken));
+
+        Assert.Contains("DeviceDisappeared", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("nečitelných bloků", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Directory.EnumerateFiles(targetDirectory, TuiSafeWorkflowService.ManifestFileName, SearchOption.AllDirectories));
+
+        var truncated = new TuiSafeWorkflowService
+        {
+            SourceStreamFactory = _ => new MemoryStream(data.AsSpan(0, data.Length / 2).ToArray(), writable: false),
+        };
+        await Assert.ThrowsAsync<IOException>(() => truncated.CreateBackupAsync(
+            source, targetDirectory, data.Length, "Short source", null,
+            TuiBackupMode.RawImage, TestContext.Current.CancellationToken));
+        Assert.Empty(Directory.EnumerateFiles(targetDirectory, TuiSafeWorkflowService.ManifestFileName, SearchOption.AllDirectories));
+    }
+
+    private sealed class DisappearingStream(byte[] data) : Stream
+    {
+        private int _reads;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => data.Length;
+        public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_reads++ > 0)
+            {
+                throw new IOException("ReadFile failed", new System.ComponentModel.Win32Exception(1167));
+            }
+
+            int length = Math.Min(count, data.Length);
+            Array.Copy(data, 0, buffer, offset, length);
+            return length;
+        }
+    }
+
+    [Fact]
     public async Task FormatSelectorSwitchesToVhdxWithoutStartingAnyIo()
     {
         using var harness = CreateHarness(out string root, out _, out _,

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Screens;
 using DiskChecker.TUI.Services;
 using DiskChecker.Tui.Tests.Support;
@@ -173,6 +174,68 @@ public sealed class SafeDestructiveScreenTests
         // The rescue copy stays on disk even though the test was refused.
         string image = workspace.SingleImagePath();
         Assert.Equal(workspace.Content.Length, new FileInfo(image).Length);
+    }
+
+    [Fact]
+    public async Task DeviceDisappearanceDuringSafeTestIsDiagnosedAndBackupIsRetained()
+    {
+        using var workspace = new Workspace();
+        var sanitization = new CorruptingSanitizationService(workspace.SourcePath)
+        {
+            FailureException = new IOException("ReadFile failed", new System.ComponentModel.Win32Exception(1167)),
+        };
+        using var harness = CreateHarness(workspace, sanitization);
+        var disk = workspace.CreateDisk();
+        disk.BusType = CoreBusType.Usb;
+        harness.Context.Selection.SelectedDisk = disk;
+        var activeDetection = Assert.IsType<FakeDiskDetectionService>(
+            harness.GetRequiredService<IDiskDetectionService>());
+        sanitization.BeforeFailure = () =>
+        {
+            File.WriteAllBytes(workspace.SourcePath, new byte[4096]);
+            activeDetection.Drives.Clear();
+        };
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen(workspace).ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        // The failure is attributed to the USB/disconnected path and the backup stays intact.
+        Assert.Contains("USB", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(workspace.Content, File.ReadAllBytes(workspace.SingleImagePath()));
+        Assert.Equal(1, sanitization.SanitizeCalls);
+    }
+
+    [Fact]
+    public async Task AbortedSeekDuringSafeTestRestoresOriginalBytesAndShowsAdvice()
+    {
+        using var workspace = new Workspace();
+        var sanitization = new FakeSanitizationService { CorruptPath = workspace.SourcePath };
+        var seek = new FakeSeekExecutor
+        {
+            ReturnAbortedResult = true,
+            AbortedFailureKind = DiskFailureKind.DeviceDisappeared,
+            AbortedFailureSide = DiskFailureSide.UsbBridgeOrCable,
+            AbortedAdviceKey = DiskFailureClassifier.AdviceUsbDisconnected,
+            AbortedNotes = "Seek test aborted at sample 2: DeviceDisappeared",
+        };
+        using var harness = CreateHarness(workspace, sanitization, seekExecutor: seek);
+        var disk = workspace.CreateDisk();
+        disk.BusType = CoreBusType.Usb;
+        harness.Context.Selection.SelectedDisk = disk;
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        var result = await CreateScreen(workspace).ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ScreenAction.Back, result.Action);
+        Assert.Equal(1, sanitization.SanitizeCalls);
+        // Emergency restore returned the overwritten disk to its original content.
+        Assert.Equal(workspace.Content, File.ReadAllBytes(workspace.SourcePath));
+        Assert.Contains("Seek test selhal", harness.Io.Output, StringComparison.Ordinal);
+        Assert.Contains("USB", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -656,6 +719,7 @@ public sealed class SafeDestructiveScreenTests
 
         public int SanitizeCalls { get; private set; }
         public Action? BeforeFailure { get; set; }
+        public Exception? FailureException { get; set; }
 
         public Task<SanitizationResult> SanitizeDiskAsync(
             string devicePath,
@@ -685,7 +749,7 @@ public sealed class SafeDestructiveScreenTests
             BeforeFailure?.Invoke();
             if (_returnFailure)
                 return Task.FromResult(new SanitizationResult { Success = false, ErrorMessage = "simulované selhání destruktivní fáze" });
-            throw new IOException("simulované selhání destruktivní fáze");
+            throw FailureException ?? new IOException("simulované selhání destruktivní fáze");
         }
 
         public Task<SanitizationResult> CreatePartitionAsync(

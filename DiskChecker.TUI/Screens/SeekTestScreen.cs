@@ -1,5 +1,6 @@
 using System.Globalization;
 using DiskChecker.Core.Interfaces;
+using DiskChecker.TUI.App;
 using DiskChecker.TUI.Services;
 
 namespace DiskChecker.TUI.Screens;
@@ -334,9 +335,7 @@ public sealed class SeekTestScreen : ITuiScreen
 
         _status = result.IsCompleted
             ? $"Test dokončen – průměrná latence {TuiFormats.Latency(result.AverageLatencyMs)}."
-            : result.WasAborted
-                ? "Test byl přerušen: " + (result.Notes ?? "bez dokončení")
-                : "Test nedokončen.";
+            : TuiSeekModel.FormatOutcomeStatus(result, linked.IsCancellationRequested, context);
 
         if (result.IsCompleted)
         {

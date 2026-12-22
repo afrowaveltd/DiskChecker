@@ -539,7 +539,12 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 catch (Exception ex)
                 {
                     aborted = true;
-                    failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+                    var isUsb = _disk?.BusType == CoreBusType.Usb;
+                    var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
+                    failure = TuiDiskFailureText.AppendAdvice(
+                        context,
+                        DiskChecker.Core.Services.PowerSessionGuard.Describe(ex),
+                        diagnosis.AdviceKey);
                     if (_destructivePhaseStarted && !_restoreCompleted)
                     {
                         await EmergencyRestoreAsync(context, state, weights, bases,
@@ -617,6 +622,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 disk.Name,
                 reporter,
                 ImageFormat,
+                disk.BusType == CoreBusType.Usb,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -799,6 +805,17 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                     },
                     cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
+
+            if (!result.IsCompleted || result.WasAborted)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string failureMessage = context.L(
+                    "Tui.SafeDestructive.Detail.SeekFailed", result.Notes ?? string.Empty);
+                failureMessage = TuiDiskFailureText.AppendAdvice(context, failureMessage, result.FailureAdviceKey);
+                state.SetPhaseState(PhaseTest, TuiPhaseState.Failed, failureMessage);
+                throw new IOException(failureMessage);
+            }
 
             _seeks[current] = result;
         }
@@ -1016,7 +1033,12 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         }
         catch (Exception ex)
         {
-            string message = ex is InvalidDataException ? context.L("Tui.SafeDestructive.Error.BackupChanged") : ex.Message;
+            var isUsb = _disk?.BusType == CoreBusType.Usb;
+            var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
+            string message = ex is InvalidDataException
+                ? context.L("Tui.SafeDestructive.Error.BackupChanged")
+                : ex.Message;
+            message = TuiDiskFailureText.AppendAdvice(context, message, diagnosis.AdviceKey);
             state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, message);
             state.AddLog(context.L("Tui.SafeDestructive.Emergency.Failed", message));
         }

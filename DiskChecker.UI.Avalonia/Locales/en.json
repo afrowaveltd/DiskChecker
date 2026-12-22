@@ -4323,5 +4323,20 @@
   "Tui.Restore.Error.SystemDisk": "Restore onto the system disk is not allowed in this application. Choose another physical disk.",
   "Tui.Restore.Error.TargetTooSmall": "The target disk is smaller than the backup image ({0} < {1}).",
   "Tui.Restore.Error.PhysicalNeedsIdentity": "A physical target can only be restored after selecting it from the detected disks so its identity can be verified.",
-  "Tui.Restore.ConfirmPhysicalBody": "The target physical disk will be OVERWRITTEN:\n{0}\n{1}\nSerial number: {2}\nSize: {3}\n\nBackup source: {4}\nImage size: {5}\n\nContinue?"
+  "Tui.Restore.ConfirmPhysicalBody": "The target physical disk will be OVERWRITTEN:\n{0}\n{1}\nSerial number: {2}\nSize: {3}\n\nBackup source: {4}\nImage size: {5}\n\nContinue?",
+  "DiskFailure.Advice.DeviceDisappeared": "The device stopped responding or disappeared. Check power and the data cable; reconnect only the tested disk. Any backup in progress has been preserved.",
+  "DiskFailure.Advice.UsbDisconnected": "The USB device disconnected or reset during the operation. For an external disk check power, cable and the USB bridge/adapter; reconnect the same disk to its original port. Backup data has been preserved.",
+  "DiskFailure.Advice.DeviceNotReady": "The device is not ready yet (it may be initialising or was just connected). Wait for initialisation, or reconnect only the tested disk.",
+  "DiskFailure.Advice.UsbBridge": "USB communication failure (CRC or interrupted transfer). This is likely the USB bridge, cable, port or power supply – try another cable/port or direct SATA. Verify the disk again.",
+  "DiskFailure.Advice.UsbTimeout": "The USB device did not respond within the timeout. This may be the USB bridge, cable or power; disconnect and reconnect the same disk to its original port.",
+  "DiskFailure.Advice.DeviceTimeout": "The device did not respond within the timeout. Check power and cabling; if it stops responding repeatedly, the disk may be faulty.",
+  "DiskFailure.Advice.MediaError": "Disk read or write error (I/O or CRC). The media may be damaged – back up the data and check SMART.",
+  "DiskFailure.Advice.DataIntegrity": "Data verification failed – written and read data do not match. The media may be damaged; back up the data and check SMART.",
+  "DiskFailure.Advice.AccessDenied": "Access denied. Run the application as administrator/root and close programs that are using the disk.",
+  "DiskFailure.Advice.DeviceBusy": "The device is in use by another process or the volume cannot be locked. Close programs using the disk and try again.",
+  "DiskFailure.Advice.OpenFailed": "The device could not be opened for direct access. Check permissions, connection, and whether another process is blocking the disk.",
+  "DiskFailure.Advice.InvalidOperation": "The operation is not supported for this device or parameters. Check device connection and settings.",
+  "DiskFailure.Advice.Unknown": "The I/O operation failed. Check device connections and cables; details are in the log.",
+  "Tui.AbsoluteDestructive.Detail.SeekFailed": "Seek test failed: {0}",
+  "Tui.SafeDestructive.Detail.SeekFailed": "Seek test failed: {0}"
 }

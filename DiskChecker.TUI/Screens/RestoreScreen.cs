@@ -1,6 +1,7 @@
 using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console;
@@ -367,7 +368,15 @@ public sealed class RestoreScreen : ITuiScreen
 
         if (failure is not null || result is null)
         {
-            context.StatusMessage = context.L("Tui.Restore.Failed", failure?.Message ?? string.Empty);
+            string failureMessage = failure?.Message ?? string.Empty;
+            if (failure is not null)
+            {
+                failureMessage = TuiDiskFailureText.AppendAdvice(
+                    context,
+                    failureMessage,
+                    DiskFailureClassifier.Classify(failure, target.Disk?.BusType == CoreBusType.Usb).AdviceKey);
+            }
+            context.StatusMessage = context.L("Tui.Restore.Failed", failureMessage);
             context.Dialogs.Error(context.L("Common.Error"), context.StatusMessage);
             return;
         }

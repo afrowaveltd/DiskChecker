@@ -119,6 +119,23 @@ public static class TuiSeekModel
             TuiFormats.Duration(progress.Elapsed ?? TimeSpan.Zero));
     }
 
+    public static string FormatOutcomeStatus(SeekTestResult result, bool userCancelled, TuiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(context);
+        if (result.IsCompleted)
+        {
+            return string.Empty;
+        }
+        if (userCancelled)
+        {
+            return context.L("Tui.Seek.Cancelled");
+        }
+
+        string message = context.L("Tui.Seek.Failed", result.Notes ?? string.Empty);
+        return TuiDiskFailureText.AppendAdvice(context, message, result.FailureAdviceKey);
+    }
+
     public static IReadOnlyList<string> FormatResult(
         SeekTestResult result, SeekPersistenceOutcome? saved, TuiContext context)
     {
@@ -490,9 +507,7 @@ public static class TuiGuiSeek
                         saveError = persistenceError;
                         statusText = result.IsCompleted
                             ? string.Empty
-                            : result.WasAborted
-                                ? context.L("Tui.Seek.Cancelled")
-                                : context.L("Tui.Seek.Failed", result.Notes ?? string.Empty);
+                            : TuiSeekModel.FormatOutcomeStatus(result, runCts.Token.IsCancellationRequested, context);
                         if (saved != null)
                         {
                             context.Selection.SelectedDiskCardId = saved.CardId;

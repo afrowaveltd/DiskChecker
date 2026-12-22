@@ -35,6 +35,11 @@ public static class TuiSurfaceResultMapper
             PowerOnHours = smart?.PowerOnHours,
             ReallocatedSectors = smart?.ReallocatedSectorCount,
             Samples = report.Samples,
+            FailureKind = report.FailureKind,
+            FailureSide = report.FailureSide,
+            FailureCode = report.FailureCode,
+            FailureAdviceKey = report.FailureAdviceKey,
+            Notes = report.FailureMessage,
         };
     }
 }

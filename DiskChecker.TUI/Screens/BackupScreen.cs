@@ -1,4 +1,5 @@
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Services;
 using Spectre.Console;
 
@@ -270,6 +271,7 @@ public sealed class BackupScreen : ITuiScreen
                                 TargetRoot = targetRoot,
                                 SourceDirectory = sourceDirectory,
                                 EstimatedBytes = required,
+                                SourceIsUsb = disk.BusType == CoreBusType.Usb,
                             },
                             report,
                             operation.Token).ConfigureAwait(false);
@@ -295,7 +297,15 @@ public sealed class BackupScreen : ITuiScreen
 
         if (failure is not null || result is null)
         {
-            context.StatusMessage = context.L("Tui.Backup.Failed", failure?.Message ?? string.Empty);
+            string failureMessage = failure?.Message ?? string.Empty;
+            if (failure is not null)
+            {
+                failureMessage = TuiDiskFailureText.AppendAdvice(
+                    context,
+                    failureMessage,
+                    DiskFailureClassifier.Classify(failure, disk.BusType == CoreBusType.Usb).AdviceKey);
+            }
+            context.StatusMessage = context.L("Tui.Backup.Failed", failureMessage);
             context.Dialogs.Error(context.L("Common.Error"), context.StatusMessage);
             return null;
         }

@@ -127,6 +127,62 @@ public sealed class TuiSurfaceNativeTests
     }
 
     [Fact]
+    public async Task TruncatedUsbSurfaceScanReportsDiagnosisAndNeverClaimsFullRead()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"dc-truncated-{Guid.NewGuid():N}.bin");
+        try
+        {
+            await File.WriteAllBytesAsync(path, new byte[4096], TestContext.Current.CancellationToken);
+            var options = new TuiSurfaceTestOptions(TuiSurfaceOperation.ReadScan, BlockSizeBytes: 4096)
+            {
+                IsUsb = true,
+            };
+
+            var report = await TuiSurfaceTestRunner.RunAsync(path, 64 * 1024, options, null,
+                TestContext.Current.CancellationToken);
+
+            Assert.False(report.Completed);
+            Assert.Contains("Unexpected end", report.FailureMessage ?? string.Empty);
+            Assert.Equal(DiskChecker.Core.Services.DiskFailureKind.DeviceDisappeared, report.FailureKind);
+            Assert.Equal(DiskChecker.Core.Services.DiskFailureSide.UsbBridgeOrCable, report.FailureSide);
+            Assert.Equal(DiskChecker.Core.Services.DiskFailureClassifier.AdviceUsbDisconnected, report.FailureAdviceKey);
+
+            var result = TuiSurfaceResultMapper.Create(Disk(), Smart(), report);
+            Assert.False(result.FullDiskRead);
+            Assert.Equal(report.FailureKind, result.FailureKind);
+            Assert.Equal(report.FailureAdviceKey, result.FailureAdviceKey);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task ZeroSizeDeviceIsRejectedInsteadOfReportedAsCompleted()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"dc-zero-{Guid.NewGuid():N}.bin");
+        try
+        {
+            await File.WriteAllBytesAsync(path, Array.Empty<byte>(), TestContext.Current.CancellationToken);
+            var report = await TuiSurfaceTestRunner.RunAsync(
+                path, 0,
+                new TuiSurfaceTestOptions(TuiSurfaceOperation.ReadScan, BlockSizeBytes: 4096),
+                null,
+                TestContext.Current.CancellationToken);
+
+            Assert.False(report.Completed);
+            Assert.False(string.IsNullOrWhiteSpace(report.FailureMessage));
+            Assert.NotNull(report.FailureKind);
+            Assert.NotNull(report.FailureAdviceKey);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ProgressStateFormatsRealProgress()
     {
         using var harness = TestHarness.Create(language: "en");

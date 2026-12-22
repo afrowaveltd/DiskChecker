@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
+using DiskChecker.Infrastructure.Hardware.Sanitization;
 
 namespace DiskChecker.TUI.Services;
 
@@ -19,7 +21,11 @@ public sealed record TuiSurfaceTestOptions(
     TuiSurfaceOperation Operation,
     long BlockSizeBytes = 1024 * 1024,
     long? MaxBytes = null,
-    int SampleIntervalBlocks = 64);
+    int SampleIntervalBlocks = 64)
+{
+    /// <summary>True when the tested disk is connected through a USB bus/bridge.</summary>
+    public bool IsUsb { get; init; }
+}
 
 /// <summary>Outcome of a terminal surface test run.</summary>
 public sealed class TuiSurfaceTestReport
@@ -45,6 +51,18 @@ public sealed class TuiSurfaceTestReport
     public bool Cancelled { get; set; }
 
     public string? FailureMessage { get; set; }
+
+    /// <summary>Classified failure kind when the run stopped because of an I/O or device failure.</summary>
+    public DiskFailureKind? FailureKind { get; set; }
+
+    /// <summary>Likely side of the I/O path that caused the failure.</summary>
+    public DiskFailureSide? FailureSide { get; set; }
+
+    /// <summary>Stable failure code for diagnostics.</summary>
+    public string? FailureCode { get; set; }
+
+    /// <summary>Localization key of actionable advice for the classified failure.</summary>
+    public string? FailureAdviceKey { get; set; }
 
     public List<SurfaceTestSample> Samples { get; } = new();
 }
@@ -76,6 +94,15 @@ public static class TuiSurfaceTestRunner
 
         limit = Math.Max(0, limit);
         report.TotalBytes = limit;
+        if (sizeBytes <= 0 || limit <= 0)
+        {
+            var diagnosis = DiskFailureClassifier.ClassifyFailure(
+                "OPEN_FAILED", "Device size is zero or unknown.", options.IsUsb);
+            ApplyDiagnosis(report, diagnosis);
+            report.FailureMessage = "Device size is zero or unknown; no I/O was started.";
+            report.Duration = DateTime.UtcNow - started;
+            return report;
+        }
 
         int blockSize = (int)Math.Clamp(options.BlockSizeBytes, 4096, 8 * 1024 * 1024);
         var buffer = new byte[blockSize];
@@ -96,9 +123,24 @@ public static class TuiSurfaceTestRunner
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     int toRead = (int)Math.Min(blockSize, limit - processed);
-                    int read = await stream.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
+                    int read = await DiskStreamIoWatchdog.RunAsync(
+                        () => stream.Read(buffer, 0, toRead),
+                        "Surface read",
+                        processed,
+                        _ => progress?.Report(new SurfaceTestProgress
+                        {
+                            PercentComplete = limit > 0 ? processed * 100d / limit : 0,
+                            BytesProcessed = processed,
+                            CurrentThroughputMbps = 0,
+                            TotalElapsed = DateTime.UtcNow - started,
+                            Phase = "Waiting for device",
+                            TimestampUtc = DateTime.UtcNow,
+                        }),
+                        cancellationToken).ConfigureAwait(false);
                     if (read <= 0)
                     {
+                        ApplyDiagnosis(report, DiskFailureClassifier.ClassifyPrematureEnd(options.IsUsb));
+                        report.FailureMessage = $"Unexpected end of device at byte {processed} of {limit}.";
                         break;
                     }
 
@@ -117,15 +159,48 @@ public static class TuiSurfaceTestRunner
                         cancellationToken.ThrowIfCancellationRequested();
                         int toWrite = (int)Math.Min(blockSize, limit - processed);
                         FillPattern(buffer, toWrite, processed);
-                        await stream.WriteAsync(buffer.AsMemory(0, toWrite), cancellationToken).ConfigureAwait(false);
+                        await DiskStreamIoWatchdog.RunAsync(
+                            () =>
+                            {
+                                stream.Write(buffer, 0, toWrite);
+                                return true;
+                            },
+                            "Surface write",
+                            processed,
+                            _ => progress?.Report(new SurfaceTestProgress
+                            {
+                                PercentComplete = limit > 0 ? processed * 100d / limit : 0,
+                                BytesProcessed = processed,
+                                CurrentThroughputMbps = 0,
+                                TotalElapsed = DateTime.UtcNow - started,
+                                Phase = "Waiting for device",
+                                TimestampUtc = DateTime.UtcNow,
+                            }),
+                            cancellationToken).ConfigureAwait(false);
                         processed += toWrite;
                         windowBytes += toWrite;
                         blocks++;
                         Sample("Write", processed);
                     }
 
-                    await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                    stream.Flush(flushToDisk: true);
+                    await DiskStreamIoWatchdog.RunAsync(
+                        () =>
+                        {
+                            stream.Flush(flushToDisk: true);
+                            return true;
+                        },
+                        "Surface flush",
+                        processed,
+                        _ => progress?.Report(new SurfaceTestProgress
+                        {
+                            PercentComplete = limit > 0 ? processed * 100d / limit : 0,
+                            BytesProcessed = processed,
+                            CurrentThroughputMbps = 0,
+                            TotalElapsed = DateTime.UtcNow - started,
+                            Phase = "Waiting for device",
+                            TimestampUtc = DateTime.UtcNow,
+                        }),
+                        cancellationToken).ConfigureAwait(false);
                 }
 
                 // Verify pass: read the same region back and compare.
@@ -139,10 +214,25 @@ public static class TuiSurfaceTestRunner
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         int toRead = (int)Math.Min(blockSize, processed - verified);
-                        int read = await stream.ReadAsync(verifyBuffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
+                        int read = await DiskStreamIoWatchdog.RunAsync(
+                            () => stream.Read(verifyBuffer, 0, toRead),
+                            "Surface verify read",
+                            verified,
+                            _ => progress?.Report(new SurfaceTestProgress
+                            {
+                                PercentComplete = limit > 0 ? verified * 100d / limit : 0,
+                                BytesProcessed = verified,
+                                CurrentThroughputMbps = 0,
+                                TotalElapsed = DateTime.UtcNow - started,
+                                Phase = "Waiting for device",
+                                TimestampUtc = DateTime.UtcNow,
+                            }),
+                            cancellationToken).ConfigureAwait(false);
                         if (read <= 0)
                         {
                             report.ErrorCount++;
+                            ApplyDiagnosis(report, DiskFailureClassifier.ClassifyPrematureEnd(options.IsUsb));
+                            report.FailureMessage ??= $"Unexpected end of device during verification at byte {verified} of {processed}.";
                             break;
                         }
 
@@ -167,12 +257,19 @@ public static class TuiSurfaceTestRunner
         {
             report.Cancelled = true;
         }
+        catch (TimeoutException ex)
+        {
+            ApplyDiagnosis(report, DiskFailureClassifier.Classify(ex, options.IsUsb));
+            report.FailureMessage = ex.Message;
+        }
         catch (IOException ex)
         {
+            ApplyDiagnosis(report, DiskFailureClassifier.Classify(ex, options.IsUsb));
             report.FailureMessage = ex.Message;
         }
         catch (UnauthorizedAccessException ex)
         {
+            ApplyDiagnosis(report, DiskFailureClassifier.Classify(ex, options.IsUsb));
             report.FailureMessage = ex.Message;
         }
         finally
@@ -227,6 +324,15 @@ public static class TuiSurfaceTestRunner
             windowBytes = 0;
             window.Restart();
         }
+    }
+
+    private static void ApplyDiagnosis(TuiSurfaceTestReport report, DiskFailureDiagnosis diagnosis)
+    {
+        report.FailureKind = diagnosis.Kind;
+        report.FailureSide = diagnosis.LikelySide;
+        report.FailureCode = diagnosis.Code
+            ?? diagnosis.NativeErrorCode?.ToString(CultureInfo.InvariantCulture);
+        report.FailureAdviceKey = diagnosis.AdviceKey;
     }
 
     private static FileStream OpenRead(string path, int blockSize) =>

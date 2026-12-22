@@ -1,5 +1,6 @@
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Services;
 
 namespace DiskChecker.Tui.Tests.Support;
@@ -217,11 +218,59 @@ public sealed class FakeSeekExecutor : ISeekTestExecutor
 
     public int SeekCountOverride { get; set; }
 
+    /// <summary>When set, ExecuteAsync throws this exception instead of returning samples.</summary>
+    public Exception? ThrowException { get; set; }
+
+    /// <summary>When true, ExecuteAsync returns an aborted device-failure result.</summary>
+    public bool ReturnAbortedResult { get; set; }
+
+    public DiskFailureKind AbortedFailureKind { get; set; } = DiskFailureKind.DeviceDisappeared;
+
+    public DiskFailureSide AbortedFailureSide { get; set; } = DiskFailureSide.UsbBridgeOrCable;
+
+    public string AbortedAdviceKey { get; set; } = DiskFailureClassifier.AdviceUsbDisconnected;
+
+    public string AbortedNotes { get; set; } = "Seek test aborted at sample 3: DeviceDisappeared";
+
     public Task<SeekTestResult> ExecuteAsync(
         SeekTestRequest request,
         Action<SeekTestProgress>? progressCallback = null,
         CancellationToken cancellationToken = default)
     {
+        if (ThrowException is not null)
+        {
+            return Task.FromException<SeekTestResult>(ThrowException);
+        }
+
+        if (ReturnAbortedResult)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new SeekTestResult
+            {
+                DriveModel = request.Drive.Name,
+                DrivePath = request.Drive.Path,
+                DriveTotalBytes = request.Drive.TotalSize,
+                TestType = request.TestType,
+                SeekCount = request.SeekCount,
+                IsCompleted = false,
+                WasAborted = true,
+                Notes = AbortedNotes,
+                FailureKind = AbortedFailureKind,
+                FailureSide = AbortedFailureSide,
+                FailureAdviceKey = AbortedAdviceKey,
+                Samples = new List<SeekLatencySample>
+                {
+                    new()
+                    {
+                        Index = 1,
+                        HasError = true,
+                        ErrorMessage = AbortedNotes,
+                        TimestampUtc = DateTime.UtcNow,
+                    },
+                },
+            });
+        }
+
         int count = SeekCountOverride > 0 ? Math.Min(SeekCountOverride, request.SeekCount) : Math.Min(20, request.SeekCount);
         var samples = new List<SeekLatencySample>(count);
         for (int index = 1; index <= count; index++)

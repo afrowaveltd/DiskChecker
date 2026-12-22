@@ -317,6 +317,7 @@ public static class TuiGuiSurface
             PhysicalTargetIdentity? expectedIdentity = null)
         {
             if (disk == null || runningCts != null) return false;
+            bool isUsbDisk = disk.BusType == CoreBusType.Usb;
             var runner = context.GetService<ITuiSurfaceTestRunner>();
             if (runner == null)
             {
@@ -325,7 +326,10 @@ public static class TuiGuiSurface
                 return false;
             }
 
-            var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes);
+            var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes)
+            {
+                IsUsb = isUsbDisk,
+            };
             var runCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             runningCts = runCts;
             TuiMeasurementActivityTracker.Start(context.L("Tui.Surface.Title"), disk.Name);
@@ -407,7 +411,8 @@ public static class TuiGuiSurface
                 }
                 catch (Exception ex)
                 {
-                    failureStatus = context.L("Tui.Surface.Failed", ex.Message);
+                    failureStatus = context.L("Tui.Surface.Failed",
+                        TuiDiskFailureText.DescribeException(context, ex, isUsbDisk));
                 }
 
                 string? restoreWarning = await TuiPowerSession.StopAsync(context, powerSession)
@@ -437,7 +442,10 @@ public static class TuiGuiSurface
                         ? string.Empty
                         : finishedReport.Cancelled
                             ? context.L("Tui.Surface.Cancelled")
-                            : context.L("Tui.Surface.Failed", finishedReport.FailureMessage ?? string.Empty);
+                            : TuiDiskFailureText.AppendAdvice(
+                                context,
+                                context.L("Tui.Surface.Failed", finishedReport.FailureMessage ?? string.Empty),
+                                finishedReport.FailureAdviceKey);
                     if (!string.IsNullOrWhiteSpace(restoreWarning))
                     {
                         statusText = string.IsNullOrWhiteSpace(statusText)

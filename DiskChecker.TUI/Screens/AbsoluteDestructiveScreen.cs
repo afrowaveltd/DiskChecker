@@ -380,7 +380,11 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
         }
         catch (Exception ex)
         {
-            string failure = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+            var isUsb = _disk?.BusType == CoreBusType.Usb;
+            string failure = TuiDiskFailureText.AppendAdvice(
+                context,
+                DiskChecker.Core.Services.PowerSessionGuard.Describe(ex),
+                DiskFailureClassifier.Classify(ex, isUsb).AdviceKey);
             state.AddLog(context.L("Tui.AbsoluteDestructive.Log.Error", failure));
             return (true, failure);
         }
@@ -473,7 +477,7 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
 
             if (update.RecoveryState != SanitizationRecoveryState.None)
             {
-                state.Phase = update.StatusDetail ?? SanitizationRecoveryMessages.Describe(update.RecoveryState);
+                state.Phase = context.L("DestructiveTest.Recovery." + update.RecoveryState);
                 state.EtaText = "—";
                 return;
             }
@@ -543,7 +547,15 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
                     result.ErrorsDetected));
 
             if (!result.Success)
-                throw new IOException(context.L("Tui.AbsoluteDestructive.Detail.SanitizeFailed"));
+            {
+                string message = context.L("Tui.AbsoluteDestructive.Detail.SanitizeFailed");
+                var diagnosis = TuiDiskFailureText.DiagnoseSanitization(result, _disk?.BusType == CoreBusType.Usb);
+                if (diagnosis is not null)
+                {
+                    message = TuiDiskFailureText.AppendAdvice(context, message, diagnosis.AdviceKey);
+                }
+                throw new IOException(message);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -604,6 +616,22 @@ public sealed class AbsoluteDestructiveScreen : ITuiScreen
                     series.Add(update.SeeksCompleted, sample.LatencyMs);
                 }
             }, cancellationToken).ConfigureAwait(false);
+
+            if (!result.IsCompleted || result.WasAborted)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    state.SetPhaseState(phaseIndex, TuiPhaseState.Failed,
+                        context.L("Tui.AbsoluteDestructive.Detail.Aborted"));
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string failureMessage = context.L(
+                    "Tui.AbsoluteDestructive.Detail.SeekFailed", result.Notes ?? string.Empty);
+                failureMessage = TuiDiskFailureText.AppendAdvice(context, failureMessage, result.FailureAdviceKey);
+                state.SetPhaseState(phaseIndex, TuiPhaseState.Failed, failureMessage);
+                throw new IOException(failureMessage);
+            }
 
             _seeks[type] = result;
             UpdateTemperature(state, result.SmartaData?.Temperature);
