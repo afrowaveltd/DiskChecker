@@ -88,4 +88,70 @@ public sealed class TuiSmartOverviewTests
         Assert.Empty(noDisk.SummaryLines);
         Assert.Empty(noDisk.AttributeRows);
     }
+
+    private static SmartTrendReport TrendReport(int snapshots, params SmartMetricTrend[] trends) => new()
+    {
+        DiskCardId = 1,
+        SnapshotCount = snapshots,
+        FirstSnapshot = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+        LastSnapshot = new DateTime(2026, 1, 5, 3, 4, 5, DateTimeKind.Utc),
+        Trends = trends.ToList()
+    };
+
+    private static SmartMetricTrend Trend(double? ratePerDay, double? daysUntilCritical) => new()
+    {
+        MetricName = "Synthetic", Unit = "%", RatePerDay = ratePerDay,
+        DaysUntilCritical = daysUntilCritical,
+        Points = new List<SmartTrendPoint>
+        {
+            new() { Timestamp = DateTime.UtcNow, Value = 10 }
+        }
+    };
+
+    [Fact]
+    public void TrendFormattingHasExplicitLoadingAndUnavailableStates()
+    {
+        using var harness = TestHarness.Create(language: "en");
+
+        var loading = string.Join("\n", TuiSmartOverviewModel.FormatTrends(null, false, true, harness.Context));
+        var noCard = string.Join("\n", TuiSmartOverviewModel.FormatTrends(null, false, false, harness.Context));
+        var zero = string.Join("\n", TuiSmartOverviewModel.FormatTrends(TrendReport(0), true, false, harness.Context));
+
+        Assert.Contains("Loading SMART trends...", loading);
+        Assert.Contains("SMART trends are not available.", noCard);
+        Assert.Contains("SMART trends are not available.", zero);
+    }
+
+    [Fact]
+    public void TrendFormattingShowsSnapshotRangeAndNeedsTwoSnapshots()
+    {
+        using var harness = TestHarness.Create(language: "en");
+
+        var text = string.Join("\n", TuiSmartOverviewModel.FormatTrends(TrendReport(1), true, false, harness.Context));
+
+        Assert.Contains("1 snapshots", text);
+        Assert.Contains("2026-01-02", text);
+        Assert.Contains("2026-01-05", text);
+        Assert.Contains("At least 2 snapshots are required", text);
+        Assert.DoesNotContain("degradation", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void TrendFormattingCountsDegradingAndCriticalMetrics()
+    {
+        using var harness = TestHarness.Create(language: "en");
+        var degradingReport = TrendReport(4,
+            Trend(0.5, 30),
+            Trend(0.1, 250),
+            Trend(0, null));
+
+        var text = string.Join("\n", TuiSmartOverviewModel.FormatTrends(degradingReport, true, false, harness.Context));
+        var stable = string.Join("\n", TuiSmartOverviewModel.FormatTrends(
+            TrendReport(4, Trend(0, null), Trend(-0.1, 100)), true, false, harness.Context));
+
+        Assert.Contains("2 metrics show degradation (1 critical)", text);
+        Assert.Contains("4 snapshots", text);
+        Assert.Contains("No degradation trend detected", stable);
+        Assert.DoesNotContain("metrics show degradation", stable);
+    }
 }
