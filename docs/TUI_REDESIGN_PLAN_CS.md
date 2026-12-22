@@ -241,6 +241,28 @@ Pravidla:
    cs/en/ar klíče `Tui.AbsoluteDestructive.*` (4314 klíčů); testy
    `AbsoluteDestructiveNativeTests` (3/3), stávající `AbsoluteDestructiveScreenTests`
    a `PostTestPartitionSafetyTests` beze změn, plná TUI sada **438/438**, build 0/0.
+   **Bezpečný test + modul záloha/obnova (audit a sjednocení, hotovo 2026-12-22):**
+   `SafeDestructiveScreen` nově nabízí **RAW i pevný VHDx obraz** (volba formátu, sdílený
+   `TuiVhdxImageUtility`) a zapisuje manifest kompatibilní s modulem zálohování/obnovy
+   (`Mode`, `DataStartOffset`, `VirtualDiskBytes`, `MountableImage`, `Sha256`, `UnreadableBytes`),
+   takže bezpečnostní zálohy jsou `TuiImageBackupService` objevitelné (`ReadBackup`/`ScanBackups`)
+   a obnovitelné modulem; staré raw manifesty zůstávají kompatibilní. Přidán `TuiBackupDestinationSafety`:
+   fyzický zdroj nesmí zálohovat na svazek stejného fyzického disku (Windows disk extents,
+   Linux lsblk, neznámé mapování fail-closed) – vynuceno při objevování cílů, před potvrzením
+   i v obou zálohovacích službách. Obrazy i manifesty se před ověřením/destruktivní fází
+   fyzicky flushují (`Flush(flushToDisk:true)`), VHDx se validuje hlavičkou/offsetem/velikostí
+   před otevřením cíle, obnova na běžný soubor zkracuje přebývající bajty, částečně nečitelná
+   záloha už nemůže mít v certifikátu `DataVerified=true`. Přidány testy nad syntetickým
+   MBR virtuálním diskem s EFI (FAT32) a NTFS oddíly: RAW i VHDx round-trip modulu, plný
+   bezpečný test včetně nouzové obnovy a BackupOnly, tamper VHDx payloadu před cílovým I/O,
+   volba formátu a odmítnutí stejného disku jako cíle. Soubory:
+   `tests/DiskChecker.Tui.Tests/SafeVirtualDiskRoundTripTests.cs` (8 testů),
+   `BackupDestinationSafetyTests.cs` (4 testy), plná TUI sada **450/450**, build 0/0.
+   Známé omezení (nezměněno): `TuiImageBackupService.RestoreAsync` stále záměrně odmítá
+   obnovu přímo na fyzický disk bez identity validace – klasická Restore obrazovka fyzické
+   cíle nabízí, ale obnova skončí chybou; bezpečný test má vlastní identity-guardovanou
+   obnovu. Doporučeno před reálným testem rozhodnout, zda doplnit guardovanou fyzickou obnovu
+   do modulu, nebo fyzické cíle v klasickém Restore odstranit/označit jako nedostupné.
    **Živý panel měření na dashboardu:** `TuiMeasurementActivityTracker` je thread-safe
    mailbox (krátký lock, žádné UI volání z měřicího callbacku), do kterého nativní Seek a
    Surface zapisují typ testu, disk, průběh, fázi, rychlost a latenci; `TuiDashboardModel.FormatActivity`

@@ -60,9 +60,15 @@ tento checklist ověřuje skutečný terminál, ovladače a reálné služby.
   Jen na vyřazeném disku.
 
 ## 5. Klasické destruktivní workflow (guardy + napájení)
-- [ ] **Bezpečný destr.**: režimy, volba cíle, potvrzení, záloha+ověření, test, restore,
-      ověření; v logu `🔋 Aktivováno řízení napájení`, po skončení/chybě/zrušení obnoveno.
-- [ ] **Absolutní destr. klasicky** (tlačítko Klasické akce z nativní obrazovky): 8 fází,
+- **Bezpečný destruktivní test:** režimy Záloha+Obnova / Pouze záloha, **formát obrazu RAW
+  nebo VHDx** (volba Změnit formát obrazu), cíl na jiném fyzickém disku (stejný disk musí
+  být odmítnut), potvrzení s formátem, záloha + SHA-256 ověření, destruktivní test, obnova
+  a ověření; po úspěchu je záloha vidět v modulu Obnova a lze ji obnovit do souboru;
+  při selhání/zrušení proběhne automatická obnova; u VHDx ověřit hlavičku i payload.
+- [ ] **Bezpečný destr. (klasický modul Obnova):** objevování záloh (Raw/VHDx i bezpečnostní),
+  obnova do souboru; fyzický cíl v klasickém Restore je zatím záměrně odmítnut
+  (`NotSupportedException`) – známé omezení, nutné rozhodnutí před reálným testem.
+- [ ] **Bezpečný destr. klasicky** (tlačítko Klasické akce z nativní obrazovky): 8 fází,
       potvrzení, kontrola identity před každou fází, napájení aktivní po celou dobu,
       výsledky + certifikát, volitelná příprava disku (fallback mimo nativní UI).
 - [ ] Záměrně ověřit chybovou cestu (např. odmítnutý inhibitor nebo přerušení):
