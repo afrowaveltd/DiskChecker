@@ -75,6 +75,12 @@ public sealed class SafeDestructiveScreen : ITuiScreen
     /// <summary>Backup volumes offered by the screen; tests inject a temporary folder.</summary>
     internal IReadOnlyList<TuiSafeBackupTarget>? BackupTargetsOverride { get; set; }
 
+    /// <summary>Image format of the safe backup: raw sector image or fixed VHDx (default raw).</summary>
+    internal TuiBackupMode ImageFormat { get; set; } = TuiBackupMode.RawImage;
+
+    /// <summary>Backup target independence check; tests can force a same-disk refusal.</summary>
+    internal Func<string, string, bool> TargetSafetyCheck { get; set; } = TuiBackupDestinationSafety.IsIndependent;
+
     public async Task<ScreenResult> ShowAsync(TuiContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -102,6 +108,9 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 case "mode":
                     ShowModeSelector(context);
                     break;
+                case "format":
+                    ShowFormatSelector(context);
+                    break;
                 case "target":
                     ShowTargetSelector(context);
                     break;
@@ -127,7 +136,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
 
     private void LoadTargets(TuiContext context)
     {
-        long required = _disk?.TotalSize ?? 0;
+        long required = TuiImageBackupService.GetRequiredBytes(_disk?.TotalSize ?? 0, ImageFormat);
         _targets = BackupTargetsOverride ?? TuiSafeWorkflowService.DiscoverTargets(_disk?.Path);
 
         _selectedTarget = _targets
@@ -171,6 +180,29 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             default:
                 break;
         }
+    }
+
+    private void ShowFormatSelector(TuiContext context)
+    {
+        var choices = new List<TuiChoice>
+        {
+            new("raw", context.L("Backup.Mode.Raw"), context.L("Tui.SafeDestructive.Format.RawDesc")),
+            new("vhdx", context.L("Backup.Mode.Vhdx"), context.L("Tui.SafeDestructive.Format.VhdxDesc")),
+        };
+
+        switch (context.Io.Choose(context.L("Tui.SafeDestructive.FormatTitle"), choices))
+        {
+            case "raw":
+                ImageFormat = TuiBackupMode.RawImage;
+                break;
+            case "vhdx":
+                ImageFormat = TuiBackupMode.VhdxImage;
+                break;
+            default:
+                return;
+        }
+
+        LoadTargets(context);
     }
 
     private void ShowTargetSelector(TuiContext context)
@@ -226,6 +258,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             (context.L("Tui.SafeDestructive.Label.Path"), TuiFormats.Ellipsis(_disk.Path, valueWidth)),
             (context.L("Tui.SafeDestructive.Label.Size"), TuiFormats.Bytes(_disk.TotalSize)),
             (context.L("Tui.SafeDestructive.Label.Mode"), ModeLabel(context)),
+            (context.L("Tui.SafeDestructive.Label.Format"), FormatLabel(context)),
             (context.L("Tui.SafeDestructive.Label.Target"),
                 _selectedTarget is null
                     ? context.L("Tui.SafeDestructive.Target.None")
@@ -262,6 +295,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         ? context.L("Tui.SafeDestructive.Mode.BackupOnly")
         : context.L("SafeDestructive.Mode.BackupRestore");
 
+    private string FormatLabel(TuiContext context) => ImageFormat == TuiBackupMode.VhdxImage
+        ? context.L("Backup.Mode.Vhdx")
+        : context.L("Backup.Mode.Raw");
+
     private string ModeDescription(TuiContext context) => _mode == TuiSafeMode.BackupOnly
         ? context.L("Tui.SafeDestructive.Notice.BackupOnly")
         : context.L("Tui.SafeDestructive.Notice.BackupRestore");
@@ -283,6 +320,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             new("start", context.L("Tui.SafeDestructive.Action.Start"), Enabled: canStart),
             new("mode", context.L("Tui.SafeDestructive.Action.Mode")),
+            new("format", context.L("Tui.SafeDestructive.Action.Format")),
             new("target", context.L("Tui.SafeDestructive.Action.Target")),
         };
 
@@ -354,6 +392,23 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             return;
         }
 
+        if (!TargetSafetyCheck(_disk.Path, _selectedTarget.Root))
+        {
+            string unsafeMessage = context.L("Tui.SafeDestructive.Error.TargetNotIndependent");
+            context.Dialogs.Error(context.L("SafeDestructive.Title"), unsafeMessage);
+            _status = unsafeMessage;
+            return;
+        }
+
+        long requiredBytes = TuiImageBackupService.GetRequiredBytes(_disk.TotalSize, ImageFormat);
+        if (!_selectedTarget.HasRoomFor(requiredBytes))
+        {
+            string noSpace = context.L("Tui.SafeDestructive.Targets.NotEnough", TuiFormats.Bytes(requiredBytes));
+            context.Dialogs.Error(context.L("SafeDestructive.Title"), noSpace);
+            _status = noSpace;
+            return;
+        }
+
         string backupFolder = Path.Combine(
             _selectedTarget.Root,
             TuiSafeWorkflowService.BackupFolderPrefix + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
@@ -365,7 +420,8 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                     _disk.Name,
                     _disk.Path,
                     TuiFormats.Bytes(_disk.TotalSize),
-                    backupFolder),
+                    backupFolder,
+                    FormatLabel(context)),
                 danger: true))
         {
             _status = context.L("Tui.SafeDestructive.Status.Declined");
@@ -560,6 +616,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 disk.TotalSize,
                 disk.Name,
                 reporter,
+                ImageFormat,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -596,6 +653,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 backup.Sha256,
                 backup.TotalBytes,
                 reporter,
+                backup.Manifest.DataStartOffset,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -788,6 +846,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                     backup.TotalBytes,
                     backup.Sha256,
                     reporter,
+                    backup.Manifest.DataStartOffset,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -931,7 +990,8 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
             var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, null, null);
-            await Workflow.RestoreVerifiedAsync(backup.ImagePath, disk.Path, backup.TotalBytes, backup.Sha256, reporter, CancellationToken.None)
+            await Workflow.RestoreVerifiedAsync(backup.ImagePath, disk.Path, backup.TotalBytes,
+                    backup.Sha256, reporter, backup.Manifest.DataStartOffset, CancellationToken.None)
                 .ConfigureAwait(false);
 
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
@@ -1024,7 +1084,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 certificate.TestDuration = savedSession.Duration;
                 certificate.SanitizationPerformed = _sanitize is not null;
                 certificate.SanitizationMethod = _sanitize is null ? null : context.L("Tui.SafeDestructive.Certificate.SanitizeMethod");
-                certificate.DataVerified = _backup?.Verified ?? false;
+                certificate.DataVerified = _backup?.Verified == true && _backup.UnreadableBytes == 0;
                 certificate.Recommended = _score >= 70;
                 certificate.Notes = BuildNotes(context, smart);
                 certificate.TemperatureRange = _maxTemperature > 0
@@ -1081,6 +1141,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Path"), _disk?.Path ?? "—")).Append('\n');
         builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Size"), TuiFormats.Bytes(_disk?.TotalSize ?? 0))).Append('\n');
         builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Mode"), ModeLabel(context))).Append('\n');
+        builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Format"), FormatLabel(context))).Append('\n');
 
         if (_backup is not null)
         {

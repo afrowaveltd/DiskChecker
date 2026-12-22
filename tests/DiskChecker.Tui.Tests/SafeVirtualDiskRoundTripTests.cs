@@ -256,7 +256,7 @@ public sealed class SafeVirtualDiskRoundTripTests
         var token = TestContext.Current.CancellationToken;
         var workflow = new TuiSafeWorkflowService();
         var backup = await workflow.CreateBackupAsync(sourcePath, root, original.Length,
-            "Virtual MBR EFI+NTFS", null, token, TuiBackupMode.VhdxImage);
+            "Virtual MBR EFI+NTFS", null, TuiBackupMode.VhdxImage, token);
 
         Assert.True(backup.Manifest.DataStartOffset > 0);
         Assert.True(backup.CanRunDestructivePhase);
@@ -270,7 +270,7 @@ public sealed class SafeVirtualDiskRoundTripTests
         }
 
         Assert.False(await workflow.VerifyImageAsync(
-            backup.ImagePath, backup.Sha256, backup.TotalBytes, null, token, backup.Manifest.DataStartOffset));
+            backup.ImagePath, backup.Sha256, backup.TotalBytes, null, backup.Manifest.DataStartOffset, token));
 
         bool targetOpened = false;
         workflow.TargetStreamFactory = _ =>
@@ -281,10 +281,37 @@ public sealed class SafeVirtualDiskRoundTripTests
 
         string targetPath = Path.Combine(root, "target.img");
         await Assert.ThrowsAsync<InvalidDataException>(() => workflow.RestoreVerifiedAsync(
-            backup.ImagePath, targetPath, backup.TotalBytes, backup.Sha256, null, token,
-            backup.Manifest.DataStartOffset));
+            backup.ImagePath, targetPath, backup.TotalBytes, backup.Sha256, null,
+            backup.Manifest.DataStartOffset, token));
         Assert.False(targetOpened);
         Assert.False(File.Exists(targetPath));
+    }
+
+    [Fact]
+    public async Task FormatSelectorSwitchesToVhdxWithoutStartingAnyIo()
+    {
+        using var harness = CreateHarness(out string root, out _, out _,
+            out FakeSanitizationService sanitization, out FakeDiskDetectionService _, TuiBackupMode.RawImage);
+        string targetDirectory = BackupTestFixtures.NewDirectory(root, "safe-format-selector");
+        harness.Io.EnqueueChoice("format");
+        harness.Io.EnqueueChoice("vhdx");
+        harness.Io.EnqueueChoice("back");
+
+        var screen = new SafeDestructiveScreen
+        {
+            BackupTargetsOverride = new[]
+            {
+                new TuiSafeBackupTarget(targetDirectory, "test-target", long.MaxValue / 4, long.MaxValue / 4),
+            },
+        };
+
+        var result = await screen.ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ScreenAction.Back, result.Action);
+        Assert.Equal(TuiBackupMode.VhdxImage, screen.ImageFormat);
+        Assert.Equal(0, sanitization.SanitizeCalls);
+        Assert.Contains("VHDx", harness.Io.Output, StringComparison.Ordinal);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(targetDirectory));
     }
 
     private static TestHarness CreateHarness(

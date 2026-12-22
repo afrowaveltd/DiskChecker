@@ -3042,7 +3042,7 @@
   "Tui.SafeDestructive.Chart.Backup": "النسخ الاحتياطي",
   "Tui.SafeDestructive.Chart.Read": "الاختبار – القراءة",
   "Tui.SafeDestructive.Chart.Write": "الاختبار – الكتابة",
-  "Tui.SafeDestructive.Confirm.Body": "القرص: {0}\nالمسار: {1}\nالحجم: {2}\n\nسيتم تخزين النسخة الاحتياطية في:\n{3}\n\nسيكتب الاختبار فوق القرص بالكامل ثم تُستعاد البيانات من الصورة بعد ذلك. هل تريد المتابعة؟",
+  "Tui.SafeDestructive.Confirm.Body": "القرص: {0}\nالمسار: {1}\nالحجم: {2}\nصيغة الصورة: {4}\n\nسيتم تخزين النسخة الاحتياطية في:\n{3}\n\nسيكتب الاختبار فوق القرص بالكامل ثم تُستعاد البيانات من الصورة بعد ذلك. هل تريد المتابعة؟",
   "Tui.SafeDestructive.Confirm.Title": "تأكيد اختبار التدمير الآمن",
   "Tui.SafeDestructive.Detail.Backup": "بث الصورة الخام في كتل بحجم 1 MiB",
   "Tui.SafeDestructive.Detail.BackupDone": "اكتمل النسخ الاحتياطي: {0}",
@@ -3098,8 +3098,8 @@
   "Tui.SafeDestructive.Notes.BackupRestore": "اختبار التدمير الآمن: نسخ احتياطي → اختبار → استعادة → تحقق.",
   "Tui.SafeDestructive.Notes.Checksum": "بصمة SHA-256 للنسخة الاحتياطية: {0}",
   "Tui.SafeDestructive.Notes.SmartFailing": "يُبلّغ SMART عن قرص معطّل.",
-  "Tui.SafeDestructive.Notice.BackupOnly": "يتم إنشاء صورة خام موثّقة فقط. لا تتم الكتابة أبدًا على قرص المصدر – مفيد كنسخة إنقاذ.",
-  "Tui.SafeDestructive.Notice.BackupRestore": "يتم أولاً إنشاء صورة خام موثّقة، ثم يُشغّل الاختبار التدميري، وأخيرًا تُستعاد البيانات ويتم التحقق منها باستخدام SHA-256. عند الإلغاء أو حدوث خطأ تُستعاد الصورة تلقائيًا.",
+  "Tui.SafeDestructive.Notice.BackupOnly": "يتم إنشاء صورة قرص موثّقة فقط (RAW أو VHDx). لا تتم الكتابة أبدًا على قرص المصدر – مفيد كنسخة إنقاذ.",
+  "Tui.SafeDestructive.Notice.BackupRestore": "يتم أولاً إنشاء صورة قرص موثّقة (RAW أو VHDx)، ثم يُشغّل الاختبار التدميري، وأخيرًا تُستعاد البيانات ويتم التحقق منها باستخدام SHA-256. عند الإلغاء أو حدوث خطأ تُستعاد الصورة تلقائيًا.",
   "Tui.SafeDestructive.Notice.Title": "الوضع الآمن",
   "Tui.SafeDestructive.Phase.Backup": "نسخ الصورة احتياطيًا",
   "Tui.SafeDestructive.Phase.Finalise": "الإنهاء",
@@ -4312,5 +4312,11 @@
   "Tui.AbsoluteDestructive.Native.CertificateLine": "الشهادة: {0}",
   "Tui.AbsoluteDestructive.Native.PdfSaved": "تم حفظ PDF.",
   "Tui.AbsoluteDestructive.Native.PdfFailed": "فشل تصدير PDF: {0}",
-  "Tui.AbsoluteDestructive.Results.PdfMissing": "ملف PDF غير موجود بعد التصدير."
+  "Tui.AbsoluteDestructive.Results.PdfMissing": "ملف PDF غير موجود بعد التصدير.",
+  "Tui.SafeDestructive.Action.Format": "تغيير صيغة الصورة",
+  "Tui.SafeDestructive.Label.Format": "صيغة الصورة",
+  "Tui.SafeDestructive.FormatTitle": "صيغة صورة النسخ الاحتياطي",
+  "Tui.SafeDestructive.Format.RawDesc": "صورة قطاعية خام للقرص",
+  "Tui.SafeDestructive.Format.VhdxDesc": "صورة VHDx ثابتة (قابلة للتركيب والفحص)",
+  "Tui.SafeDestructive.Error.TargetNotIndependent": "هدف النسخ الاحتياطي يقع على نفس القرص الفيزيائي للقرص المختبر. اختر قرصًا آخر – وإلا فقد يكتب الاختبار فوق صورة نسخه الاحتياطي."
 }

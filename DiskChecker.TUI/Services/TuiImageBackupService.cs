@@ -164,7 +164,11 @@ public sealed class TuiBackupManifest
     public void Write(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, WriteOptions));
+        byte[] payload = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(this, WriteOptions));
+        using var stream = new FileStream(
+            path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+        stream.Write(payload, 0, payload.Length);
+        stream.Flush(flushToDisk: true);
     }
 
     /// <summary>Reads a manifest, returning null when the file is missing or malformed.</summary>
@@ -260,6 +264,13 @@ public sealed class TuiImageBackupService
                 string root = drive.RootDirectory.FullName;
                 if (!string.IsNullOrEmpty(excludedRoot) &&
                     root.StartsWith(excludedRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                // A physical source must never be backed up onto a volume on the same disk.
+                if (!string.IsNullOrEmpty(excludedRoot) &&
+                    !TuiBackupDestinationSafety.IsIndependent(excludedRoot, root))
                 {
                     continue;
                 }
@@ -801,6 +812,12 @@ public sealed class TuiImageBackupService
             throw new FileNotFoundException("Zdrojový disk nebyl nalezen.", request.SourcePath);
         }
 
+        if (!TuiBackupDestinationSafety.IsIndependent(request.SourcePath, request.TargetRoot))
+        {
+            throw new InvalidOperationException(
+                "Záložní cíl leží na stejném fyzickém disku jako zdrojový disk. Vyberte jiný disk.");
+        }
+
         long totalSize = request.TotalSize > 0 ? request.TotalSize : new FileInfo(request.SourcePath).Length;
         if (totalSize <= 0)
         {
@@ -894,6 +911,13 @@ public sealed class TuiImageBackupService
             }
 
             await image.FlushAsync(cancellationToken).ConfigureAwait(false);
+            // Ensure the backup payload is durable on the target volume before verification.
+            image.Flush(flushToDisk: true);
+        }
+
+        if (isVhdx)
+        {
+            TuiVhdxImageUtility.ValidateFixedImageLength(imagePath, totalSize);
         }
 
         string sha256 = Convert.ToHexString(hash.GetHashAndReset());

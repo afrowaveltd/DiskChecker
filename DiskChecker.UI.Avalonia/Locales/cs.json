@@ -3042,7 +3042,7 @@
   "Tui.SafeDestructive.Chart.Backup": "Záloha",
   "Tui.SafeDestructive.Chart.Read": "Test – čtení",
   "Tui.SafeDestructive.Chart.Write": "Test – zápis",
-  "Tui.SafeDestructive.Confirm.Body": "Disk: {0}\nCesta: {1}\nVelikost: {2}\n\nZáloha bude uložena do:\n{3}\n\nTest přepíše celý disk a data se poté obnoví ze zálohy. Pokračovat?",
+  "Tui.SafeDestructive.Confirm.Body": "Disk: {0}\nCesta: {1}\nVelikost: {2}\nFormát obrazu: {4}\n\nZáloha bude uložena do:\n{3}\n\nTest přepíše celý disk a data se poté obnoví ze zálohy. Pokračovat?",
   "Tui.SafeDestructive.Confirm.Title": "Potvrzení bezpečného destruktivního testu",
   "Tui.SafeDestructive.Detail.Backup": "streamuji raw obraz po 1 MiB blocích",
   "Tui.SafeDestructive.Detail.BackupDone": "záloha dokončena: {0}",
@@ -3098,8 +3098,8 @@
   "Tui.SafeDestructive.Notes.BackupRestore": "Bezpečný destruktivní test: záloha → test → obnova → ověření.",
   "Tui.SafeDestructive.Notes.Checksum": "SHA-256 zálohy: {0}",
   "Tui.SafeDestructive.Notes.SmartFailing": "SMART hlásí selhání disku.",
-  "Tui.SafeDestructive.Notice.BackupOnly": "Vytvoří se pouze ověřený raw obraz disku. Zdrojový disk se nepřepisuje – vhodné jako záchranná kopie.",
-  "Tui.SafeDestructive.Notice.BackupRestore": "Nejprve vznikne ověřený raw obraz disku, poté proběhne destruktivní test a nakonec se data vrátí zpět a ověří SHA-256. Při přerušení nebo chybě se obraz automaticky obnoví.",
+  "Tui.SafeDestructive.Notice.BackupOnly": "Vytvoří se pouze ověřený obraz disku (RAW nebo VHDx). Zdrojový disk se nepřepisuje – vhodné jako záchranná kopie.",
+  "Tui.SafeDestructive.Notice.BackupRestore": "Nejprve vznikne ověřený obraz disku (RAW nebo VHDx), poté proběhne destruktivní test a nakonec se data vrátí zpět a ověří SHA-256. Při přerušení nebo chybě se obraz automaticky obnoví.",
   "Tui.SafeDestructive.Notice.Title": "Bezpečný režim",
   "Tui.SafeDestructive.Phase.Backup": "Záloha obrazu",
   "Tui.SafeDestructive.Phase.Finalise": "Finalizace",
@@ -4312,5 +4312,11 @@
   "Tui.AbsoluteDestructive.Native.CertificateLine": "Certifikát: {0}",
   "Tui.AbsoluteDestructive.Native.PdfSaved": "PDF uloženo.",
   "Tui.AbsoluteDestructive.Native.PdfFailed": "PDF export selhal: {0}",
-  "Tui.AbsoluteDestructive.Results.PdfMissing": "PDF soubor po exportu neexistuje."
+  "Tui.AbsoluteDestructive.Results.PdfMissing": "PDF soubor po exportu neexistuje.",
+  "Tui.SafeDestructive.Action.Format": "Změnit formát obrazu",
+  "Tui.SafeDestructive.Label.Format": "Formát obrazu",
+  "Tui.SafeDestructive.FormatTitle": "Formát záložního obrazu",
+  "Tui.SafeDestructive.Format.RawDesc": "Raw sektorový obraz disku",
+  "Tui.SafeDestructive.Format.VhdxDesc": "Pevný VHDx obraz (možné připojit a prohlédnout)",
+  "Tui.SafeDestructive.Error.TargetNotIndependent": "Záložní cíl leží na stejném fyzickém disku jako testovaný disk. Vyberte jiný disk – jinak by test mohl přepsat i záložní obraz."
 }

@@ -3042,7 +3042,7 @@
   "Tui.SafeDestructive.Chart.Backup": "Backup",
   "Tui.SafeDestructive.Chart.Read": "Test – read",
   "Tui.SafeDestructive.Chart.Write": "Test – write",
-  "Tui.SafeDestructive.Confirm.Body": "Disk: {0}\nPath: {1}\nSize: {2}\n\nBackup will be stored in:\n{3}\n\nThe test overwrites the whole disk and the data is restored from the image afterwards. Continue?",
+  "Tui.SafeDestructive.Confirm.Body": "Disk: {0}\nPath: {1}\nSize: {2}\nImage format: {4}\n\nBackup will be stored in:\n{3}\n\nThe test overwrites the whole disk and the data is restored from the image afterwards. Continue?",
   "Tui.SafeDestructive.Confirm.Title": "Confirm safe destructive test",
   "Tui.SafeDestructive.Detail.Backup": "streaming the raw image in 1 MiB blocks",
   "Tui.SafeDestructive.Detail.BackupDone": "backup finished: {0}",
@@ -3098,8 +3098,8 @@
   "Tui.SafeDestructive.Notes.BackupRestore": "Safe destructive test: backup → test → restore → verification.",
   "Tui.SafeDestructive.Notes.Checksum": "Backup SHA-256: {0}",
   "Tui.SafeDestructive.Notes.SmartFailing": "SMART reports a failing disk.",
-  "Tui.SafeDestructive.Notice.BackupOnly": "Only a verified raw image is created. The source disk is never written to – useful as a rescue copy.",
-  "Tui.SafeDestructive.Notice.BackupRestore": "A verified raw image is created first, then the destructive test runs and finally the data is restored and verified with SHA-256. On cancellation or error the image is restored automatically.",
+  "Tui.SafeDestructive.Notice.BackupOnly": "Only a verified disk image (RAW or VHDx) is created. The source disk is never written to – useful as a rescue copy.",
+  "Tui.SafeDestructive.Notice.BackupRestore": "A verified disk image (RAW or VHDx) is created first, then the destructive test runs and finally the data is restored and verified with SHA-256. On cancellation or error the image is restored automatically.",
   "Tui.SafeDestructive.Notice.Title": "Safe mode",
   "Tui.SafeDestructive.Phase.Backup": "Image backup",
   "Tui.SafeDestructive.Phase.Finalise": "Finalisation",
@@ -4312,5 +4312,11 @@
   "Tui.AbsoluteDestructive.Native.CertificateLine": "Certificate: {0}",
   "Tui.AbsoluteDestructive.Native.PdfSaved": "PDF saved.",
   "Tui.AbsoluteDestructive.Native.PdfFailed": "PDF export failed: {0}",
-  "Tui.AbsoluteDestructive.Results.PdfMissing": "The PDF file does not exist after export."
+  "Tui.AbsoluteDestructive.Results.PdfMissing": "The PDF file does not exist after export.",
+  "Tui.SafeDestructive.Action.Format": "Change image format",
+  "Tui.SafeDestructive.Label.Format": "Image format",
+  "Tui.SafeDestructive.FormatTitle": "Backup image format",
+  "Tui.SafeDestructive.Format.RawDesc": "Raw sector image of the disk",
+  "Tui.SafeDestructive.Format.VhdxDesc": "Fixed VHDx image (mountable and inspectable)",
+  "Tui.SafeDestructive.Error.TargetNotIndependent": "The backup target is on the same physical disk as the tested disk. Choose another disk – otherwise the test could overwrite its own backup image."
 }
