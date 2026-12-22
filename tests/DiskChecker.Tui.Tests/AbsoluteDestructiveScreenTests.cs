@@ -15,11 +15,13 @@ public sealed class AbsoluteDestructiveScreenTests
         FakeSmartaProvider provider,
         FakeSanitizationService sanitization,
         FakeSeekExecutor seekExecutor,
-        out FakeDiskDetectionService detection)
+        out FakeDiskDetectionService detection,
+        FakePowerManagementService? power = null)
     {
         var fakeDetection = new FakeDiskDetectionService();
         fakeDetection.Drives.Add(FakeDiskDetectionService.Sample());
         detection = fakeDetection;
+        var powerService = power ?? new FakePowerManagementService();
 
         return TestHarness.Create(configure: services =>
         {
@@ -31,6 +33,8 @@ public sealed class AbsoluteDestructiveScreenTests
             services.AddSingleton<IDiskSanitizationService>(sanitization);
             services.RemoveAll<ISeekTestExecutor>();
             services.AddSingleton<ISeekTestExecutor>(seekExecutor);
+            services.RemoveAll<IPowerManagementService>();
+            services.AddSingleton<IPowerManagementService>(powerService);
         });
     }
 
@@ -70,6 +74,76 @@ public sealed class AbsoluteDestructiveScreenTests
         var progress = harness.Io.LastProgress!.Snapshot();
         Assert.Equal(8, progress.Phases.Count);
         Assert.All(progress.Phases, phase => Assert.NotEqual(TuiPhaseState.Pending, phase.State));
+    }
+
+    [Fact]
+    public async Task DestructiveWorkflowStartsAndRestoresPowerSession()
+    {
+        var power = new FakePowerManagementService();
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            new FakeSanitizationService(),
+            new FakeSeekExecutor(),
+            out var detection,
+            power);
+        harness.Context.Selection.SelectedDisk = detection.Drives[0];
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Equal(1, power.DisposeCalls);
+        Assert.Equal(0, power.ActiveCount);
+        Assert.Contains("Aktivováno řízení napájení", harness.Io.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FailedDestructiveWorkflowStillRestoresPowerSession()
+    {
+        var power = new FakePowerManagementService();
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            new FakeSanitizationService { ThrowOnSanitize = true },
+            new FakeSeekExecutor(),
+            out var detection,
+            power);
+        harness.Context.Selection.SelectedDisk = detection.Drives[0];
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Equal(1, power.DisposeCalls);
+        Assert.Equal(0, power.ActiveCount);
+        Assert.Contains("simulované selhání", harness.Io.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PowerWarningIsSurfacedAndWorkflowContinues()
+    {
+        var power = new FakePowerManagementService { WarningMessage = "sleep inhibitor unavailable" };
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            new FakeSanitizationService(),
+            new FakeSeekExecutor(),
+            out var detection,
+            power);
+        harness.Context.Selection.SelectedDisk = detection.Drives[0];
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Contains("sleep inhibitor unavailable", harness.Io.Output, StringComparison.Ordinal);
     }
 
     [Fact]

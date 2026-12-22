@@ -85,6 +85,46 @@ public sealed class SafeDestructiveScreenTests
     }
 
     [Fact]
+    public async Task SafeWorkflowStartsAndRestoresPowerSession()
+    {
+        using var workspace = new Workspace();
+        var power = new FakePowerManagementService();
+        using var harness = CreateHarness(workspace, new FakeSanitizationService(), power: power);
+        harness.Context.Selection.SelectedDisk = workspace.CreateDisk();
+
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        var result = await CreateScreen(workspace).ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ScreenAction.Back, result.Action);
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Equal(1, power.DisposeCalls);
+        Assert.Equal(0, power.ActiveCount);
+    }
+
+    [Fact]
+    public async Task SafeWorkflowSurfacesPowerWarningAndContinues()
+    {
+        using var workspace = new Workspace();
+        var power = new FakePowerManagementService { WarningMessage = "sleep inhibitor unavailable" };
+        using var harness = CreateHarness(workspace, new FakeSanitizationService(), power: power);
+        harness.Context.Selection.SelectedDisk = workspace.CreateDisk();
+
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen(workspace).ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Contains("sleep inhibitor unavailable", harness.Io.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task BackupOnlyModeCreatesVerifiedImageWithoutDestructivePhase()
     {
         using var workspace = new Workspace();
@@ -417,11 +457,13 @@ public sealed class SafeDestructiveScreenTests
         Workspace? workspace = null,
         IDiskSanitizationService? sanitization = null,
         FakeSmartaProvider? provider = null,
-        FakeSeekExecutor? seekExecutor = null)
+        FakeSeekExecutor? seekExecutor = null,
+        FakePowerManagementService? power = null)
     {
         var smartaProvider = provider ?? new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() };
         var sanitize = sanitization ?? new FakeSanitizationService();
         var executor = seekExecutor ?? new FakeSeekExecutor();
+        var powerService = power ?? new FakePowerManagementService();
 
         var harness = TestHarness.Create(configure: services =>
         {
@@ -431,6 +473,8 @@ public sealed class SafeDestructiveScreenTests
             services.AddSingleton(sanitize);
             services.RemoveAll<ISeekTestExecutor>();
             services.AddSingleton<ISeekTestExecutor>(executor);
+            services.RemoveAll<IPowerManagementService>();
+            services.AddSingleton<IPowerManagementService>(powerService);
             if (workspace is not null)
             {
                 var detection = new FakeDiskDetectionService();

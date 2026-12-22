@@ -345,3 +345,58 @@ public sealed class FakeDiskDetectionService : IDiskDetectionService
         Interface = "SATA",
     };
 }
+
+/// <summary>Deterministic power-management fake for TUI destructive workflow tests.</summary>
+public sealed class FakePowerManagementService : IPowerManagementService
+{
+    public int BeginCalls { get; private set; }
+
+    public int ActiveCount { get; private set; }
+
+    public int RestoreCalls { get; private set; }
+
+    public int DisposeCalls { get; private set; }
+
+    public string? WarningMessage { get; set; }
+
+    public Exception? BeginException { get; set; }
+
+    public bool IsAvailable => true;
+
+    public Task<IPowerManagementSession> BeginTestSessionAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        BeginCalls++;
+        if (BeginException != null)
+            return Task.FromException<IPowerManagementSession>(BeginException);
+        ActiveCount++;
+        return Task.FromResult<IPowerManagementSession>(new Session(this));
+    }
+
+    private sealed class Session : IPowerManagementSession
+    {
+        private readonly FakePowerManagementService _owner;
+        private bool _restored;
+
+        public Session(FakePowerManagementService owner) => _owner = owner;
+
+        public string SessionId { get; } = "fake-power";
+
+        public bool IsActive => _owner.ActiveCount > 0;
+
+        public string? WarningMessage => _owner.WarningMessage;
+
+        public Task RestoreAsync()
+        {
+            if (!_restored)
+            {
+                _restored = true;
+                _owner.RestoreCalls++;
+                _owner.ActiveCount = Math.Max(0, _owner.ActiveCount - 1);
+            }
+            return Task.CompletedTask;
+        }
+
+        public void Dispose() => _owner.DisposeCalls++;
+    }
+}
