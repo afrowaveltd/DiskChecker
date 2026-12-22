@@ -14,16 +14,22 @@ public class ReportGenerationService
     private readonly IDiskCardRepository _diskCardRepository;
     private readonly TestReportAnalysisService _analysisService;
     private readonly ITestReportExporter _exporter;
+    private readonly ILocaleProvider? _locale;
 
     public ReportGenerationService(
         IDiskCardRepository diskCardRepository,
         TestReportAnalysisService analysisService,
-        ITestReportExporter exporter)
+        ITestReportExporter exporter,
+        ILocaleProvider? locale = null)
     {
         _diskCardRepository = diskCardRepository;
         _analysisService = analysisService;
         _exporter = exporter;
+        _locale = locale;
     }
+
+    private string L(string key, string fallback) =>
+        _locale?.GetString(key, fallback) ?? fallback;
 
     /// <summary>
     /// Generates a comprehensive report for any type of test and saves it to the disk card.
@@ -164,106 +170,135 @@ public class ReportGenerationService
     public string GenerateTerminalReport(TestSession testSession, CoreDriveInfo driveInfo)
     {
         var sb = new StringBuilder();
-        
+        var missing = L("Report.Label.NA", "N/A");
+
         sb.AppendLine("╔════════════════════════════════════════════════════════════════════════════════╗");
-        sb.AppendLine("║                      ZPRÁVA O TESTU DISKU                                    ║");
+        sb.AppendLine(L("Report.Terminal.Title",
+            "║                      ZPRÁVA O TESTU DISKU                                    ║"));
         sb.AppendLine("╚════════════════════════════════════════════════════════════════════════════════╝");
         sb.AppendLine();
-        
+
         // Overall Grade
-        sb.AppendLine($"📊 CELKOVÉ HODNOCENÍ: [{testSession.Grade}]  Skóre: {(int)testSession.Score}/100");
+        sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            L("Report.Terminal.Overall", "📊 CELKOVÉ HODNOCENÍ: [{0}]  Skóre: {1}/100"),
+            testSession.Grade, (int)testSession.Score));
         sb.AppendLine($"   {GetHealthAssessment(testSession)}");
         sb.AppendLine();
-        
+
         // Disk Information
-        sb.AppendLine("╔─ INFORMACE O DISKU ────────────────────────────────────────────────────────────╗");
-        sb.AppendLine($"║ Model:              {SafeFormat(driveInfo.Model ?? "N/A", 65)}║");
-        sb.AppendLine($"║ Sériové číslo:      {SafeFormat(driveInfo.SerialNumber ?? "N/A", 65)}║");
-        sb.AppendLine($"║ Rozhraní:           {SafeFormat(driveInfo.Interface ?? "N/A", 65)}║");
-        sb.AppendLine($"║ Typ:                {SafeFormat(DetermineDiskType(driveInfo), 65)}║");
-        sb.AppendLine($"║ Kapacita:           {SafeFormat(FormatBytes(driveInfo.TotalSize), 65)}║");
+        sb.AppendLine(L("Report.Terminal.Section.DiskInfo",
+            "╔─ INFORMACE O DISKU ────────────────────────────────────────────────────────────╗"));
+        AppendReportRow(sb, L("Report.Label.Model", "Model"), driveInfo.Model ?? missing);
+        AppendReportRow(sb, L("Report.Label.Serial", "Sériové číslo"), driveInfo.SerialNumber ?? missing);
+        AppendReportRow(sb, L("Report.Label.Interface", "Rozhraní"), driveInfo.Interface ?? missing);
+        AppendReportRow(sb, L("Report.Label.Type", "Typ"), DetermineDiskType(driveInfo));
+        AppendReportRow(sb, L("Report.Label.Capacity", "Kapacita"), FormatBytes(driveInfo.TotalSize));
         sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
         sb.AppendLine();
-        
+
         // Test Information
-        sb.AppendLine("╔─ INFORMACE O TESTU ────────────────────────────────────────────────────────────╗");
-        sb.AppendLine($"║ Typ testu:          {SafeFormat(testSession.TestType.ToString(), 65)}║");
-        sb.AppendLine($"║ Stav:               {SafeFormat(testSession.Status.ToString(), 65)}║");
-        sb.AppendLine($"║ Datum spuštění:     {SafeFormat(testSession.StartedAt.ToString("yyyy-MM-dd HH:mm:ss"), 65)}║");
+        sb.AppendLine(L("Report.Terminal.Section.TestInfo",
+            "╔─ INFORMACE O TESTU ────────────────────────────────────────────────────────────╗"));
+        AppendReportRow(sb, L("Report.Label.TestType", "Typ testu"), testSession.TestType.ToString());
+        AppendReportRow(sb, L("Report.Label.Status", "Stav"), testSession.Status.ToString());
+        AppendReportRow(sb, L("Report.Label.Started", "Datum spuštění"),
+            testSession.StartedAt.ToString("yyyy-MM-dd HH:mm:ss"));
         if (testSession.CompletedAt.HasValue)
-            sb.AppendLine($"║ Datum dokončení:    {SafeFormat(testSession.CompletedAt.Value.ToString("yyyy-MM-dd HH:mm:ss"), 65)}║");
-        sb.AppendLine($"║ Doba trvání:        {SafeFormat(testSession.Duration.ToString("hh\\:mm\\:ss"), 65)}║");
+            AppendReportRow(sb, L("Report.Label.Completed", "Datum dokončení"),
+                testSession.CompletedAt.Value.ToString("yyyy-MM-dd HH:mm:ss"));
+        AppendReportRow(sb, L("Report.Label.Duration", "Doba trvání"),
+            testSession.Duration.ToString("hh\\:mm\\:ss"));
         sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
         sb.AppendLine();
-        
+
         // Performance Metrics (if applicable)
         if (testSession.BytesWritten > 0 || testSession.BytesRead > 0)
         {
-            sb.AppendLine("╔─ METRIKY VÝKONU ──────────────────────────────────────────────────────────────╗");
+            sb.AppendLine(L("Report.Terminal.Section.Performance",
+                "╔─ METRIKY VÝKONU ──────────────────────────────────────────────────────────────╗"));
             if (testSession.BytesWritten > 0)
             {
-                sb.AppendLine($"║ Zapsáno:            {SafeFormat(FormatBytes(testSession.BytesWritten), 65)}║");
-                sb.AppendLine($"║ Průměr zápisu:      {SafeFormat($"{testSession.AverageWriteSpeedMBps:F2} MB/s", 65)}║");
-                sb.AppendLine($"║ Max zápisu:         {SafeFormat($"{testSession.MaxWriteSpeedMBps:F2} MB/s", 65)}║");
+                AppendReportRow(sb, L("Report.Label.Written", "Zapsáno"),
+                    FormatBytes(testSession.BytesWritten));
+                AppendReportRow(sb, L("Report.Label.AverageWrite", "Průměr zápisu"),
+                    $"{testSession.AverageWriteSpeedMBps:F2} MB/s");
+                AppendReportRow(sb, L("Report.Label.MaxWrite", "Max zápisu"),
+                    $"{testSession.MaxWriteSpeedMBps:F2} MB/s");
             }
             if (testSession.BytesRead > 0)
             {
-                sb.AppendLine($"║ Přečteno:           {SafeFormat(FormatBytes(testSession.BytesRead), 65)}║");
-                sb.AppendLine($"║ Průměr čtení:       {SafeFormat($"{testSession.AverageReadSpeedMBps:F2} MB/s", 65)}║");
-                sb.AppendLine($"║ Max čtení:          {SafeFormat($"{testSession.MaxReadSpeedMBps:F2} MB/s", 65)}║");
+                AppendReportRow(sb, L("Report.Label.Read", "Přečteno"),
+                    FormatBytes(testSession.BytesRead));
+                AppendReportRow(sb, L("Report.Label.AverageRead", "Průměr čtení"),
+                    $"{testSession.AverageReadSpeedMBps:F2} MB/s");
+                AppendReportRow(sb, L("Report.Label.MaxRead", "Max čtení"),
+                    $"{testSession.MaxReadSpeedMBps:F2} MB/s");
             }
             sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
             sb.AppendLine();
         }
-        
+
         // Errors
         if (testSession.WriteErrors > 0 || testSession.ReadErrors > 0 || testSession.VerificationErrors > 0)
         {
-            sb.AppendLine("╔─ CHYBY ────────────────────────────────────────────────────────────────────────╗");
+            sb.AppendLine(L("Report.Terminal.Section.Errors",
+                "╔─ CHYBY ────────────────────────────────────────────────────────────────────────╗"));
             if (testSession.WriteErrors > 0)
-                sb.AppendLine($"║ Chyby zápisu:       {SafeFormat(testSession.WriteErrors.ToString(), 65)}║");
+                AppendReportRow(sb, L("Report.Label.WriteErrors", "Chyby zápisu"),
+                    testSession.WriteErrors.ToString());
             if (testSession.ReadErrors > 0)
-                sb.AppendLine($"║ Chyby čtení:        {SafeFormat(testSession.ReadErrors.ToString(), 65)}║");
+                AppendReportRow(sb, L("Report.Label.ReadErrors", "Chyby čtení"),
+                    testSession.ReadErrors.ToString());
             if (testSession.VerificationErrors > 0)
-                sb.AppendLine($"║ Chyby ověření:      {SafeFormat(testSession.VerificationErrors.ToString(), 65)}║");
+                AppendReportRow(sb, L("Report.Label.VerificationErrors", "Chyby ověření"),
+                    testSession.VerificationErrors.ToString());
             sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
             sb.AppendLine();
         }
-        
+
         // Temperature
         if (testSession.MaxTemperature.HasValue)
         {
-            sb.AppendLine("╔─ TEPLOTA ──────────────────────────────────────────────────────────────────────╗");
-            sb.AppendLine($"║ Maximální:          {SafeFormat($"{testSession.MaxTemperature}°C", 65)}║");
+            sb.AppendLine(L("Report.Terminal.Section.Temperature",
+                "╔─ TEPLOTA ──────────────────────────────────────────────────────────────────────╗"));
+            AppendReportRow(sb, L("Report.Label.MaxTemperature", "Maximální"),
+                $"{testSession.MaxTemperature}°C");
             if (testSession.AverageTemperature.HasValue)
-                sb.AppendLine($"║ Průměrná:           {SafeFormat($"{testSession.AverageTemperature:F1}°C", 65)}║");
+                AppendReportRow(sb, L("Report.Label.AverageTemperature", "Průměrná"),
+                    $"{testSession.AverageTemperature:F1}°C");
             sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
             sb.AppendLine();
         }
-        
+
         // Recommendations
-        sb.AppendLine("╔─ DOPORUČENÍ ───────────────────────────────────────────────────────────────────╗");
+        sb.AppendLine(L("Report.Terminal.Section.Recommendations",
+            "╔─ DOPORUČENÍ ───────────────────────────────────────────────────────────────────╗"));
         sb.AppendLine($"║ {SafeFormat(GetRecommendation(testSession), 76)}║");
         sb.AppendLine("╚──────────────────────────────────────────────────────────────────────────────────╝");
         sb.AppendLine();
-        
+
         // Footer
-        sb.AppendLine($"Vygenerováno: {DateTime.Now:yyyy-MM-dd HH:mm:ss} (ID testu: {testSession.SessionId})");
-        
+        sb.AppendLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            L("Report.Terminal.Generated", "Vygenerováno: {0:yyyy-MM-dd HH:mm:ss} (ID testu: {1})"),
+            DateTime.Now, testSession.SessionId));
+
         return sb.ToString();
     }
+
+    private static void AppendReportRow(StringBuilder sb, string label, string value) =>
+        sb.AppendLine($"║ {label,-20}{SafeFormat(value, 65)}║");
 
     /// <summary>
     /// Gets health assessment based on test results.
     /// </summary>
     private string GetHealthAssessment(TestSession testSession) => testSession.Score switch
     {
-        >= 95 => "✅ VYNIKAJÍCÍ: Disk funguje dokonale bez chyb.",
-        >= 90 => "✅ VELMI DOBRÝ: Disk funguje dobře s minimálními problémy.",
-        >= 80 => "✅ DOBRÝ: Disk je zdravý s malými variacemi výkonu.",
-        >= 70 => "⚠️ PŘIJATELNÝ: Zjištěny některé problémy, monitorujte.",
-        >= 60 => "❌ ŠPATNÝ: Zjištěny vážné problémy. Nedoporučuje se.",
-        _ => "❌ KRITICKÝ: Disk má kritické problémy. Okamžitá výměna."
+        >= 95 => L("Report.Health.Excellent", "✅ VYNIKAJÍCÍ: Disk funguje dokonale bez chyb."),
+        >= 90 => L("Report.Health.VeryGood", "✅ VELMI DOBRÝ: Disk funguje dobře s minimálními problémy."),
+        >= 80 => L("Report.Health.Good", "✅ DOBRÝ: Disk je zdravý s malými variacemi výkonu."),
+        >= 70 => L("Report.Health.Acceptable", "⚠️ PŘIJATELNÝ: Zjištěny některé problémy, monitorujte."),
+        >= 60 => L("Report.Health.Poor", "❌ ŠPATNÝ: Zjištěny vážné problémy. Nedoporučuje se."),
+        _ => L("Report.Health.Critical", "❌ KRITICKÝ: Disk má kritické problémy. Okamžitá výměna.")
     };
 
     /// <summary>
@@ -272,21 +307,21 @@ public class ReportGenerationService
     private string GetRecommendation(TestSession testSession)
     {
         if (testSession.Result == TestResult.Fail)
-            return "❌ NEPROŠEL TESTEM - NEPOUŽÍVEJTE PRO KRITICKÁ DATA!";
-        
+            return L("Report.Recommendation.Fail", "❌ NEPROŠEL TESTEM - NEPOUŽÍVEJTE PRO KRITICKÁ DATA!");
+
         if (testSession.Errors.Count > 10 || testSession.VerificationErrors > 5)
-            return "⚠️ Vysoce chybové - pouze pro nekritické použití.";
-        
+            return L("Report.Recommendation.HighErrors", "⚠️ Vysoce chybové - pouze pro nekritické použití.");
+
         if (testSession.Score >= 90)
-            return "✅ Výborný stav - doporučeno pro všechny účely.";
-        
+            return L("Report.Recommendation.Excellent", "✅ Výborný stav - doporučeno pro všechny účely.");
+
         if (testSession.Score >= 70)
-            return "✅ Dobrý stav - vhodný pro běžné použití.";
-        
+            return L("Report.Recommendation.Good", "✅ Dobrý stav - vhodný pro běžné použití.");
+
         if (testSession.Score >= 50)
-            return "⚠️ Slabší výkon - vhodný pro méně náročné úlohy.";
-        
-        return "❌ Špatný stav - vyžaduje pozornost.";
+            return L("Report.Recommendation.Fair", "⚠️ Slabší výkon - vhodný pro méně náročné úlohy.");
+
+        return L("Report.Recommendation.Poor", "❌ Špatný stav - vyžaduje pozornost.");
     }
 
     /// <summary>

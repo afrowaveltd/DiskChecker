@@ -78,24 +78,23 @@ public partial class MainWindowViewModel : ViewModelBase
     
     private void RefreshAvailableLanguages()
     {
+        var selectedCode = _currentLanguageItem?.Code ?? _currentLanguage;
         AvailableLanguages.Clear();
-        foreach (var loc in _localeService.GetAvailableLocales())
-        {
-            var flag = loc switch
-            {
-                "cs" => "🇨🇿",
-                "en" => "🇬🇧",
-                "de" => "🇩🇪",
-                _ => "🌐"
-            };
-            var name = _localeService.Get($"Language.{loc}");
-            if (name.StartsWith("[[", StringComparison.Ordinal)) name = loc; // fallback if key missing
-            AvailableLanguages.Add(new LanguageItem { Code = loc, Name = name, Flag = flag });
-        }
+        foreach (var language in _localeService.GetAvailableLanguages())
+            AvailableLanguages.Add(LanguageItem.From(language));
         if (AvailableLanguages.Count == 0)
         {
             AvailableLanguages.Add(new LanguageItem { Code = "cs", Name = "Čeština", Flag = "🇨🇿" });
             AvailableLanguages.Add(new LanguageItem { Code = "en", Name = "English", Flag = "🇬🇧" });
+        }
+
+        // Keep the selected item pointing at the refreshed instance without re-saving.
+        var selected = AvailableLanguages.FirstOrDefault(item =>
+            string.Equals(item.Code, selectedCode, StringComparison.OrdinalIgnoreCase));
+        if (selected != null)
+        {
+            _currentLanguageItem = selected;
+            OnPropertyChanged(nameof(CurrentLanguageItem));
         }
     }
     
@@ -122,13 +121,7 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         get
         {
-            return _currentLanguageItem?.Flag ?? (_currentLanguage switch
-            {
-                "cs" => "🇨🇿",
-                "en" => "🇬🇧",
-                "de" => "🇩🇪",
-                _ => "🌐"
-            });
+            return _currentLanguageItem?.Flag ?? LanguageItem.FlagFor(_currentLanguage);
         }
     }
     
@@ -331,7 +324,7 @@ public partial class MainWindowViewModel : ViewModelBase
         catch (Exception ex)
         {
             Debug.WriteLine($"Error loading system info: {ex.Message}");
-            OsName = "Neznámý OS";
+            OsName = L.Get("Main.UnknownOs");
             KernelVersion = "";
             CpuInfo = "N/A";
             RamInfo = "N/A";
@@ -430,11 +423,13 @@ public partial class MainWindowViewModel : ViewModelBase
             using var process = Process.Start(psi);
             if (process == null) return null;
             
-            // Read output and wait for exit in parallel to avoid deadlock
+            // Read stdout and stderr concurrently with process exit to avoid pipe deadlock.
             var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
             
             var output = await outputTask;
+            _ = await errorTask;
             
             return output;
         }
@@ -736,52 +731,52 @@ public partial class MainWindowViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void NavigateToCertificateBrowser() => NavigateSafely<CertificateBrowserViewModel>("Naviguji na prohlížeč certifikátů...");
+    private void NavigateToCertificateBrowser() => NavigateSafely<CertificateBrowserViewModel>(L.Get("Main.Navigating.CertificateBrowser"));
 
     [RelayCommand]
-    private void NavigateToBackup() => NavigateSafely<BackupViewModel>("Naviguji na zálohování...");
+    private void NavigateToBackup() => NavigateSafely<BackupViewModel>(L.Get("Main.Navigating.Backup"));
 
     [RelayCommand]
-    private void NavigateToRestore() => NavigateSafely<RestoreViewModel>("Naviguji na obnovu záloh...");
+    private void NavigateToRestore() => NavigateSafely<RestoreViewModel>(L.Get("Main.Navigating.Restore"));
 
     [RelayCommand]
-    private void NavigateToDiskSelection() => NavigateSafely<DiskSelectionViewModel>("Naviguji na výběr disků...");
+    private void NavigateToDiskSelection() => NavigateSafely<DiskSelectionViewModel>(L.Get("Main.Navigating.DiskSelection"));
 
     [RelayCommand]
-    private void NavigateToDiskCards() => NavigateSafely<DiskCardsViewModel>("Naviguji na karty disků...");
+    private void NavigateToDiskCards() => NavigateSafely<DiskCardsViewModel>(L.Get("Main.Navigating.DiskCards"));
 
     [RelayCommand]
-    private void NavigateToSurfaceTest() => NavigateSafely<SurfaceTestViewModel>("Naviguji na test povrchu...");
+    private void NavigateToSurfaceTest() => NavigateSafely<SurfaceTestViewModel>(L.Get("Main.Navigating.SurfaceTest"));
 
     [RelayCommand]
-    private void NavigateToSmartCheck() => NavigateSafely<SmartCheckViewModel>("Naviguji na SMART kontrolu...");
+    private void NavigateToSmartCheck() => NavigateSafely<SmartCheckViewModel>(L.Get("Main.Navigating.SmartCheck"));
 
     [RelayCommand]
-    private void NavigateToSeekTest() => NavigateSafely<SeekTestViewModel>("Naviguji na seek test...");
+    private void NavigateToSeekTest() => NavigateSafely<SeekTestViewModel>(L.Get("Main.Navigating.SeekTest"));
 
     [RelayCommand]
-    private void NavigateToAbsoluteDestructiveTest() => NavigateSafely<AbsoluteDestructiveTestViewModel>("Naviguji na absolutní destruktivní test...");
+    private void NavigateToAbsoluteDestructiveTest() => NavigateSafely<AbsoluteDestructiveTestViewModel>(L.Get("Main.Navigating.AbsoluteDestructiveTest"));
 
     [RelayCommand]
-    private void NavigateToSafeDestructiveTest() => NavigateSafely<SafeDestructiveTestViewModel>("Naviguji na bezpečný destruktivní test...");
+    private void NavigateToSafeDestructiveTest() => NavigateSafely<SafeDestructiveTestViewModel>(L.Get("Main.Navigating.SafeDestructiveTest"));
 
     [RelayCommand]
-    private void NavigateToAnalysis() => NavigateSafely<AnalysisViewModel>("Naviguji na analýzu...");
+    private void NavigateToAnalysis() => NavigateSafely<AnalysisViewModel>(L.Get("Main.Navigating.Analysis"));
 
     [RelayCommand]
-    private void NavigateToDiskComparison() => NavigateSafely<DiskComparisonViewModel>("Naviguji na porovnání disků...");
+    private void NavigateToDiskComparison() => NavigateSafely<DiskComparisonViewModel>(L.Get("Main.Navigating.DiskComparison"));
 
     [RelayCommand]
-    private void NavigateToReport() => NavigateSafely<ReportViewModel>("Naviguji na report...");
+    private void NavigateToReport() => NavigateSafely<ReportViewModel>(L.Get("Main.Navigating.Report"));
 
     [RelayCommand]
-    private void NavigateToHistory() => NavigateSafely<HistoryViewModel>("Naviguji na historii...");
+    private void NavigateToHistory() => NavigateSafely<HistoryViewModel>(L.Get("Main.Navigating.History"));
 
     [RelayCommand]
-    private void NavigateToSettings() => NavigateSafely<SettingsViewModel>("Naviguji na nastavení...");
+    private void NavigateToSettings() => NavigateSafely<SettingsViewModel>(L.Get("Main.Navigating.Settings"));
 
     [RelayCommand]
-    private void NavigateToExportImport() => NavigateSafely<ExportImportViewModel>("Naviguji na export/import dat...");
+    private void NavigateToExportImport() => NavigateSafely<ExportImportViewModel>(L.Get("Main.Navigating.ExportImport"));
 
     private void OnNavigated(object? sender, AppNavigationEventArgs e)
     {
@@ -820,6 +815,17 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private void OnCurrentContentPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == "StatusMessage" && sender is { } source)
+        {
+            if (source.GetType().GetProperty("StatusMessage")?.GetValue(source) is string message &&
+                !string.IsNullOrWhiteSpace(message) &&
+                !string.Equals(StatusMessage, message, StringComparison.Ordinal))
+            {
+                StatusMessage = message;
+            }
+            return;
+        }
+
         if (e.PropertyName is nameof(SurfaceTestViewModel.IsTesting)
             or nameof(SeekTestViewModel.IsTesting)
             or nameof(AbsoluteDestructiveTestViewModel.IsTesting)

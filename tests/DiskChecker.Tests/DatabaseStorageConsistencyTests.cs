@@ -80,16 +80,18 @@ public class DatabaseStorageConsistencyTests
         Directory.CreateDirectory(folder);
         try
         {
-            var settings = new SettingsService(folder);
+            var secrets = new TestSecretProtector();
+            var settings = new SettingsService(folder, secrets);
             await settings.SetDatabaseStorageSettingsAsync(new DatabaseStorageSettings
             {
                 Provider = DatabaseProviderKind.PostgreSql,
                 ConnectionString = "Host=localhost;Database=testdb;Username=test;Password=dummy"
             });
 
-            var reopened = await new SettingsService(folder).GetDatabaseStorageSettingsAsync();
+            var reopened = await new SettingsService(folder, secrets).GetDatabaseStorageSettingsAsync();
             Assert.Equal(DatabaseProviderKind.PostgreSql, reopened.Provider);
             Assert.Contains("Database=testdb", reopened.ConnectionString!);
+            Assert.Contains("Password=dummy", reopened.ConnectionString!);
         }
         finally
         {

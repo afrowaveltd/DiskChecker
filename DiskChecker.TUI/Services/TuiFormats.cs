@@ -103,15 +103,7 @@ public static class TuiFormats
     public static string Number(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>Grade letter from a 0-100 score using the shared thresholds.</summary>
-    public static string GradeFromScore(double score) => score switch
-    {
-        >= 90 => "A",
-        >= 80 => "B",
-        >= 70 => "C",
-        >= 55 => "D",
-        >= 40 => "E",
-        _ => "F",
-    };
+    public static string GradeFromScore(double score) => DiskChecker.Core.Scoring.ScoreGradeBands.FromScore(score);
 
     /// <summary>Healthy / warning / critical classification used by the dashboard.</summary>
     public static string HealthStatus(string? grade) => grade?.Trim().ToUpperInvariant() switch

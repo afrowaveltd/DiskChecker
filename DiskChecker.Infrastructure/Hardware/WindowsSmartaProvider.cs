@@ -20,7 +20,10 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
     public bool LastOperationWasPermissionDenied { get; private set; }
     private readonly ILogger<WindowsSmartaProvider>? _logger;
     private readonly ConcurrentDictionary<string, (SmartaData Data, DateTime Timestamp)> _smartCache = new();
+    private readonly ConcurrentDictionary<string, (string Output, DateTime Timestamp)> _jsonCache = new();
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _deviceLocks = new();
     private TimeSpan _cacheTtl = TimeSpan.FromMinutes(2); // Short TTL to detect disk swaps quickly
+    private TimeSpan _probeTimeout = TimeSpan.FromSeconds(15);
     private long _cacheHits;
     private long _cacheMisses;
 
@@ -63,6 +66,12 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
         return Task.CompletedTask;
     }
 
+    public Task SetProbeTimeoutSecondsAsync(int seconds, CancellationToken cancellationToken = default)
+    {
+        _probeTimeout = TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 600));
+        return Task.CompletedTask;
+    }
+
     // Sentinel value for "SMART not available" — cached so we don't retry every call
     private static readonly SmartaData NoSmartSentinel = new()
     {
@@ -79,38 +88,42 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
             _logger.LogInformation("Getting SMART data for device: {DevicePath}", devicePath);
         }
 
-        // Check cache first
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Check cache first. Negative entries expire quickly so a transient
+        // USB bridge timeout does not hide SMART until restart.
         var cacheKey = NormalizeDeviceKey(devicePath);
-        if (_smartCache.TryGetValue(cacheKey, out var cached) && (DateTime.UtcNow - cached.Timestamp) < _cacheTtl)
+        if (_smartCache.TryGetValue(cacheKey, out var cached))
         {
-            Interlocked.Increment(ref _cacheHits);
-            // If cached result is the "no SMART" sentinel, return null (SMART unavailable)
-            if (ReferenceEquals(cached.Data, NoSmartSentinel))
-                return null;
-            cached.Data.IsFromCache = true;
-            cached.Data.RetrievedAtUtc = cached.Timestamp;
-            return cached.Data;
+            var cachedIsNoSmart = ReferenceEquals(cached.Data, NoSmartSentinel);
+            var ttl = cachedIsNoSmart ? TimeSpan.FromSeconds(30) : _cacheTtl;
+            if ((DateTime.UtcNow - cached.Timestamp) < ttl)
+            {
+                Interlocked.Increment(ref _cacheHits);
+                if (cachedIsNoSmart)
+                    return null;
+                cached.Data.IsFromCache = true;
+                cached.Data.RetrievedAtUtc = cached.Timestamp;
+                return cached.Data;
+            }
         }
 
         Interlocked.Increment(ref _cacheMisses);
 
         // Use smartctl to get SMART data
         var result = await ExecuteSmartctlForSmartDataAsync(devicePath, cancellationToken);
-        
+
         if (result != null)
         {
-            // Cache the result
             result.IsFromCache = false;
             result.RetrievedAtUtc = DateTime.UtcNow;
             _smartCache[cacheKey] = (result, DateTime.UtcNow);
         }
-        else
+        else if (!cancellationToken.IsCancellationRequested && !LastOperationWasPermissionDenied)
         {
-            // Cache the "no SMART" result so we don't retry on every call.
-            // Use a moderate TTL for negative caching to avoid repeated
-            // smartctl invocations that hang on unresponsive devices,
-            // but short enough to detect disk swaps on the same /dev/sdX path.
-            _smartCache[cacheKey] = (NoSmartSentinel, DateTime.UtcNow.AddMinutes(2));
+            // Short negative cache for devices without SMART support. Never
+            // cache cancellations or permission failures.
+            _smartCache[cacheKey] = (NoSmartSentinel, DateTime.UtcNow);
         }
 
         return result;
@@ -137,7 +150,7 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
 
     public async Task<List<SmartaAttributeItem>> GetSmartAttributesAsync(string devicePath, CancellationToken cancellationToken = default)
     {
-        var execution = await ExecuteSmartctlCommandAsync(devicePath, "-j -a", cancellationToken);
+        var execution = await ExecuteSmartctlJsonCachedAsync(devicePath, cancellationToken);
         if (execution == null || string.IsNullOrWhiteSpace(execution.Value.Output))
         {
             if (_logger != null && _logger.IsEnabled(LogLevel.Warning))
@@ -294,8 +307,7 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
 
     public async Task<SmartaSelfTestStatus> GetSelfTestStatusAsync(string devicePath, CancellationToken cancellationToken = default)
     {
-        
-        var execution = await ExecuteSmartctlCommandAsync(devicePath, "-j -a", cancellationToken);
+        var execution = await ExecuteSmartctlJsonCachedAsync(devicePath, cancellationToken);
         if (execution == null || string.IsNullOrWhiteSpace(execution.Value.Output))
         {
             return SmartaSelfTestStatus.Unknown;
@@ -308,13 +320,26 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
 
     public async Task<List<SmartaSelfTestEntry>> GetSelfTestLogAsync(string devicePath, CancellationToken cancellationToken = default)
     {
-        var execution = await ExecuteSmartctlCommandAsync(devicePath, "-j -a", cancellationToken);
+        var execution = await ExecuteSmartctlJsonCachedAsync(devicePath, cancellationToken);
         if (execution == null || string.IsNullOrWhiteSpace(execution.Value.Output))
         {
             return new List<SmartaSelfTestEntry>();
         }
 
         return SmartctlJsonParser.ParseSelfTestLog(execution.Value.Output).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetRawSmartctlOutputAsync(string devicePath, CancellationToken cancellationToken = default)
+    {
+        var execution = await ExecuteSmartctlCommandAsync(devicePath, "-a", cancellationToken);
+        if (execution == null)
+            return null;
+        var output = execution.Value.Output ?? string.Empty;
+        var error = execution.Value.Error ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(error) && !error.Contains("smartctl", StringComparison.OrdinalIgnoreCase))
+            output += "\n\n--- Errors ---\n" + error;
+        return output;
     }
 
     public Task<List<SmartaMaintenanceAction>> GetSupportedMaintenanceActionsAsync(string devicePath, CancellationToken cancellationToken = default)
@@ -335,9 +360,14 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
         // Check if we already have a cached "no SMART" sentinel
         if (_smartCache.TryGetValue(cacheKey, out var cached))
         {
-            if (ReferenceEquals(cached.Data, NoSmartSentinel))
-                return false;
-            return true;
+            var cachedIsNoSmart = ReferenceEquals(cached.Data, NoSmartSentinel);
+            var ttl = cachedIsNoSmart ? TimeSpan.FromSeconds(30) : _cacheTtl;
+            if ((DateTime.UtcNow - cached.Timestamp) < ttl)
+            {
+                if (cachedIsNoSmart)
+                    return false;
+                return true;
+            }
         }
 
         // Not in cache — use a lightweight probe first to avoid the 15s timeout
@@ -347,7 +377,7 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
         if (supportsSmart == false)
         {
             // Cache the "no SMART" result so we don't retry.
-            _smartCache[cacheKey] = (NoSmartSentinel, DateTime.UtcNow.AddMinutes(2));
+            _smartCache[cacheKey] = (NoSmartSentinel, DateTime.UtcNow);
             return false;
         }
         
@@ -499,6 +529,7 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
     public Task ClearSmartCacheAsync(CancellationToken cancellationToken = default)
     {
         _smartCache.Clear();
+        _jsonCache.Clear();
         return Task.CompletedTask;
     }
 
@@ -506,6 +537,7 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
     {
         var key = NormalizeDeviceKey(devicePath);
         _smartCache.TryRemove(key, out _);
+        _jsonCache.TryRemove(key, out _);
         return Task.CompletedTask;
     }
 
@@ -721,6 +753,32 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
 
     private async Task<(int ExitCode, string Output, string Error)?> ExecuteSmartctlCommandAsync(string devicePath, string arguments, CancellationToken cancellationToken)
     {
+        var key = NormalizeDeviceKey(devicePath);
+        var gate = _deviceLocks.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            var result = await ExecuteSmartctlCommandCoreAsync(devicePath, arguments, cancellationToken);
+            if (arguments == "-j -a" && result is { } value && !string.IsNullOrWhiteSpace(value.Output))
+                _jsonCache[key] = (value.Output, DateTime.UtcNow);
+            return result;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<(int ExitCode, string Output, string Error)?> ExecuteSmartctlJsonCachedAsync(string devicePath, CancellationToken cancellationToken)
+    {
+        var key = NormalizeDeviceKey(devicePath);
+        if (_jsonCache.TryGetValue(key, out var cached) && (DateTime.UtcNow - cached.Timestamp) < _cacheTtl)
+            return (0, cached.Output, string.Empty);
+        return await ExecuteSmartctlCommandAsync(devicePath, "-j -a", cancellationToken);
+    }
+
+    private async Task<(int ExitCode, string Output, string Error)?> ExecuteSmartctlCommandCoreAsync(string devicePath, string arguments, CancellationToken cancellationToken)
+    {
         try
         {
             // Find smartctl path
@@ -771,7 +829,9 @@ public class WindowsSmartaProvider : ISmartaProvider, IAdvancedSmartaProvider
                 
                 // Use a shorter timeout for retries
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutCts.CancelAfter(TimeSpan.FromSeconds(probeIndex == 0 ? 15 : 8));
+                timeoutCts.CancelAfter(probeIndex == 0
+                    ? _probeTimeout
+                    : TimeSpan.FromSeconds(Math.Min(8, _probeTimeout.TotalSeconds)));
                 
                 try
                 {

@@ -191,8 +191,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
     // ── Sanitization chart properties ──
     [ObservableProperty] private string _sanitizeChartTitle = "Sanitizace"; // Will be set from locale in constructor
-    [ObservableProperty] private string _sanitizeDataWritten = "Zapsáno: 0 / 0 GB";
-    [ObservableProperty] private string _sanitizeDataRead = "Přečteno: 0 / 0 GB";
+    [ObservableProperty] private string _sanitizeDataWritten = string.Empty;
+    [ObservableProperty] private string _sanitizeDataRead = string.Empty;
     [ObservableProperty] private double _sanitizeProgressPercent;
     [ObservableProperty] private bool _isSanitizePass2; // true when second pass is running
 
@@ -465,7 +465,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                     IsSmartAvailable = true;
                     ShowManualProfileSelector = false;
                     _smartBaseline = smarta;
-                    SmartBaselineSummary = FormatSmartSummary(smarta, "Výchozí");
+                    SmartBaselineSummary = FormatSmartSummary(smarta, L.Get("AbsoluteTest.SmartDefaultSummary"));
                     SetLocalizedStatus("DestructiveTest.Status.SmartAvailable", smarta.DeviceModel);
                 }
                 else
@@ -615,18 +615,19 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
         try
         {
-            // Start power management session
-            try
+            // Start power management session (non-fatal; failures are explained to the user)
+            var powerStart = await DiskChecker.Core.Services.PowerSessionGuard.TryStartAsync(
+                _powerManagementService, _testCancellation.Token);
+            _powerSession = powerStart.Session;
+            if (!string.IsNullOrWhiteSpace(powerStart.WarningMessage))
             {
-                _powerSession = await _powerManagementService.BeginTestSessionAsync(_testCancellation.Token);
-                SetLocalizedStatus("DestructiveTest.Status.PowerActive");
+                var warningText = string.Format(L.Get("DestructiveTest.PowerManagementFailed"), powerStart.WarningMessage);
+                SetLocalizedStatus("DestructiveTest.PowerManagementFailed", powerStart.WarningMessage);
+                await _dialogService.ShowWarningAsync(L.Get("DestructiveTest.PowerManagementWarning"), warningText);
             }
-            catch (Exception ex)
+            else
             {
-                // Non-critical — test can continue without power management
-                await _dialogService.ShowWarningAsync(L.Get("Common.Warning"), 
-                    string.Format(L.Get("DestructiveTest.PowerManagementFailed"), ex.Message) + "\n\n" +
-                    L.Get("DestructiveTest.PowerManagementWarning"));
+                SetLocalizedStatus("DestructiveTest.Status.PowerActive");
             }
 
             await ReloadChartAppearanceAsync();
@@ -640,29 +641,22 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         }
         catch (Exception ex)
         {
-            TryRecoveryUpdate(j => j.RecordFailure(ex.Message));
+            var errorDetail = DiskChecker.Core.Services.PowerSessionGuard.Describe(ex);
+            TryRecoveryUpdate(j => j.RecordFailure(errorDetail));
             WasAborted = true;
-            SetLocalizedStatus("DestructiveTest.Error", ex.Message);
-            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.TestFailedWith"), ex.Message));
+            SetLocalizedStatus("DestructiveTest.Error", errorDetail);
+            await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.TestFailedWith"), errorDetail));
         }
         finally
         {
-            // Restore power settings
+            // Restore power settings (never throw; report restore failure as a visible warning).
             if (_powerSession != null)
             {
-                try
+                var powerRestoreWarning = await DiskChecker.Core.Services.PowerSessionGuard.TryStopAsync(_powerSession);
+                _powerSession = null;
+                if (!string.IsNullOrWhiteSpace(powerRestoreWarning))
                 {
-                    await _powerSession.RestoreAsync();
-                    _powerSession.Dispose();
-                    _powerSession = null;
-                    // A successful power restore must not replace the final
-                    // disk result or a later SMTP/PDF delivery warning.
-                }
-                catch (Exception ex)
-                {
-                    // Preserve an existing completion/notification message,
-                    // but still report the independent power restore failure.
-                    var powerWarning = L.Get("DestructiveTest.Status.PowerRestoreError", ex.Message);
+                    var powerWarning = L.Get("DestructiveTest.Status.PowerRestoreError", powerRestoreWarning);
                     StatusMessage = string.IsNullOrWhiteSpace(StatusMessage)
                         ? powerWarning : StatusMessage + Environment.NewLine + powerWarning;
                 }
@@ -894,7 +888,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private async Task RunAllPhasesAsync(CancellationToken ct)
     {
         // Phase 0: Preparation
-        await RunPhaseAsync(0, "Příprava", async () =>
+        await RunPhaseAsync(0, L.Get("DestructiveTest.Phase.Prep"), async () =>
         {
             ct.ThrowIfCancellationRequested();
             SetPhaseLocalized(0, TestPhaseStatus.Running, "DestructiveTest.Phase.ReadingSmart");
@@ -910,8 +904,8 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
 
             SmartBaselineSummary = _smartBaseline != null
-                ? FormatSmartSummary(_smartBaseline, "Výchozí před testem")
-                : "SMART nedostupný";
+                ? FormatSmartSummary(_smartBaseline, L.Get("AbsoluteTest.SmartBaselineBefore"))
+                : L.Get("AbsoluteTest.SmartUnavailable");
 
             // Capture initial temperature
             var temp = _smartBaseline?.Temperature ?? await ReadTemperatureAsync(ct);
@@ -930,8 +924,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             {
                 var cont = await _dialogService.ShowConfirmationAsync(
                     L.Get("DestructiveTest.SsdDetected"),
-                    "Disk byl detekován jako SSD. Seek testy na SSD nemají diagnostickou hodnotu " +
-                    "(absence mechanických hlav).\n\nChcete přesto pokračovat?");
+                    L.Get("AbsoluteTest.SsdWarningBody"));
                 if (!cont) throw new OperationCanceledException();
             }
 
@@ -1023,7 +1016,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         }
                     });
                 }),
-                ct), ct);
+                ct, ConfirmedSanitizationTarget()), ct);
 
             SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize1Result);
@@ -1143,7 +1136,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                         }
                     });
                 }),
-                ct), ct);
+                ct, ConfirmedSanitizationTarget()), ct);
 
             SetActiveSanitizePhase(0, false);
             counters.ObserveResult(_sanitize2Result);
@@ -1195,7 +1188,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             certificatePersisted = await SaveTestSessionAsync();
 
             SetPhase(6, TestPhaseStatus.Completed, certificatePersisted
-                ? "Hotovo — certifikát uložen"
+                ? L.Get("AbsoluteTest.CompletedCertSaved")
                 : _saveFailure ?? L.Get("Notification.CertificateNotSaved"));
             IsCompleted = true;
             HasResults = true;
@@ -1211,7 +1204,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
         // Phase 7: optional preparation, ONLY after test results and certificate
         // have been persisted. Never silently recreate partitions after a test.
-        await RunPhaseAsync(7, "Příprava disku", async () =>
+        await RunPhaseAsync(7, L.Get("Surface.DiskPreparationTitle"), async () =>
         {
             if (!certificatePersisted || SelectedDrive == null)
             {
@@ -1224,7 +1217,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 var prepared = await PostTestPartitionPreparation.OfferAsync(
                     _dialogService, _sanitizationService,
                     SelectedDrive.Path, SelectedDrive.Name, ct,
-                    VerifyConfirmedTargetAsync);
+                    VerifyConfirmedTargetAsync, ConfirmedSanitizationTarget());
 
                 if (prepared == null)
                 {
@@ -1233,14 +1226,14 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
                 else if (prepared.Success)
                 {
                     SetPhase(7, TestPhaseStatus.Completed,
-                        $"Vytvořen oddíl GPT / {prepared.FileSystem}, název SCCM.");
+                        L.Get("AbsoluteTest.PartitionCreated", prepared.FileSystem ?? string.Empty));
                 }
                 else
                 {
                     SetPhase(7, TestPhaseStatus.Failed,
-                        prepared.ErrorMessage ?? "Vytvoření oddílu selhalo.");
-                    await _dialogService.ShowWarningAsync("Příprava disku",
-                        prepared.ErrorMessage ?? "Nepodařilo se vytvořit souborový systém.");
+                        prepared.ErrorMessage ?? L.Get("AbsoluteTest.PartitionCreateFailed"));
+                    await _dialogService.ShowWarningAsync(L.Get("Surface.DiskPreparationTitle"),
+                        prepared.ErrorMessage ?? L.Get("AbsoluteTest.FileSystemCreateFailed"));
                 }
             }
             catch (OperationCanceledException)
@@ -1251,7 +1244,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             {
                 // Certificate is durable; optional formatting must not invalidate it.
                 SetPhase(7, TestPhaseStatus.Failed, ex.Message);
-                await _dialogService.ShowWarningAsync("Příprava disku", ex.Message);
+                await _dialogService.ShowWarningAsync(L.Get("Surface.DiskPreparationTitle"), ex.Message);
             }
         }, ct);
 
@@ -1526,6 +1519,13 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     // ──────────────────────────────────────────────
     //  SMART helpers
     // ──────────────────────────────────────────────
+
+    private DiskChecker.Core.Models.SanitizationTargetIdentity? ConfirmedSanitizationTarget() =>
+        _confirmedTarget is { } target
+            ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
+                target.Path, target.Capacity, target.Serial, target.SerialFromSmart, target.OsSerial,
+                target.UseEliminationIdentity)
+            : null;
 
     private async Task<SmartaData?> CaptureSmartAsync(CancellationToken ct)
     {
@@ -1838,7 +1838,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
     private async Task BuildCertificateAsync()
     {
         IsGeneratingCertificate = true;
-        CertificateProgressText = "Připravuji data certifikátu...";
+        CertificateProgressText = L.Get("AbsoluteTest.CertificatePreparing");
 
         // No database access until the terminal measurement is frozen.
         // Foreign keys are assigned only after the actual session commit.
@@ -1866,7 +1866,7 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
         var capturedSanitizePass2Write = _sanitizePass2WritePoints.ToList();
         var capturedSanitizePass2Read = _sanitizePass2ReadPoints.ToList();
 
-        CertificateProgressText = "Počítám metriky a známky...";
+        CertificateProgressText = L.Get("AbsoluteTest.CertificateCalculating");
 
         // Run heavy computations on background thread to keep UI responsive
         var cert = await Task.Run(() =>
@@ -2151,103 +2151,16 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
 
     private double CalculateScore()
     {
-        double score = 100;
-
-        // Errors
-        var totalErrors = (_sanitize1Result?.ErrorsDetected ?? 0) + (_sanitize2Result?.ErrorsDetected ?? 0);
-        score -= totalErrors * 5;
-
-        // Write speed degradation
-        if (_sanitize1Result != null && _sanitize2Result != null &&
-            _sanitize1Result.WriteSpeedMBps > 0 && _sanitize2Result.WriteSpeedMBps > 0)
-        {
-            var writeDegradation = (1 - _sanitize2Result.WriteSpeedMBps / _sanitize1Result.WriteSpeedMBps) * 100;
-            if (writeDegradation > 5) score -= (writeDegradation - 5) * 2;
-        }
-
-        // Seek consistency (reliability-focused, not absolute speed)
-        var allSeekSamples = new List<SeekLatencySample>();
-        if (_seekFullStrokeResult?.Samples != null) allSeekSamples.AddRange(_seekFullStrokeResult.Samples.Where(s => !s.HasError && s.LatencyMs > 0));
-        if (_seekRandomResult?.Samples != null) allSeekSamples.AddRange(_seekRandomResult.Samples.Where(s => !s.HasError && s.LatencyMs > 0));
-        if (_seekSkipResult?.Samples != null) allSeekSamples.AddRange(_seekSkipResult.Samples.Where(s => !s.HasError && s.LatencyMs > 0));
-
-        if (allSeekSamples.Count > 0)
-        {
-            var latencies = allSeekSamples.Select(s => s.LatencyMs).ToList();
-            var avgLatency = latencies.Average();
-            var stdDev = Math.Sqrt(latencies.Average(l => Math.Pow(l - avgLatency, 2)));
-
-            // 1. Error rate across all seek tests
-            var totalSeekErrors = (_seekFullStrokeResult?.ErrorCount ?? 0) + (_seekRandomResult?.ErrorCount ?? 0) + (_seekSkipResult?.ErrorCount ?? 0);
-            var totalSeekCount = (_seekFullStrokeResult?.SeekCount ?? 0) + (_seekRandomResult?.SeekCount ?? 0) + (_seekSkipResult?.SeekCount ?? 0);
-            if (totalSeekCount > 0)
-            {
-                var errorRate = (double)totalSeekErrors / totalSeekCount;
-                if (errorRate > 0.10) score -= 30;
-                else if (errorRate > 0.05) score -= 20;
-                else if (errorRate > 0.02) score -= 10;
-                else if (errorRate > 0) score -= 3;
-            }
-
-            // 2. CV (coefficient of variation) - consistency metric
-            if (avgLatency > 0 && stdDev > 0)
-            {
-                var cv = stdDev / avgLatency;
-                if (cv > 0.50) score -= 25;
-                else if (cv > 0.30) score -= 15;
-                else if (cv > 0.20) score -= 8;
-                else if (cv > 0.10) score -= 2;
-            }
-
-            // 3. Outlier rate (samples > avg + 2*stdDev)
-            if (stdDev > 0)
-            {
-                var outlierThreshold = avgLatency + 2 * stdDev;
-                var outlierCount = latencies.Count(l => l > outlierThreshold);
-                var outlierRate = (double)outlierCount / latencies.Count;
-                if (outlierRate > 0.10) score -= 15;
-                else if (outlierRate > 0.05) score -= 8;
-                else if (outlierRate > 0.02) score -= 3;
-            }
-
-            // 4. Absolute latency sanity check (only extreme cases)
-            if (avgLatency > 100) score -= 10;
-            else if (avgLatency > 60) score -= 3;
-        }
-
-        // SMART issues - existing critical counters must affect the certificate, not only deltas.
-        var smart = _smartFinal ?? _smartBaseline;
-        if (smart != null)
-        {
-            var realloc = smart.ReallocatedSectorCount ?? 0;
-            var pending = smart.PendingSectorCount ?? 0;
-            var uncorr = smart.UncorrectableErrorCount ?? 0;
-            var media = smart.MediaErrors ?? 0;
-
-            score -= Math.Min(40, realloc * 3.0);
-            score -= Math.Min(55, pending * 18.0);
-            score -= Math.Min(55, uncorr * 15.0);
-            score -= Math.Min(55, media * 15.0);
-
-            if (pending > 0 || uncorr > 0 || media > 0 || smart.IsFailing)
-                score = Math.Min(score, 34);
-            else if (realloc > 50)
-                score = Math.Min(score, 49);
-            else if (realloc > 0)
-                score = Math.Min(score, 79);
-        }
-
-        // Anomaly-based penalty (adaptive sampling)
+        // Anomaly-based penalty (adaptive sampling); the rest of the formula lives in Core
+        // so Avalonia, TUI and certificates grade identical inputs identically.
+        var anomalyPenalty = 0.0;
         var allAnomalies = (_samplerPass1?.GetAnomalies() ?? new List<SpeedAnomaly>())
             .Concat(_samplerPass2?.GetAnomalies() ?? new List<SpeedAnomaly>())
             .ToList();
         if (allAnomalies.Count > 0)
         {
             var anomalyService = new AnomalyAnalysisService();
-            var anomalyPenalty = anomalyService.ComputeAnomalyPenalty(allAnomalies);
-            score -= anomalyPenalty;
-
-            // Add anomaly report to notes
+            anomalyPenalty = anomalyService.ComputeAnomalyPenalty(allAnomalies);
             var anomalyReport = anomalyService.GenerateAnomalyReport(allAnomalies);
             if (!string.IsNullOrWhiteSpace(anomalyReport))
             {
@@ -2255,7 +2168,11 @@ public partial class AbsoluteDestructiveTestViewModel : ViewModelBase, INavigabl
             }
         }
 
-        return Math.Clamp(score, 0, 100);
+        var seeks = new[] { _seekFullStrokeResult, _seekRandomResult, _seekSkipResult }
+            .Where(result => result != null)
+            .Select(result => result!);
+        return DiskChecker.Core.Scoring.AbsoluteDestructiveScoring.CalculateScore(
+            _sanitize1Result, _sanitize2Result, seeks, _smartFinal ?? _smartBaseline, anomalyPenalty);
     }
 
     private string DetermineHealthStatus()

@@ -46,15 +46,15 @@ public partial class DiskCardDetailViewModel : ViewModelBase, INavigableViewMode
     private readonly HashSet<int> _selectedHistorySessionIds = new();
     private DiskCertificate? _latestCertificate;
     private bool _isLoading;
-    private string _statusMessage = "Detail karty disku";
+    private string _statusMessage = string.Empty;
 
     private string _notes = string.Empty;
     private string _wearAssessmentText = string.Empty;
-    private string _selectedSessionSmartSummary = "Vyberte test pro zobrazení SMART snapshotu.";
+    private string _selectedSessionSmartSummary = string.Empty;
     private string _selectedSessionSmartJson = string.Empty;
-    private string _selectedSessionDegradationSummary = "Porovnání degradace bude dostupné po výběru testu.";
-    private string _selectedSessionErrorSummary = "Vyberte test pro zobrazení detailu chyb.";
-    private string _selectedSessionDiagnosticSummary = "Vyberte test pro diagnostický rozbor průběhu výkonu.";
+    private string _selectedSessionDegradationSummary = string.Empty;
+    private string _selectedSessionErrorSummary = string.Empty;
+    private string _selectedSessionDiagnosticSummary = string.Empty;
     private string _selectedSessionDiagnosticHighlights = string.Empty;
     private PlotModel? _seekChartModel;
     private int _seekChartRequestGeneration;
@@ -78,6 +78,11 @@ public partial class DiskCardDetailViewModel : ViewModelBase, INavigableViewMode
         _certificateExportService = certificateExportService;
         _smartTrendService = smartTrendService;
         
+        _statusMessage = L.Get("DiskCardDetail.Status.Title");
+        _selectedSessionSmartSummary = L.Get("DiskCardDetail.Status.SelectTestForSmart");
+        _selectedSessionDegradationSummary = L.Get("DiskCardDetail.Status.DegradationCompare");
+        _selectedSessionErrorSummary = L.Get("DiskCardDetail.Status.SelectTestForErrors");
+        _selectedSessionDiagnosticSummary = L.Get("DiskCardDetail.Status.SelectTestForDiagnostics");
         TestSessions = new ObservableCollection<TestSession>();
         Certificates = new ObservableCollection<DiskCertificate>();
         CertificateSelections = new ObservableCollection<CertificateSelectionItem>();

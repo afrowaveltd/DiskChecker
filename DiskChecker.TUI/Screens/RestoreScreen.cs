@@ -1,8 +1,15 @@
+using DiskChecker.Application.Services;
+using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console;
 
 namespace DiskChecker.TUI.Screens;
+
+/// <summary>Restore destination: a regular file, or a detected physical disk with identity.</summary>
+internal sealed record RestoreTarget(string Path, CoreDriveInfo? Disk);
 
 /// <summary>
 /// Terminal restore screen: finds <c>DiskChecker_*Backup_*</c> folders with a manifest and
@@ -50,9 +57,14 @@ public sealed class RestoreScreen : ITuiScreen
             }
 
             choices.Add(new TuiChoice(ActionManual, context.L("Tui.Restore.Manual")));
+            choices.Add(new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")));
             choices.Add(new TuiChoice(TuiKeys.Back, context.L("Common.Back")));
 
             string? choice = context.Io.Choose(context.L("Tui.Restore.SelectBackup"), choices, pageSize: 12);
+            if (choice == TuiKeys.MainMenu)
+            {
+                return ScreenResult.Menu();
+            }
             if (choice is null || choice == TuiKeys.Back)
             {
                 return ScreenResult.Back();
@@ -85,11 +97,35 @@ public sealed class RestoreScreen : ITuiScreen
                 continue;
             }
 
-            string? target = await ChooseTargetAsync(context, selected, cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(target))
+            RestoreTarget? target = await ChooseTargetAsync(context, selected, cancellationToken).ConfigureAwait(false);
+            if (target is null)
             {
                 continue;
             }
+
+            if (target.Disk is { } targetDisk)
+            {
+                if (targetDisk.IsSystemDisk)
+                {
+                    context.Dialogs.Error(context.L("Restore.Title"), context.L("Tui.Restore.Error.SystemDisk"));
+                    continue;
+                }
+                if (targetDisk.TotalSize <= 0 || targetDisk.TotalSize < selected.TotalBytes)
+                {
+                    context.Dialogs.Error(
+                        context.L("Restore.Title"),
+                        context.L("Tui.Restore.Error.TargetTooSmall",
+                            TuiFormats.DecimalSize(targetDisk.TotalSize),
+                            TuiFormats.DecimalSize(selected.TotalBytes)));
+                    continue;
+                }
+            }
+
+            // Bind the confirmed restore to the disk identity shown before the confirmations;
+            // the service re-verifies it before and after writing to the physical device.
+            PhysicalTargetIdentity? identity = target.Disk is null
+                ? null
+                : PhysicalTargetIdentity.Capture(target.Disk);
 
             if (!ConfirmRestore(context, selected, target))
             {
@@ -97,7 +133,8 @@ public sealed class RestoreScreen : ITuiScreen
                 continue;
             }
 
-            await RunRestoreAsync(context, service, selected, target, cancellationToken).ConfigureAwait(false);
+            await RunRestoreAsync(context, service, selected, target, identity, cancellationToken)
+                .ConfigureAwait(false);
             context.Io.Pause();
         }
 
@@ -157,16 +194,17 @@ public sealed class RestoreScreen : ITuiScreen
         return Directory.Exists(path) ? TuiImageBackupService.ReadBackup(path) : null;
     }
 
-    private static async Task<string?> ChooseTargetAsync(
+    private static async Task<RestoreTarget?> ChooseTargetAsync(
         TuiContext context,
         TuiDiscoveredBackup backup,
         CancellationToken cancellationToken)
     {
         var choices = new List<TuiChoice>();
+        IReadOnlyList<CoreDriveInfo> drives = Array.Empty<CoreDriveInfo>();
 
         try
         {
-            var drives = await context.DiskCache.GetDrivesAsync().ConfigureAwait(false);
+            drives = await context.DiskCache.GetDrivesAsync().ConfigureAwait(false);
             foreach (var drive in drives.Where(IsRestorableTarget))
             {
                 choices.Add(new TuiChoice(
@@ -195,24 +233,53 @@ public sealed class RestoreScreen : ITuiScreen
 
         if (choice != ActionCustomTarget)
         {
-            return choice;
+            var detected = drives.FirstOrDefault(drive =>
+                string.Equals(drive.Path, choice, StringComparison.OrdinalIgnoreCase));
+            return new RestoreTarget(choice, detected);
         }
 
         string? typed = context.Io.Ask(context.L("Tui.Restore.TargetAsk"));
-        return string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
+        typed = string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
+        if (string.IsNullOrWhiteSpace(typed))
+        {
+            return null;
+        }
+
+        var matching = drives.FirstOrDefault(drive =>
+            string.Equals(drive.Path, typed, StringComparison.OrdinalIgnoreCase));
+        if (matching is not null)
+        {
+            return new RestoreTarget(matching.Path, matching);
+        }
+        if (TuiBackupDestinationSafety.IsBlockDeviceSource(typed))
+        {
+            context.Dialogs.Error(context.L("Restore.Title"), context.L("Tui.Restore.Error.PhysicalNeedsIdentity"));
+            return null;
+        }
+
+        return new RestoreTarget(typed, null);
     }
 
     private static bool IsRestorableTarget(CoreDriveInfo drive) =>
         drive.IsPhysical ||
         drive.Path.StartsWith("/dev/", StringComparison.OrdinalIgnoreCase) ||
         drive.Path.Contains("PhysicalDrive", StringComparison.OrdinalIgnoreCase);
-    private static bool ConfirmRestore(TuiContext context, TuiDiscoveredBackup backup, string target)
+    private static bool ConfirmRestore(TuiContext context, TuiDiscoveredBackup backup, RestoreTarget target)
     {
-        string details = context.L(
-            "Tui.Restore.ConfirmOneBody",
-            backup.BackupRoot,
-            target,
-            TuiFormats.DecimalSize(backup.TotalBytes));
+        string details = target.Disk is { } disk
+            ? context.L(
+                "Tui.Restore.ConfirmPhysicalBody",
+                disk.Name,
+                disk.Path,
+                disk.SerialNumber ?? "—",
+                TuiFormats.DecimalSize(disk.TotalSize),
+                backup.BackupRoot,
+                TuiFormats.DecimalSize(backup.TotalBytes))
+            : context.L(
+                "Tui.Restore.ConfirmOneBody",
+                backup.BackupRoot,
+                target.Path,
+                TuiFormats.DecimalSize(backup.TotalBytes));
 
         if (!context.Dialogs.Confirm(context.L("Restore.ConfirmTitle"), details, danger: true))
         {
@@ -221,7 +288,7 @@ public sealed class RestoreScreen : ITuiScreen
 
         return context.Dialogs.Confirm(
             context.L("Restore.ConfirmStart"),
-            context.L("Tui.Restore.ConfirmTwoBody", target),
+            context.L("Tui.Restore.ConfirmTwoBody", target.Path),
             danger: true);
     }
 
@@ -229,7 +296,8 @@ public sealed class RestoreScreen : ITuiScreen
         TuiContext context,
         TuiImageBackupService service,
         TuiDiscoveredBackup backup,
-        string target,
+        RestoreTarget target,
+        PhysicalTargetIdentity? identity,
         CancellationToken cancellationToken)
     {
         var images = TuiImageBackupService.ResolveImagePaths(backup);
@@ -245,6 +313,16 @@ public sealed class RestoreScreen : ITuiScreen
         TuiRestoreResult? result = null;
         Exception? failure = null;
 
+        Func<CancellationToken, Task>? verifyTarget = null;
+        if (target.Disk is not null && identity is not null)
+        {
+            string targetPath = target.Path;
+            verifyTarget = ct => context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                provider.GetRequiredService<IDiskDetectionService>(),
+                provider.GetRequiredService<ISettingsService>(),
+                provider.GetService<ISmartaProvider>()).VerifyAsync(identity, targetPath, ct));
+        }
+
         using (context.LockNavigation(context.L("Common.CannotLeaveDuringRestore")))
         {
             try
@@ -258,11 +336,13 @@ public sealed class RestoreScreen : ITuiScreen
                             new TuiRestoreRequest
                             {
                                 ImagePaths = images,
-                                TargetPath = target,
+                                TargetPath = target.Path,
                                 TotalBytes = backup.TotalBytes,
                                 DataStartOffset = backup.DataStartOffset,
                                 ExpectedSha256 = backup.Sha256,
                                 UnreadableBytes = backup.UnreadableBytes,
+                                TargetDisk = target.Disk,
+                                VerifyTarget = verifyTarget,
                             },
                             report,
                             operation.Token).ConfigureAwait(false);
@@ -275,7 +355,8 @@ public sealed class RestoreScreen : ITuiScreen
                 context.Dialogs.Warning(context.L("Restore.Title"), context.L("Restore.Cancelled"));
                 return;
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException)
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException
+                                           or NotSupportedException or InvalidDataException)
             {
                 failure = ex;
             }
@@ -287,14 +368,22 @@ public sealed class RestoreScreen : ITuiScreen
 
         if (failure is not null || result is null)
         {
-            context.StatusMessage = context.L("Tui.Restore.Failed", failure?.Message ?? string.Empty);
+            string failureMessage = failure?.Message ?? string.Empty;
+            if (failure is not null)
+            {
+                failureMessage = TuiDiskFailureText.AppendAdvice(
+                    context,
+                    failureMessage,
+                    DiskFailureClassifier.Classify(failure, target.Disk?.BusType == CoreBusType.Usb).AdviceKey);
+            }
+            context.StatusMessage = context.L("Tui.Restore.Failed", failureMessage);
             context.Dialogs.Error(context.L("Common.Error"), context.StatusMessage);
             return;
         }
 
         string body = context.L(
             "Tui.Restore.DoneBody",
-            target,
+            target.Path,
             TuiFormats.DecimalSize(result.BytesWritten),
             result.Message ?? string.Empty);
 
@@ -311,6 +400,6 @@ public sealed class RestoreScreen : ITuiScreen
             context.Dialogs.Error(context.L("Tui.Restore.VerifyFailedTitle"), body);
         }
 
-        context.StatusMessage = context.L("Restore.Completed") + ": " + target;
+        context.StatusMessage = context.L("Restore.Completed") + ": " + target.Path;
     }
 }

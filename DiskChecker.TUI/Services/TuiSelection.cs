@@ -32,8 +32,15 @@ public sealed class TuiSelection : ITuiSelection
         get => _selectedDisk;
         set
         {
+            bool sameDisk = _selectedDisk is not null && value is not null &&
+                string.Equals(_selectedDisk.Path, value.Path, StringComparison.OrdinalIgnoreCase);
             _selectedDisk = value;
-            SelectedDiskCardId = null;
+            if (!sameDisk)
+            {
+                SelectedDiskCardId = null;
+                SelectedTestSessionId = null;
+                SelectedCertificateId = null;
+            }
         }
     }
 

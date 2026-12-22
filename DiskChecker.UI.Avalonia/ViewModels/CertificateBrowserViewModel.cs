@@ -633,7 +633,7 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
         if (card == null || _selectedDiskService == null)
         {
             await _dialogService.ShowErrorAsync(L.Get("Common.Error"),
-                "Vybraný certifikát nemá dostupnou kartu disku.");
+                L.Get("CertificateBrowser.Error.MissingCard"));
             return;
         }
 
@@ -651,7 +651,7 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
         if (card == null || _selectedDiskService == null)
         {
             await _dialogService.ShowErrorAsync(L.Get("Common.Error"),
-                "Vybraný disk nelze otevřít.");
+                L.Get("CertificateBrowser.Error.OpenDisk"));
             return;
         }
 
@@ -845,7 +845,7 @@ public partial class CertificateBrowserViewModel : ViewModelBase, INavigableView
         ChartXAxisEndLabel = graph.ChartXAxisEndLabel;
         if(IsSeekChart &&
             !HasSpeedGraph && !HasTemperatureProfile)
-            ChartSourceNote = "Seek: naměřené latence podle pořadí operací, fáze jsou oddělené.";
+            ChartSourceNote = L.Get("CertificateChart.Source.Seek");
     }
 
     private void ResetGraphToDefaults()

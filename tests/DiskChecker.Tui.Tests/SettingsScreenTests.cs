@@ -56,7 +56,7 @@ public sealed class SettingsScreenTests
         using var harness = TestHarness.Create();
         var settings = harness.GetRequiredService<ISettingsService>();
         await settings.SetReportRecipientEmailAsync("pred@example.test");
-        await settings.SetSmartCacheTtlMinutesAsyncPersistent(99);
+        await settings.SetSmartCacheTtlMinutesAsync(99);
 
         harness.Io.EnqueueChoice(SettingsScreen.ActionReset);
         harness.Io.EnqueueConfirm(true);
@@ -104,6 +104,33 @@ public sealed class SettingsScreenTests
         await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
 
         Assert.Equal(42, await settings.GetSmartCacheTtlMinutesAsync());
+    }
+
+    [Fact]
+    public async Task SmartProbeSettingsAreAppliedToProviderOnSave()
+    {
+        using var harness = TestHarness.Create();
+        var settings = harness.GetRequiredService<ISettingsService>();
+        var provider = harness.GetRequiredService<ISmartaProvider>();
+
+        harness.Io.EnqueueChoice(SettingsScreen.ActionSmart);
+        harness.Io.EnqueueChoice(SettingsScreen.ActionTtl);
+        harness.Io.EnqueueAsk("42");
+        harness.Io.EnqueueChoice(SettingsScreen.ActionSmart);
+        harness.Io.EnqueueChoice(SettingsScreen.ActionTimeout);
+        harness.Io.EnqueueAsk("33");
+        harness.Io.EnqueueChoice(SettingsScreen.ActionSave);
+        harness.Io.EnqueueChoice(TuiKeys.Back);
+
+        await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        var ttlField = provider.GetType().GetField("_cacheTtl", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var timeoutField = provider.GetType().GetField("_probeTimeout", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(ttlField);
+        Assert.NotNull(timeoutField);
+        Assert.Equal(TimeSpan.FromMinutes(42), (TimeSpan)ttlField!.GetValue(provider)!);
+        Assert.Equal(TimeSpan.FromSeconds(33), (TimeSpan)timeoutField!.GetValue(provider)!);
+        Assert.Equal(33, await settings.GetSmartProbeTimeoutSecondsAsync());
     }
 
     [Fact]
@@ -239,6 +266,30 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
+    public async Task ThemeCanBeChangedAndPersisted()
+    {
+        using var harness = TestHarness.Create();
+        var settings = harness.GetRequiredService<ISettingsService>();
+        var original = TuiThemeManager.Current;
+        try
+        {
+            harness.Io.EnqueueChoice(SettingsScreen.ActionTheme);
+            harness.Io.EnqueueChoice("light");
+            harness.Io.EnqueueChoice(SettingsScreen.ActionSave);
+            harness.Io.EnqueueChoice(TuiKeys.Back);
+
+            await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+            Assert.Equal("light", await settings.GetTuiThemeAsync());
+            Assert.Equal(TuiThemeVariant.Light, TuiThemeManager.Current);
+        }
+        finally
+        {
+            TuiThemeManager.SetVariant(original);
+        }
+    }
+
+    [Fact]
     public async Task LanguageCanBeSwitchedImmediately()
     {
         using var harness = TestHarness.Create();
@@ -249,6 +300,25 @@ public sealed class SettingsScreenTests
         await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
 
         Assert.Equal("en", harness.Locale.CurrentLocale);
+    }
+
+    [Fact]
+    public async Task LanguageChoiceIsPersistedEvenWhenLeavingWithoutSave()
+    {
+        using var harness = TestHarness.Create();
+        var settings = harness.GetRequiredService<ISettingsService>();
+
+        harness.Io.EnqueueChoice(SettingsScreen.ActionLanguage);
+        harness.Io.EnqueueChoice("en");
+        harness.Io.EnqueueChoice(TuiKeys.Back);
+
+        await new SettingsScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal("en", harness.Locale.CurrentLocale);
+        Assert.Equal("en", await settings.GetLanguageAsync());
+        Assert.Equal("en", await new DiskChecker.Application.Services.SettingsService(
+            Path.GetDirectoryName(harness.GetRequiredService<DiskChecker.Application.Services.SettingsService>().SettingsFilePath))
+            .GetLanguageAsync());
     }
 
     private static TuiDataBackupService CreateDataBackupService(TestHarness harness) =>

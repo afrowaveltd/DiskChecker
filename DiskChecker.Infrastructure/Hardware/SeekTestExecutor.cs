@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using Microsoft.Extensions.Logging;
 
 namespace DiskChecker.Infrastructure.Hardware;
@@ -243,6 +244,7 @@ public class SeekTestExecutor : ISeekTestExecutor
             // (the loop is CPU-bound / synchronous I/O — running it on the UI thread
             //  would freeze the UI, preventing Dispatcher.UIThread.Post callbacks
             //  from being processed and leaving the user with no progress updates).
+            var isUsb = request.Drive.BusType == CoreBusType.Usb;
             var samples = await Task.Run(
                 () => ExecuteSeeksAsync(
                     request.Drive.Path,
@@ -252,6 +254,7 @@ public class SeekTestExecutor : ISeekTestExecutor
                     request.TimeoutSeconds,
                     progressCallback,
                     result,
+                    isUsb,
                     cancellationToken),
                 cancellationToken);
 
@@ -281,8 +284,11 @@ public class SeekTestExecutor : ISeekTestExecutor
                 result.P99LatencyMs = Percentile(sorted, 0.99);
             }
 
-            result.IsCompleted = !cancellationToken.IsCancellationRequested;
-            result.WasAborted = cancellationToken.IsCancellationRequested;
+            if (!result.WasAborted)
+            {
+                result.IsCompleted = !cancellationToken.IsCancellationRequested;
+                result.WasAborted = cancellationToken.IsCancellationRequested;
+            }
         }
         catch (OperationCanceledException)
         {
@@ -292,6 +298,12 @@ public class SeekTestExecutor : ISeekTestExecutor
         }
         catch (Exception ex)
         {
+            var isUsb = request.Drive.BusType == CoreBusType.Usb;
+            var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
+            result.FailureKind = diagnosis.Kind;
+            result.FailureSide = diagnosis.LikelySide;
+            result.FailureCode = diagnosis.Code ?? diagnosis.NativeErrorCode?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            result.FailureAdviceKey = diagnosis.AdviceKey;
             result.WasAborted = true;
             result.IsCompleted = false;
             result.Notes = $"Chyba během seek testu: {ex.Message}";
@@ -464,11 +476,26 @@ public class SeekTestExecutor : ISeekTestExecutor
         int timeoutSeconds,
         Action<SeekTestProgress>? progressCallback,
         SeekTestResult result,
+        bool isUsb,
         CancellationToken cancellationToken)
     {
         var expectedSamples = Math.Max(0, positions.Count - WarmupSeekCount);
         var samples = new List<SeekLatencySample>(expectedSamples);
         var totalSeeks = positions.Count;
+
+        void AddErrorSamplesFrom(int startIndex, string message)
+        {
+            for (int j = Math.Max(startIndex, WarmupSeekCount); j < totalSeeks; j++)
+            {
+                samples.Add(new SeekLatencySample
+                {
+                    Index = j - WarmupSeekCount + 1,
+                    HasError = true,
+                    ErrorMessage = message,
+                    TimestampUtc = DateTime.UtcNow
+                });
+            }
+        }
 
         using var timeoutCts = timeoutSeconds > 0
             ? new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds))
@@ -478,9 +505,14 @@ public class SeekTestExecutor : ISeekTestExecutor
             cancellationToken, timeoutCts.Token);
 
         // Open the device for direct I/O
-        var deviceHandle = OpenDeviceDirect(devicePath);
+        var deviceHandle = OpenDeviceDirect(devicePath, out int openError);
         if (deviceHandle == null || deviceHandle.IsInvalid)
         {
+            var diagnosis = DiskFailureClassifier.ClassifyOpenFailure(openError, isUsb, "Cannot open device.");
+            ApplyFailure(result, diagnosis, "OPEN_FAILED");
+            result.WasAborted = true;
+            result.IsCompleted = false;
+            result.Notes = $"Cannot open device: {devicePath} ({diagnosis.Kind}).";
             _logger?.LogError("Failed to open device {DevicePath} for direct I/O", devicePath);
             // Return error samples only for reported positions. Warm-up seeks are internal
             // and must never leak into result samples/final charts.
@@ -490,285 +522,290 @@ public class SeekTestExecutor : ISeekTestExecutor
                 {
                     Index = i + 1,
                     HasError = true,
-                    ErrorMessage = $"Cannot open device: {devicePath}",
+                    ErrorMessage = result.Notes,
                     TimestampUtc = DateTime.UtcNow
                 });
             }
             return samples;
         }
 
+        const int perSeekTimeoutMs = 30_000;
+        var ioLease = new SeekIoLease();
+        IntPtr alignedBuffer = IntPtr.Zero;
+        byte[]? windowsBuffer = null;
+
         try
         {
-            // Allocate aligned buffer for direct I/O
-            // O_DIRECT requires memory aligned to the device's logical block size (typically 512 bytes)
-            const int alignment = 4096; // Use page-aligned for maximum compatibility
-            byte[]? windowsBuffer = null;
-
-            unsafe
+            const int alignment = 4096;
+            if (IsLinux)
             {
-                void* alignedBuffer = null;
-
-                try
+                unsafe
                 {
+                    alignedBuffer = (IntPtr)NativeMemory.AlignedAlloc((nuint)blockSizeBytes, (nuint)alignment);
+                    NativeMemory.Clear((void*)alignedBuffer, (nuint)blockSizeBytes);
+                }
+            }
+            else
+            {
+                windowsBuffer = new byte[blockSizeBytes];
+            }
+
+            // ── Pre-position head to a known sector (LBA 0) for a consistent starting point ──
+            // Best-effort, but bounded and drained safely like every other native I/O.
+            var preIo = ioLease.Run(
+                () =>
+                {
+                    SeekToLba(deviceHandle, 0);
                     if (IsLinux)
                     {
-                        // Use NativeMemory for aligned allocation (available in .NET 6+)
-                        alignedBuffer = System.Runtime.InteropServices.NativeMemory.AlignedAlloc(
-                            (nuint)blockSizeBytes, (nuint)alignment);
-                        // Zero the buffer to avoid reading stale data
-                        System.Runtime.InteropServices.NativeMemory.Clear(alignedBuffer, (nuint)blockSizeBytes);
+                        unsafe { ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes, out _); }
                     }
                     else
                     {
-                        windowsBuffer = new byte[blockSizeBytes];
+                        ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes, out _);
                     }
+                    return true;
+                },
+                TimeSpan.FromMilliseconds(perSeekTimeoutMs),
+                linkedCts.Token);
 
-                    // ── Pre-position head to a known sector (LBA 0) for consistent starting point ──
-                    try
-                    {
-                        SeekToLba(deviceHandle, 0);
-                        if (IsLinux)
-                            ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes);
-                        else
-                            ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes);
-                    }
-                    catch
-                    {
-                        // Pre-positioning is best-effort; ignore failures
-                    }
+            if (preIo.IsCanceled)
+            {
+                throw new OperationCanceledException(linkedCts.Token);
+            }
 
-                    var lastProgressTime = Stopwatch.StartNew();
-                    var progressInterval = TimeSpan.FromMilliseconds(200);
+            if (!preIo.Completed)
+            {
+                var diagnosis = DiskFailureClassifier.Classify(new TimeoutException(
+                    "Seek test aborted: device did not respond to initial positioning."), isUsb);
+                ApplyFailure(result, diagnosis, "SEEK_TIMEOUT");
+                result.WasAborted = true;
+                result.IsCompleted = false;
+                result.Notes = "Seek test aborted: device did not respond to initial positioning.";
+                AddErrorSamplesFrom(WarmupSeekCount, "Skipped — device unresponsive before first seek");
+                progressCallback?.Invoke(new SeekTestProgress
+                {
+                    TestId = Guid.Parse(result.TestId),
+                    PercentComplete = 100.0,
+                    SeeksCompleted = expectedSamples,
+                    TotalSeeks = expectedSamples,
+                    CurrentAverageLatencyMs = 0,
+                    TimestampUtc = DateTime.UtcNow
+                });
+                return samples;
+            }
 
-                    // Watchdog: per-seek timeout and consecutive-error tracking
-                    const int perSeekTimeoutMs = 30_000;     // 30 s per individual seek operation
-                    const int maxConsecutiveErrors = 10;    // abort after 10 consecutive failures
-                    const int diskCheckThreshold = 5;       // after 5 consecutive errors, check if disk is still present
-                    var consecutiveErrors = 0;
-                    var diskStillPresent = true;
+            if (preIo.Error != null && _logger != null && _logger.IsEnabled(LogLevel.Debug))
+            {
+                _logger.LogDebug(preIo.Error, "Best-effort seek pre-position failed for {DevicePath}", devicePath);
+            }
 
-                    for (int i = 0; i < totalSeeks; i++)
-                    {
-                        linkedCts.Token.ThrowIfCancellationRequested();
+            var lastProgressTime = Stopwatch.StartNew();
+            var progressInterval = TimeSpan.FromMilliseconds(200);
+            int consecutiveFailures = 0;
 
-                        var (sourceLba, destLba) = positions[i];
-                        var isWarmupSeek = i < WarmupSeekCount;
-                        var sample = new SeekLatencySample
+            for (int i = 0; i < totalSeeks; i++)
+            {
+                linkedCts.Token.ThrowIfCancellationRequested();
+
+                var (sourceLba, destLba) = positions[i];
+                var isWarmupSeek = i < WarmupSeekCount;
+                var sample = new SeekLatencySample
+                {
+                    Index = isWarmupSeek ? 0 : i - WarmupSeekCount + 1,
+                    SourceLba = sourceLba,
+                    DestinationLba = destLba,
+                    SeekDistance = Math.Abs(destLba - sourceLba),
+                    TimestampUtc = DateTime.UtcNow
+                };
+                int readNativeError = 0;
+
+                try
+                {
+                    // One native seek/read at a time. A timed-out P/Invoke cannot be cancelled
+                    // safely, so the loop stops here and cleanup is deferred until it drains.
+                    // The same buffer/handle is never reused or freed while I/O may still run.
+                    var io = ioLease.Run(
+                        () =>
                         {
-                            Index = isWarmupSeek ? 0 : i - WarmupSeekCount + 1,
-                            SourceLba = sourceLba,
-                            DestinationLba = destLba,
-                            SeekDistance = Math.Abs(destLba - sourceLba),
+                            readNativeError = 0;
+                            SeekToLba(deviceHandle, sourceLba);
+                            SeekToLba(deviceHandle, destLba);
+                            if (IsLinux)
+                            {
+                                unsafe { return ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes, out readNativeError); }
+                            }
+                            return ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes, out readNativeError);
+                        },
+                        TimeSpan.FromMilliseconds(perSeekTimeoutMs),
+                        linkedCts.Token);
+
+                    if (io.IsCanceled)
+                    {
+                        throw new OperationCanceledException(linkedCts.Token);
+                    }
+
+                    if (!io.Completed)
+                    {
+                        var timeoutDiagnosis = DiskFailureClassifier.Classify(
+                            new TimeoutException($"Seek timed out after {perSeekTimeoutMs / 1000}s — disk unresponsive"), isUsb);
+                        sample.HasError = true;
+                        sample.LatencyMs = io.ElapsedMs;
+                        sample.ErrorMessage = $"Seek timed out after {perSeekTimeoutMs / 1000}s — disk unresponsive";
+                        if (!isWarmupSeek)
+                        {
+                            samples.Add(sample);
+                        }
+
+                        AddErrorSamplesFrom(i + 1,
+                            "Skipped — previous seek timed out and pending device I/O must drain");
+                        ApplyFailure(result, timeoutDiagnosis, "SEEK_TIMEOUT");
+                        result.WasAborted = true;
+                        result.IsCompleted = false;
+                        result.Notes = $"Aborted after seek timeout at sample {sample.Index} — device unresponsive";
+                        progressCallback?.Invoke(new SeekTestProgress
+                        {
+                            TestId = Guid.Parse(result.TestId),
+                            PercentComplete = 100.0,
+                            SeeksCompleted = expectedSamples,
+                            TotalSeeks = expectedSamples,
+                            CurrentAverageLatencyMs = 0,
+                            LatestSample = sample,
                             TimestampUtc = DateTime.UtcNow
-                        };
+                        });
+                        break;
+                    }
 
-                        try
+                    sample.LatencyMs = io.ElapsedMs;
+                    DiskFailureDiagnosis? failureDiagnosis = null;
+                    if (io.Error != null)
+                    {
+                        failureDiagnosis = DiskFailureClassifier.Classify(io.Error, isUsb);
+                        sample.HasError = true;
+                        sample.ErrorMessage = io.Error.Message;
+                    }
+                    else if (!io.Value)
+                    {
+                        failureDiagnosis = readNativeError != 0
+                            ? DiskFailureClassifier.ClassifyNative(readNativeError, isUsb, "Read failed at destination LBA")
+                            : DiskFailureClassifier.ClassifyFailure("READ_FAILED", "Read failed at destination LBA", isUsb);
+                        if (failureDiagnosis.Kind == DiskFailureKind.Unknown)
                         {
-                            // ── Watchdog: run the seek + read on a background thread with a hard timeout ──
-                            // If the disk stops responding, the P/Invoke call can block for a very long time.
-                            // We run it on a thread-pool thread and impose a per-seek timeout.  If it exceeds
-                            // the timeout, we mark the seek as failed and continue — the disk is likely in
-                            // trouble but we still want to collect as many samples as possible.
-                            bool readOk = false;
-                            Exception? ioException = null;
+                            failureDiagnosis = DiskFailureClassifier.ClassifyFailure(
+                                "READ_FAILED", "Read failed at destination LBA", isUsb, readNativeError == 0 ? null : readNativeError);
+                        }
+                        sample.HasError = true;
+                        sample.ErrorMessage = readNativeError != 0
+                            ? $"Read failed at destination LBA (native error {readNativeError})"
+                            : "Read failed at destination LBA";
+                    }
 
-                            var seekTask = Task.Run(() =>
+                    if (sample.HasError)
+                    {
+                        consecutiveFailures++;
+                        if (failureDiagnosis is not null)
+                        {
+                            RecordFailure(result, failureDiagnosis);
+                            if (ShouldAbortSeekLoop(failureDiagnosis.Kind, consecutiveFailures))
                             {
-                                try
+                                if (!isWarmupSeek)
                                 {
-                                    // Seek to source position (pre-positioning)
-                                    SeekToLba(deviceHandle, sourceLba);
-
-                                    // Measure: seek to destination + read
-                                    SeekToLba(deviceHandle, destLba);
-
-                                    if (IsLinux)
-                                        return ReadLinux(deviceHandle, (byte*)alignedBuffer, blockSizeBytes);
-                                    else
-                                        return ReadFromDeviceWindows(deviceHandle, windowsBuffer!, blockSizeBytes);
+                                    samples.Add(sample);
                                 }
-                                catch (Exception ex)
+                                string abortMessage = $"Skipped — seek aborted after {failureDiagnosis.Kind} at sample {sample.Index}";
+                                AddErrorSamplesFrom(i + 1, abortMessage);
+                                result.WasAborted = true;
+                                result.IsCompleted = false;
+                                result.Notes = $"Seek test aborted at sample {sample.Index}: {failureDiagnosis.Kind}"
+                                    + (readNativeError != 0 ? $" (native error {readNativeError})" : string.Empty);
+                                progressCallback?.Invoke(new SeekTestProgress
                                 {
-                                    ioException = ex;
-                                    return false;
-                                }
-                            }, linkedCts.Token);
-
-                            // Wait with timeout — if the disk is stuck, we don't hang forever
-                            var seekWatch = Stopwatch.StartNew();
-                            var completed = seekTask.Wait(TimeSpan.FromMilliseconds(perSeekTimeoutMs), linkedCts.Token);
-                            seekWatch.Stop();
-
-                            if (!completed)
-                            {
-                                // The seek timed out — the disk is likely unresponsive
-                                sample.HasError = true;
-                                sample.LatencyMs = seekWatch.Elapsed.TotalMilliseconds;
-                                sample.ErrorMessage = $"Seek timed out after {perSeekTimeoutMs / 1000}s — disk unresponsive";
-                                consecutiveErrors++;
-
-                                // After a few consecutive timeouts/errors, check if the disk is still present
-                                if (consecutiveErrors >= diskCheckThreshold && diskStillPresent)
-                                {
-                                    diskStillPresent = IsDevicePresent(devicePath);
-                                    if (!diskStillPresent)
-                                    {
-                                        _logger?.LogError("Disk {DevicePath} disappeared during seek test at sample {Index}", devicePath, i + 1);
-
-                                        // Mark all remaining reported samples as errors. Warm-up seek is never exposed.
-                                        for (int j = Math.Max(i + 1, WarmupSeekCount); j < totalSeeks; j++)
-                                        {
-                                            samples.Add(new SeekLatencySample
-                                            {
-                                                Index = j - WarmupSeekCount + 1,
-                                                HasError = true,
-                                                ErrorMessage = "Disk disappeared — device no longer present",
-                                                TimestampUtc = DateTime.UtcNow
-                                            });
-                                        }
-
-                                        // Report progress with the failure
-                                        if (progressCallback != null)
-                                        {
-                                            progressCallback(new SeekTestProgress
-                                            {
-                                                TestId = Guid.Parse(result.TestId),
-                                                PercentComplete = 100.0,
-                                                SeeksCompleted = expectedSamples,
-                                                TotalSeeks = expectedSamples,
-                                                CurrentAverageLatencyMs = 0,
-                                                LatestSample = sample,
-                                                TimestampUtc = DateTime.UtcNow
-                                            });
-                                        }
-
-                                        result.WasAborted = true;
-                                        result.Notes = $"Disk disappeared at sample {i + 1} — device {devicePath} no longer present";
-                                        break;
-                                    }
-                                }
-
-                                // If we've had too many consecutive errors, abort the test
-                                if (consecutiveErrors >= maxConsecutiveErrors)
-                                {
-                                    _logger?.LogError("Aborting seek test: {Count} consecutive errors on {DevicePath}", consecutiveErrors, devicePath);
-
-                                    // Mark all remaining reported samples as errors. Warm-up seek is never exposed.
-                                    for (int j = Math.Max(i + 1, WarmupSeekCount); j < totalSeeks; j++)
-                                    {
-                                        samples.Add(new SeekLatencySample
-                                        {
-                                            Index = j - WarmupSeekCount + 1,
-                                            HasError = true,
-                                            ErrorMessage = $"Skipped — {consecutiveErrors} consecutive errors",
-                                            TimestampUtc = DateTime.UtcNow
-                                        });
-                                    }
-
-                                    result.WasAborted = true;
-                                    result.Notes = $"Aborted after {consecutiveErrors} consecutive seek errors — disk may be faulty";
-
-                                    if (progressCallback != null)
-                                    {
-                                        progressCallback(new SeekTestProgress
-                                        {
-                                            TestId = Guid.Parse(result.TestId),
-                                            PercentComplete = 100.0,
-                                            SeeksCompleted = expectedSamples,
-                                            TotalSeeks = expectedSamples,
-                                            CurrentAverageLatencyMs = 0,
-                                            LatestSample = sample,
-                                            TimestampUtc = DateTime.UtcNow
-                                        });
-                                    }
-                                    break;
-                                }
-                            }
-                            else
-                            {
-                                // Seek completed within timeout
-                                sample.LatencyMs = seekWatch.Elapsed.TotalMilliseconds;
-                                readOk = seekTask.Result;
-
-                                if (ioException != null)
-                                {
-                                    sample.HasError = true;
-                                    sample.ErrorMessage = ioException.Message;
-                                    consecutiveErrors++;
-                                }
-                                else
-                                {
-                                    sample.HasError = !readOk;
-                                    if (!readOk)
-                                    {
-                                        sample.ErrorMessage = "Read failed at destination LBA";
-                                        consecutiveErrors++;
-                                    }
-                                    else
-                                    {
-                                        consecutiveErrors = 0;  // Reset on success
-                                    }
-                                }
+                                    TestId = Guid.Parse(result.TestId),
+                                    PercentComplete = 100.0,
+                                    SeeksCompleted = expectedSamples,
+                                    TotalSeeks = expectedSamples,
+                                    CurrentAverageLatencyMs = result.AverageLatencyMs,
+                                    LatestSample = sample,
+                                    TimestampUtc = DateTime.UtcNow
+                                });
+                                break;
                             }
                         }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch (Exception ex)
-                        {
-                            sample.HasError = true;
-                            sample.ErrorMessage = ex.Message;
-                            consecutiveErrors++;
-                        }
-
-                        if (isWarmupSeek)
-                        {
-                            // The first direct I/O is only a warm-up. Do not add it to results,
-                            // statistics, progress callbacks, or charts. Also reset transient error
-                            // tracking so a one-off warm-up delay does not poison the real test.
-                            consecutiveErrors = 0;
-                            continue;
-                        }
-
-                        samples.Add(sample);
-
-                        // Progress reporting (includes latest reported sample for real-time UI)
-                        if (progressCallback != null && lastProgressTime.Elapsed >= progressInterval)
-                        {
-                            var successful = samples.Where(s => !s.HasError).ToList();
-                            var avgLatency = successful.Count > 0
-                                ? successful.Average(s => s.LatencyMs)
-                                : 0.0;
-                            var reportedCompleted = samples.Count;
-
-                            progressCallback(new SeekTestProgress
-                            {
-                                TestId = Guid.Parse(result.TestId),
-                                PercentComplete = expectedSamples > 0 ? (double)reportedCompleted / expectedSamples * 100.0 : 100.0,
-                                SeeksCompleted = reportedCompleted,
-                                TotalSeeks = expectedSamples,
-                                CurrentAverageLatencyMs = avgLatency,
-                                LatestSample = sample,
-                                TimestampUtc = DateTime.UtcNow
-                            });
-
-                            lastProgressTime.Restart();
-                        }
+                    }
+                    else
+                    {
+                        consecutiveFailures = 0;
                     }
                 }
-                finally
+                catch (OperationCanceledException)
                 {
-                    if (alignedBuffer != null)
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    consecutiveFailures++;
+                    var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
+                    RecordFailure(result, diagnosis);
+                    sample.HasError = true;
+                    sample.ErrorMessage = ex.Message;
+                    if (ShouldAbortSeekLoop(diagnosis.Kind, consecutiveFailures))
                     {
-                        System.Runtime.InteropServices.NativeMemory.AlignedFree(alignedBuffer);
+                        if (!isWarmupSeek)
+                        {
+                            samples.Add(sample);
+                        }
+                        AddErrorSamplesFrom(i + 1, $"Skipped — seek aborted after {diagnosis.Kind}");
+                        result.WasAborted = true;
+                        result.IsCompleted = false;
+                        result.Notes = $"Seek test aborted at sample {sample.Index}: {diagnosis.Kind} — {ex.Message}";
+                        break;
                     }
+                }
+
+                if (isWarmupSeek)
+                {
+                    // The first direct I/O is only a warm-up. Do not add it to results,
+                    // statistics, progress callbacks, or charts.
+                    continue;
+                }
+
+                samples.Add(sample);
+
+                // Progress reporting (includes latest reported sample for real-time UI)
+                if (progressCallback != null && lastProgressTime.Elapsed >= progressInterval)
+                {
+                    var successful = samples.Where(s => !s.HasError).ToList();
+                    var avgLatency = successful.Count > 0
+                        ? successful.Average(s => s.LatencyMs)
+                        : 0.0;
+                    var reportedCompleted = samples.Count;
+
+                    progressCallback(new SeekTestProgress
+                    {
+                        TestId = Guid.Parse(result.TestId),
+                        PercentComplete = expectedSamples > 0 ? (double)reportedCompleted / expectedSamples * 100.0 : 100.0,
+                        SeeksCompleted = reportedCompleted,
+                        TotalSeeks = expectedSamples,
+                        CurrentAverageLatencyMs = avgLatency,
+                        LatestSample = sample,
+                        TimestampUtc = DateTime.UtcNow
+                    });
+
+                    lastProgressTime.Restart();
                 }
             }
         }
         finally
         {
-            deviceHandle.Dispose();
+            ioLease.Cleanup(() =>
+            {
+                if (alignedBuffer != IntPtr.Zero)
+                {
+                    unsafe { NativeMemory.AlignedFree((void*)alignedBuffer); }
+                    alignedBuffer = IntPtr.Zero;
+                }
+                deviceHandle.Dispose();
+            });
         }
 
         return samples;
@@ -777,6 +814,38 @@ public class SeekTestExecutor : ISeekTestExecutor
     // ──────────────────────────────────────────────
     //  Disk presence check
     // ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Aborts the seek loop immediately for fatal device/permission failures and after
+    /// three consecutive timeout or USB-bridge communication failures.
+    /// </summary>
+    internal static bool ShouldAbortSeekLoop(DiskFailureKind kind, int consecutiveFailures) => kind switch
+    {
+        DiskFailureKind.DeviceDisappeared or DiskFailureKind.DeviceNotReady
+            or DiskFailureKind.AccessDenied or DiskFailureKind.DeviceBusy
+            or DiskFailureKind.OpenFailed => true,
+        DiskFailureKind.UsbBridgeCommunication or DiskFailureKind.IoTimeout => consecutiveFailures >= 3,
+        _ => false
+    };
+
+    private static void ApplyFailure(SeekTestResult result, DiskFailureDiagnosis diagnosis, string? code = null)
+    {
+        result.FailureKind = diagnosis.Kind;
+        result.FailureSide = diagnosis.LikelySide;
+        result.FailureCode = code ?? diagnosis.Code
+            ?? diagnosis.NativeErrorCode?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        result.FailureAdviceKey = diagnosis.AdviceKey;
+    }
+
+    private static void RecordFailure(SeekTestResult result, DiskFailureDiagnosis diagnosis)
+    {
+        if (diagnosis.Kind == DiskFailureKind.Unknown)
+        {
+            return;
+        }
+
+        ApplyFailure(result, diagnosis);
+    }
 
     /// <summary>
     /// Checks whether the device is still present and accessible.
@@ -823,15 +892,16 @@ public class SeekTestExecutor : ISeekTestExecutor
     /// Opens a disk device for direct (unbuffered) I/O.
     /// Returns a SafeHandle-based wrapper for the file descriptor/handle.
     /// </summary>
-    private static DeviceFileHandle OpenDeviceDirect(string devicePath)
+    private static DeviceFileHandle OpenDeviceDirect(string devicePath, out int nativeError)
     {
+        nativeError = 0;
         if (string.IsNullOrWhiteSpace(devicePath))
             return DeviceFileHandle.Invalid;
 
         if (IsLinux)
-            return OpenDeviceLinux(devicePath);
+            return OpenDeviceLinux(devicePath, out nativeError);
         if (IsWindows)
-            return OpenDeviceWindows(devicePath);
+            return OpenDeviceWindows(devicePath, out nativeError);
 
         return DeviceFileHandle.Invalid;
     }
@@ -851,9 +921,9 @@ public class SeekTestExecutor : ISeekTestExecutor
     /// <summary>
     /// Reads from the device at the current position (Windows byte[] overload).
     /// </summary>
-    private static bool ReadFromDeviceWindows(DeviceFileHandle handle, byte[] buffer, int count)
+    private static bool ReadFromDeviceWindows(DeviceFileHandle handle, byte[] buffer, int count, out int nativeError)
     {
-        return ReadWindows(handle, buffer, count);
+        return ReadWindows(handle, buffer, count, out nativeError);
     }
 
     // ── Linux P/Invoke ──
@@ -875,14 +945,22 @@ public class SeekTestExecutor : ISeekTestExecutor
     [DllImport("libc", SetLastError = true)]
     private static extern int close(int fd);
 
-    private static DeviceFileHandle OpenDeviceLinux(string devicePath)
+    private static DeviceFileHandle OpenDeviceLinux(string devicePath, out int nativeError)
     {
+        nativeError = 0;
         var fd = open(devicePath, O_RDONLY | O_DIRECT | O_SYNC, 0);
         if (fd < 0)
         {
+            nativeError = Marshal.GetLastWin32Error();
             // Fallback: try without O_DIRECT (some devices don't support it)
             fd = open(devicePath, O_RDONLY | O_SYNC, 0);
+            if (fd < 0)
+            {
+                nativeError = Marshal.GetLastWin32Error();
+                return new DeviceFileHandle(fd, isLinux: true);
+            }
         }
+        nativeError = 0;
         return new DeviceFileHandle(fd, isLinux: true);
     }
 
@@ -892,16 +970,19 @@ public class SeekTestExecutor : ISeekTestExecutor
         if (result < 0)
         {
             var errno = Marshal.GetLastWin32Error();
-            throw new IOException($"lseek failed: errno={errno}, offset={byteOffset}");
+            var native = new System.ComponentModel.Win32Exception(errno);
+            throw new IOException(
+                $"lseek failed: errno={errno} ({native.Message}), offset={byteOffset}", native);
         }
     }
 
-    private static unsafe bool ReadLinux(DeviceFileHandle handle, byte* buffer, int count)
+    private static unsafe bool ReadLinux(DeviceFileHandle handle, byte* buffer, int count, out int nativeError)
     {
+        nativeError = 0;
         var bytesRead = read(handle.FileDescriptor, buffer, (nint)count);
         if (bytesRead < 0)
         {
-            var errno = Marshal.GetLastWin32Error();
+            nativeError = Marshal.GetLastWin32Error();
             // EIO (5) = I/O error, EINVAL (22) = alignment issue – expected for some sectors
             return false;
         }
@@ -947,10 +1028,11 @@ public class SeekTestExecutor : ISeekTestExecutor
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr hObject);
 
-    private static DeviceFileHandle OpenDeviceWindows(string devicePath)
+    private static DeviceFileHandle OpenDeviceWindows(string devicePath, out int nativeError)
     {
         // Convert Linux-style path to Windows PhysicalDrive path if needed
         var winPath = ConvertToWindowsDevicePath(devicePath);
+        nativeError = 0;
 
         var handle = CreateFileW(
             winPath,
@@ -963,6 +1045,7 @@ public class SeekTestExecutor : ISeekTestExecutor
 
         if (handle == IntPtr.Zero || handle == new IntPtr(-1))
         {
+            nativeError = Marshal.GetLastWin32Error();
             // Fallback: try without NO_BUFFERING
             handle = CreateFileW(
                 winPath,
@@ -972,6 +1055,12 @@ public class SeekTestExecutor : ISeekTestExecutor
                 OPEN_EXISTING,
                 FILE_FLAG_WRITE_THROUGH,
                 IntPtr.Zero);
+            if (handle == IntPtr.Zero || handle == new IntPtr(-1))
+            {
+                nativeError = Marshal.GetLastWin32Error();
+                return new DeviceFileHandle(handle, isLinux: false);
+            }
+            nativeError = 0;
         }
 
         return new DeviceFileHandle(handle, isLinux: false);
@@ -982,14 +1071,18 @@ public class SeekTestExecutor : ISeekTestExecutor
         if (!SetFilePointerEx(handle.WindowsHandle, byteOffset, out _, FILE_BEGIN))
         {
             var error = Marshal.GetLastWin32Error();
-            throw new IOException($"SetFilePointerEx failed: error={error}, offset={byteOffset}");
+            var native = new System.ComponentModel.Win32Exception(error);
+            throw new IOException(
+                $"SetFilePointerEx failed: error={error} ({native.Message}), offset={byteOffset}", native);
         }
     }
 
-    private static bool ReadWindows(DeviceFileHandle handle, byte[] buffer, int count)
+    private static bool ReadWindows(DeviceFileHandle handle, byte[] buffer, int count, out int nativeError)
     {
+        nativeError = 0;
         if (!ReadFile(handle.WindowsHandle, buffer, (uint)count, out uint bytesRead, IntPtr.Zero))
         {
+            nativeError = Marshal.GetLastWin32Error();
             return false;
         }
         return bytesRead > 0;

@@ -142,8 +142,8 @@ public sealed class DiskSelectionScreenTests
         ScreenResult result = await new DiskSelectionScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
 
         Assert.Equal(ScreenAction.Back, result.Action);
-        Assert.Equal(new[] { "/dev/sdb" }, fakes.Settings.LockCalls);
-        Assert.Equal(new[] { "/dev/sdb" }, fakes.Settings.UnlockCalls);
+        Assert.Equal(new[] { "SERIAL:DATASERIAL0002" }, fakes.Settings.LockCalls);
+        Assert.Equal(new[] { "/dev/sdb", "SERIAL:DATASERIAL0002" }, fakes.Settings.UnlockCalls);
         Assert.Empty(fakes.Settings.LockedDisks);
     }
 
@@ -159,7 +159,7 @@ public sealed class DiskSelectionScreenTests
 
         await new DiskSelectionScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new[] { "/dev/sdb" }, fakes.Settings.UnlockCalls);
+        Assert.Equal(new[] { "/dev/sdb", "SERIAL:DATASERIAL0002" }, fakes.Settings.UnlockCalls);
     }
 
     [Fact]
@@ -290,13 +290,16 @@ public sealed class DiskSelectionScreenTests
 
     [Theory]
     [InlineData("/dev/sda", "/dev/sda", true)]
-    [InlineData("PhysicalDrive0", "PhysicalDrive0", true)]
-    [InlineData("PhysicalDrive0", "disk0", true)]
-    [InlineData("PhysicalDrive0", "PhysicalDrive1", false)]
+    [InlineData(@"\\.\PHYSICALDRIVE0", @"\\.\PhysicalDrive0", true)]
+    [InlineData(@"\\.\PhysicalDrive0", "PhysicalDrive0", false)]
+    [InlineData(@"\\.\PhysicalDrive0", @"\\.\PhysicalDrive1", false)]
+    [InlineData("SERIAL:ABC1", "SERIAL:XYZ1", false)]
+    [InlineData("SERIAL:abc-1", "SERIAL:ABC1", true)]
+    [InlineData("SERIAL:ABC1", @"\\.\PhysicalDrive1", false)]
     [InlineData("/dev/sda", "C:", false)]
     [InlineData("", "/dev/sda", false)]
     public void LockedDiskIdentifiersMatchLikeTheDesktop(string first, string second, bool expected)
     {
-        Assert.Equal(expected, DiskSelectionScreen.IsSameDisk(first, second));
+        Assert.Equal(expected, DiskChecker.Application.Services.DriveIdentityResolver.IsSameDiskIdentifier(first, second));
     }
 }

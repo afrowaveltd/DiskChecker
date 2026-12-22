@@ -63,8 +63,10 @@ public sealed class LongTestRecoveryReconcilerTests
         Create()
     {
         var options = new DbContextOptionsBuilder<DiskCheckerDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
+            .UseSqlite("Data Source=:memory:").Options;
         var context = new DiskCheckerDbContext(options);
+        context.Database.OpenConnection();
+        context.Database.EnsureCreated();
         var generator = Substitute.For<ICertificateGenerator>();
         generator.GenerateAndStoreChartImageAsync(
             Arg.Any<TestSession>(), Arg.Any<System.Threading.CancellationToken>())

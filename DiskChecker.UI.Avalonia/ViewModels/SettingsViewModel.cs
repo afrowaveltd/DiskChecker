@@ -1,4 +1,6 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+﻿using Avalonia.Collections;
+using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DiskChecker.UI.Avalonia.Services.Interfaces;
 using DiskChecker.UI.Avalonia.Services;
@@ -7,6 +9,7 @@ using DiskChecker.Core.Models;
 using DiskChecker.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -20,6 +23,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         private readonly ISettingsService _settingsService;
         private readonly IEmailSettingsService _emailSettingsService;
         private readonly IEmailSender _emailSender;
+        private readonly ISmartaProvider? _smartaProvider;
         private string _smtpHost = string.Empty;
         private int _smtpPort = 587;
         private bool _smtpUseTls = true;
@@ -51,11 +55,38 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         private string _databaseConnectionString = DatabaseStorageSettings.Default.ConnectionString!;
         
         // Nastavení aplikace
+        public sealed record ChartPaletteColor(string Hex, IBrush Brush);
+
         public partial class ChartStyleEditor : ObservableObject
         {
+            private static readonly string[] PaletteHexes =
+            {
+                "#FF5A5A", "#8A3A3A", "#45D97B", "#2F6B47", "#329BEB",
+                "#FFB300", "#AB47BC", "#26C6DA", "#9E9E9E", "#111111"
+            };
+
+            public IReadOnlyList<ChartPaletteColor> PaletteColors { get; } =
+                PaletteHexes.Select(hex => new ChartPaletteColor(hex, new SolidColorBrush(ParseColor(hex)))).ToList();
+
             [ObservableProperty] private string _color = "#000000";
             [ObservableProperty] private string _width = "2";
             [ObservableProperty] private int _patternIndex;
+            [ObservableProperty] private ChartPaletteColor? _selectedPaletteColor;
+
+            public IBrush PreviewBrush => new SolidColorBrush(ParseColor(Color));
+            public double PreviewThickness =>
+                (double.TryParse(Width, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.CurrentCulture, out var width) ||
+                 double.TryParse(Width, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out width)) && double.IsFinite(width)
+                ? Math.Clamp(width, 1d, 8d)
+                : 2d;
+            public AvaloniaList<double> PreviewDashArray => PatternIndex switch
+            {
+                1 => new AvaloniaList<double> { 6, 4 },
+                2 => new AvaloniaList<double> { 1, 3 },
+                _ => new AvaloniaList<double>()
+            };
 
             public void Load(ChartLineStyle style)
             {
@@ -70,6 +101,33 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     System.Globalization.CultureInfo.CurrentCulture, out var width))
                     width = double.NaN;
                 return new ChartLineStyle(Color?.Trim() ?? "", width, (ChartLinePattern)PatternIndex);
+            }
+
+            partial void OnColorChanged(string value)
+            {
+                var match = PaletteColors.FirstOrDefault(option => string.Equals(
+                    option.Hex, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (!ReferenceEquals(_selectedPaletteColor, match))
+                {
+                    _selectedPaletteColor = match;
+                    OnPropertyChanged(nameof(SelectedPaletteColor));
+                }
+                OnPropertyChanged(nameof(PreviewBrush));
+            }
+
+            partial void OnSelectedPaletteColorChanged(ChartPaletteColor? value)
+            {
+                if (value != null && !string.Equals(Color, value.Hex, StringComparison.OrdinalIgnoreCase))
+                    Color = value.Hex;
+            }
+
+            partial void OnWidthChanged(string value) => OnPropertyChanged(nameof(PreviewThickness));
+            partial void OnPatternIndexChanged(int value) => OnPropertyChanged(nameof(PreviewDashArray));
+
+            private static Color ParseColor(string? hex)
+            {
+                try { return global::Avalonia.Media.Color.Parse(string.IsNullOrWhiteSpace(hex) ? "#808080" : hex.Trim()); }
+                catch { return global::Avalonia.Media.Color.Parse("#808080"); }
             }
         }
 
@@ -108,8 +166,9 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         private int _smartProbeTimeoutSeconds;
         private int _smartProbeParallelismValue;
 
-        public SettingsViewModel(ISettingsService settingsService, IDialogService dialogService, IBackupService backupService, LocaleService localizationService, IDiskCacheService diskCacheService, INavigationService navigationService, IEmailSettingsService emailSettingsService, IEmailSender emailSender)
+        public SettingsViewModel(ISettingsService settingsService, IDialogService dialogService, IBackupService backupService, LocaleService localizationService, IDiskCacheService diskCacheService, INavigationService navigationService, IEmailSettingsService emailSettingsService, IEmailSender emailSender, ISmartaProvider? smartaProvider = null)
         {
+            _smartaProvider = smartaProvider;
             _settingsService = settingsService ?? throw new ArgumentNullException(nameof(settingsService));
             _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
             _backupService = backupService ?? throw new ArgumentNullException(nameof(backupService));
@@ -136,18 +195,25 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             ClearCacheCommand = new RelayCommand(ClearCache);
         NavigateToExportImportCommand = new RelayCommand(NavigateToExportImport);
 
-            // Populate available languages
-            foreach (var loc in _localizationService.GetAvailableLocales())
-                AvailableLanguages.Add(loc);
+            // Populate available languages discovered from Locales/*.json + languages.json
+            foreach (var language in _localizationService.GetAvailableLanguages())
+                AvailableLanguages.Add(LanguageItem.From(language));
             if (AvailableLanguages.Count == 0)
             {
-                AvailableLanguages.Add("cs");
-                AvailableLanguages.Add("en");
+                AvailableLanguages.Add(new LanguageItem { Code = "cs", Name = "Čeština", Flag = "🇨🇿" });
+                AvailableLanguages.Add(new LanguageItem { Code = "en", Name = "English", Flag = "🇬🇧" });
             }
             
-            _ = LoadSettingsAsync();
+            SettingsLoadTask = LoadSettingsAsync();
             _ = RefreshBackupsAsync();
         }
+
+        /// <summary>
+        /// Background initial settings load started by the constructor. Saving waits for it
+        /// so a fast Save cannot persist defaults before persisted values have been read.
+        /// Exposed internally for deterministic tests.
+        /// </summary>
+        internal Task SettingsLoadTask { get; private set; } = Task.CompletedTask;
 
         public bool AutoCheckForUpdates
         {
@@ -189,7 +255,23 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         public string Language
         {
             get => _language;
-            set => SetProperty(ref _language, value);
+            set
+            {
+                if (SetProperty(ref _language, value))
+                    OnPropertyChanged(nameof(SelectedLanguageItem));
+            }
+        }
+
+        /// <summary>Selected language item for the ComboBox; keeps the code-based Language in sync.</summary>
+        public LanguageItem? SelectedLanguageItem
+        {
+            get => AvailableLanguages.FirstOrDefault(item =>
+                string.Equals(item.Code, Language, StringComparison.OrdinalIgnoreCase));
+            set
+            {
+                if (value != null && !string.Equals(Language, value.Code, StringComparison.OrdinalIgnoreCase))
+                    Language = value.Code;
+            }
         }
 
         /// <summary>Language used by certificate exports and previews.</summary>
@@ -200,6 +282,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         }
 
         public string[] AvailableReportLanguages { get; } = new[] { "follow", "cs", "en" };
+        public string[] AvailableLogLevels { get; } = new[] { "Trace", "Debug", "Information", "Warning", "Error", "Critical" };
 
         public bool EnableLogging
         {
@@ -351,7 +434,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         public IAsyncRelayCommand TestDatabaseConnectionCommand { get; }
     public IRelayCommand NavigateToExportImportCommand { get; }
 
-        public ObservableCollection<string> AvailableLanguages { get; } = new();
+        public ObservableCollection<LanguageItem> AvailableLanguages { get; } = new();
         public ObservableCollection<string> AvailableDatabaseProviders { get; } = new(Enum.GetNames<DatabaseProviderKind>());
 
         public string ReportRecipientEmail
@@ -374,9 +457,10 @@ namespace DiskChecker.UI.Avalonia.ViewModels
 
         private async Task LoadSettingsAsync()
         {
+            var smtpSecretWarning = string.Empty;
             try
             {
-                StatusMessage = "Načítám nastavení...";
+                StatusMessage = L.Get("Status.LoadingSettings");
                 
                 // Načteme nastavení ze služby
                 AutoCheckForUpdates = await _settingsService.GetAutoCheckForUpdatesAsync();
@@ -390,7 +474,10 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 ReportLanguage = reportLanguage is "cs" or "en" ? reportLanguage : "follow";
                 LoadChartAppearance(ChartAppearanceSettings.Normalize(await _settingsService.GetChartAppearanceAsync()));
                 EnableLogging = await _settingsService.GetEnableLoggingAsync();
-                LogLevel = await _settingsService.GetLogLevelAsync();
+                var logLevel = await _settingsService.GetLogLevelAsync();
+                LogLevel = AvailableLogLevels.Contains(logLevel, StringComparer.OrdinalIgnoreCase)
+                    ? AvailableLogLevels.First(level => string.Equals(level, logLevel, StringComparison.OrdinalIgnoreCase))
+                    : "Information";
                 ReportRecipientEmail = await _settingsService.GetReportRecipientEmailAsync();
                 EmailSendOnlyForLongRunningTests = await _settingsService.GetEmailSendOnlyForLongRunningTestsAsync();
                 EmailIncludeCertificateAttachment = await _settingsService.GetEmailIncludeCertificateAttachmentAsync();
@@ -411,6 +498,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     SmtpFromName = smtp.FromName;
                     SmtpFromAddress = smtp.FromAddress;
                     IsEmailAttachmentAvailable = true;
+                    smtpSecretWarning = smtp.SecretStorageWarning ?? string.Empty;
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException or IOException)
                 {
@@ -441,20 +529,23 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 DatabaseSize = GetActiveDatabaseSize(active);
                 // Never display non-SQLite connection strings here: they may include credentials.
                 var activeDescription = active.Provider == DatabaseProviderKind.Sqlite
-                    ? active.ConnectionString ?? "(bez cesty)"
+                    ? active.ConnectionString ?? L.Get("Settings.NoDatabasePath")
                     : active.Provider.ToString();
                 var pendingChanges = active.Provider != dbSettings.Provider ||
                     !string.Equals(active.ConnectionString, dbSettings.ConnectionString, StringComparison.Ordinal);
-                var databaseMessage = $"Aktivní DB: {activeDescription}" +
-                    (pendingChanges ? ". Nastavení nové databáze se použije až po restartu." : "");
+                var databaseMessage = L.Get("Settings.DatabaseActive", activeDescription) +
+                    (pendingChanges ? L.Get("Settings.DatabaseRestartRequired") : "");
+                var secretWarning = concreteSettings?.SecretStorageWarning;
                 StatusMessage = (dbLocationWarning is { Count: > 0 }
-                    ? $"{databaseMessage}. Pozor: nalezeny i další databáze: {string.Join("; ", dbLocationWarning)}. Nebyly změněny."
+                    ? L.Get("Settings.DatabaseOtherFound", databaseMessage, string.Join("; ", dbLocationWarning))
                     : databaseMessage) +
+                    (string.IsNullOrEmpty(secretWarning) ? "" : " " + secretWarning) +
+                    (string.IsNullOrEmpty(smtpSecretWarning) ? "" : " " + smtpSecretWarning) +
                     (IsEmailAttachmentAvailable ? "" : " " + L.Get("Settings.EmailSettingsUnavailable"));
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při načítání nastavení: {ex.Message}";
+                StatusMessage = L.Get("Settings.LoadErrorStatus", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.SettingsLoadFailed"), ex.Message));
             }
         }
@@ -465,8 +556,9 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         {
             try
             {
+                await SettingsLoadTask;
                 IsSaving = true;
-                StatusMessage = "Ukládám nastavení...";
+                StatusMessage = L.Get("Settings.Saving");
                 
                 var chartAppearance = ReadChartAppearance();
                 if (!chartAppearance.IsValid)
@@ -554,9 +646,10 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     ConnectionString = DatabaseConnectionString
                 });
                 // Persist SMART probe settings
-                await _settingsService.SetSmartCacheTtlMinutesAsyncPersistent(SmartCacheTtlMinutes);
+                await _settingsService.SetSmartCacheTtlMinutesAsync(SmartCacheTtlMinutes);
                 await _settingsService.SetSmartProbeTimeoutSecondsAsync(SmartProbeTimeoutSeconds);
                 await _settingsService.SetSmartProbeParallelismAsync(SmartProbeParallelism);
+                await ApplySmartRuntimeSettingsAsync();
                 if (!string.IsNullOrWhiteSpace(Language) &&
                     !string.Equals(_localizationService.CurrentLocale, Language, StringComparison.OrdinalIgnoreCase))
                     _localizationService.SetLocale(Language);
@@ -566,7 +659,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při ukládání nastavení: {ex.Message}";
+                StatusMessage = L.Get("Settings.SaveErrorStatus", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Error"), string.Format(L.Get("Common.SettingsSaveFailed"), ex.Message));
                 return false;
             }
@@ -608,6 +701,14 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
         }
 
+        private async Task ApplySmartRuntimeSettingsAsync()
+        {
+            if (_smartaProvider is not IAdvancedSmartaProvider advanced)
+                return;
+            await advanced.SetCacheTtlMinutesAsync(SmartCacheTtlMinutes);
+            await advanced.SetProbeTimeoutSecondsAsync(SmartProbeTimeoutSeconds);
+        }
+
         private async Task ResetSettingsAsync()
         {
             try
@@ -626,14 +727,15 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                     // service and are intentionally preserved.
                     await _settingsService.ResetToDefaultsAsync();
                     await LoadSettingsAsync();
+                    await ApplySmartRuntimeSettingsAsync();
 
                     StatusMessage = L.Get("Settings.ResetDone");
                 }
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při resetování nastavení: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se resetovat nastavení: {ex.Message}");
+                StatusMessage = L.Get("Settings.ResetErrorStatus", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.ResetFailedDetail", ex.Message));
             }
             finally
             {
@@ -645,7 +747,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
         {
             try
             {
-                StatusMessage = "Vyberte složku pro export...";
+                StatusMessage = L.Get("Settings.SelectExportFolder");
                 var folders = await _dialogService.PickFoldersAsync(L.Get("Settings.SelectExportFolder"), false);
                 if (folders.Count == 0)
                 {
@@ -657,8 +759,8 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při výběru složky: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se vybrat složku: {ex.Message}");
+                StatusMessage = L.Get("Settings.FolderPickError", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.FolderPickFailed", ex.Message));
             }
         }
 
@@ -681,7 +783,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             try
             {
                 IsSaving = true;
-                StatusMessage = "Testuji připojení k databázi...";
+                StatusMessage = L.Get("Settings.TestingDatabase");
 
                 var providerKind = Enum.TryParse<DatabaseProviderKind>(DatabaseProvider, ignoreCase: true, out var parsedProvider)
                     ? parsedProvider
@@ -697,12 +799,12 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 await using var context = new DiskCheckerDbContext(optionsBuilder.Options);
                 var canConnect = await context.Database.CanConnectAsync();
                 StatusMessage = canConnect
-                    ? "Připojení k databázi je v pořádku. Změna backendu se plně projeví po restartu aplikace."
-                    : "Připojení k databázi selhalo.";
+                    ? L.Get("Settings.DatabaseConnectionOk")
+                    : L.Get("Tui.Settings.ConnectionFailed");
             }
             catch(Exception ex)
             {
-                StatusMessage = $"Test DB selhal: {ex.Message}";
+                StatusMessage = L.Get("Settings.DatabaseTestFailed", ex.Message);
                 await _dialogService.ShowErrorAsync(L.Get("Common.Database"), StatusMessage);
             }
             finally
@@ -716,20 +818,19 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             try
             {
                 IsSaving = true;
-                StatusMessage = "Vytvářím zálohu...";
+                StatusMessage = L.Get("Settings.CreatingBackup");
                 
                 var backupPath = await _backupService.CreateBackupAsync(string.Empty);
                 
-                StatusMessage = $"Záloha vytvořena: {Path.GetFileName(backupPath)}";
-                await _dialogService.ShowMessageAsync(L.Get("Common.BackupCreated"), 
-                    $"Záloha byla úspěšně vytvořena.\n\nUmístění: {backupPath}");
+                StatusMessage = L.Get("Settings.BackupCreatedStatus", Path.GetFileName(backupPath));
+                await _dialogService.ShowMessageAsync(L.Get("Common.BackupCreated"), L.Get("Settings.BackupCreatedMsg", backupPath));
                 
                 await RefreshBackupsAsync();
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při vytváření zálohy: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se vytvořit zálohu: {ex.Message}");
+                StatusMessage = L.Get("Settings.BackupCreateFailed", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.BackupCreateFailedDetail", ex.Message));
             }
             finally
             {
@@ -750,19 +851,18 @@ namespace DiskChecker.UI.Avalonia.ViewModels
                 if (confirmation)
                 {
                     IsSaving = true;
-                    StatusMessage = "Obnovuji ze zálohy...";
+                    StatusMessage = L.Get("Settings.RestoringBackup");
                     
                     await _backupService.RestoreBackupAsync(SelectedBackup.FilePath);
                     
-                    StatusMessage = "Data byla úspěšně obnovena";
-                    await _dialogService.ShowMessageAsync(L.Get("Common.RestoreCompleted"), 
-                        "Data byla úspěšně obnovena ze zálohy.\n\nRestartujte aplikaci pro načtení obnovených dat.");
+                    StatusMessage = L.Get("Settings.BackupRestoredStatus");
+                    await _dialogService.ShowMessageAsync(L.Get("Common.RestoreCompleted"), L.Get("Settings.RestoreCompletedMsg"));
                 }
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při obnovování zálohy: {ex.Message}";
-                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), $"Nepodařilo se obnovit zálohu: {ex.Message}");
+                StatusMessage = L.Get("Settings.BackupRestoreFailedStatus", ex.Message);
+                await _dialogService.ShowErrorAsync(L.Get("Common.Error"), L.Get("Settings.BackupRestoreFailedDetail", ex.Message));
             }
             finally
             {
@@ -786,7 +886,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Chyba při načítání seznamu záloh: {ex.Message}";
+                StatusMessage = L.Get("Settings.LoadBackupsError", ex.Message);
             }
             finally
             {
@@ -859,7 +959,7 @@ namespace DiskChecker.UI.Avalonia.ViewModels
             if (string.IsNullOrWhiteSpace(locale)) return;
             _localizationService.SetLocale(locale);
             Language = locale;
-            StatusMessage = $"Jazyk změněn na: {locale}";
+            StatusMessage = L.Get("Settings.LanguageChanged", locale);
         }
     }
 }

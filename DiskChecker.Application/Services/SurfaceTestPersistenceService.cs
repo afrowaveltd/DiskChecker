@@ -77,13 +77,19 @@ public class SurfaceTestPersistenceService
 
       driveRecord.TotalTests += 1;
 
-      // Calculate test rating based on results
-      var grade = CalculateSurfaceTestGrade(result);
-      var score = CalculateSurfaceTestScore(result);
+      // Calculate test rating based on results using the same authoritative scoring
+      // as the disk-card path (BuildCombinedSurfaceScoreBreakdown).
+      var breakdown = _cardTestService.EvaluateSurfaceScore(result);
+      var grade = Enum.TryParse<QualityGrade>(breakdown.Grade, ignoreCase: true, out var parsedGrade)
+         ? parsedGrade
+         : QualityGrade.F;
+      var score = breakdown.Score;
 
+      // Match the exact session GUID. A disk and timestamp do not identify a run.
+      result.TestId ??= Guid.NewGuid().ToString();
       var testRecord = new TestRecord
       {
-         Id = Guid.NewGuid(),
+         Id = Guid.Parse(result.TestId),
          DriveId = driveRecord.Id,
          TestDate = testDate,
          TestType = SurfaceTestType,
@@ -103,38 +109,36 @@ public class SurfaceTestPersistenceService
          IsCompleted = result.CompletedAtUtc != default && result.ErrorCount == 0
       };
 
+   var sequence = 0;
    foreach(var sample in result.Samples)
    {
       testRecord.SurfaceSamples.Add(new SurfaceTestSampleRecord
       {
          Id = Guid.NewGuid(),
          TestId = testRecord.Id,
+         SequenceIndex = sequence++,
+         Phase = DiskCardTestService.IsWriteSample(sample, result.Operation) ? "Write" : "Read",
+         ProgressPercent = sample.ProgressPercent,
+         ElapsedTicks = sample.Elapsed?.Ticks,
          OffsetBytes = sample.OffsetBytes,
          BlockSizeBytes = sample.BlockSizeBytes,
          ThroughputMbps = sample.ThroughputMbps,
          TimestampUtc = sample.TimestampUtc == default ? null : sample.TimestampUtc,
          ErrorCount = sample.ErrorCount,
          BytesProcessed = sample.OffsetBytes, // Use OffsetBytes as fallback
-         Temperature = result.CurrentTemperatureCelsius ?? 0, // Use drive temperature or default to 0
+         Temperature = sample.TemperatureCelsius ?? result.CurrentTemperatureCelsius,
          Test = testRecord
       });
    }
 
    _dbContext.Tests.Add(testRecord);
-   
+   await using var transaction = _dbContext.Database.IsRelational()
+      ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+      : null;
    try
    {
       await _dbContext.SaveChangesAsync(cancellationToken);
-   }
-   catch(Exception ex)
-   {
-      System.Diagnostics.Debug.WriteLine($"Failed to save surface test {testRecord.Id}: {ex.Message}");
-      throw;
-   }
 
-      // Also save to disk card for card view
-    try
-    {
       var smartSnapshot = new SmartaData
       {
           SerialNumber = DriveIdentityResolver.NormalizeSerial(result.DriveSerialNumber),
@@ -143,67 +147,21 @@ public class SurfaceTestPersistenceService
       };
 
       var card = await _cardTestService.GetOrCreateCardAsync(drive, smartSnapshot, cancellationToken);
-      await _cardTestService.SaveSurfaceTestAsync(card, result, smartSnapshot, cancellationToken);
-    }
-   catch(Exception ex)
+      // The legacy TestRecord.SurfaceSamples collection is authoritative for this path;
+      // do not store a second copy in TestSession.WriteSamples/ReadSamples/TemperatureSamples.
+      await _cardTestService.SaveSurfaceTestAsync(card, result, smartSnapshot, null,
+          persistSamplesInSession: false, cancellationToken);
+      if (transaction != null)
+         await transaction.CommitAsync(cancellationToken);
+   }
+   catch
    {
-      // Log but don't fail - the legacy test record was saved
-      System.Diagnostics.Debug.WriteLine($"Failed to save surface test to disk card: {ex.Message}");
+      if (transaction != null)
+         await transaction.RollbackAsync(cancellationToken);
+      throw;
    }
 
    return testRecord.Id;
 }
 
-   /// <summary>
-   /// Calculates quality grade for surface test based on error count and completion.
-   /// </summary>
-   private static QualityGrade CalculateSurfaceTestGrade(SurfaceTestResult result)
-   {
-      // Critical failures
-      if(result.ErrorCount > 100)
-         return QualityGrade.F;
-
-      if(result.ErrorCount > 10)
-         return QualityGrade.E;
-
-      if(result.ErrorCount > 5)
-         return QualityGrade.D;
-
-      if(result.ErrorCount > 0)
-         return QualityGrade.C;
-
-      // No errors - check performance
-      if(result.AverageSpeedMbps > 100)
-         return QualityGrade.A;
-
-      if(result.AverageSpeedMbps > 50)
-         return QualityGrade.B;
-
-      // Slow but no errors
-      return QualityGrade.C;
-   }
-
-   /// <summary>
-   /// Calculates numeric score for surface test (0-100).
-   /// </summary>
-   private static double CalculateSurfaceTestScore(SurfaceTestResult result)
-   {
-      double score = 100.0;
-
-      // Penalty for errors (severe)
-      if(result.ErrorCount > 0)
-      {
-         var errorPenalty = Math.Min(90, result.ErrorCount * 10);  // Up to -90 points
-         score -= errorPenalty;
-      }
-
-      // Bonus for good speed (minor)
-      if(result.AverageSpeedMbps > 100)
-         score = Math.Min(100, score + 10);  // +10 for excellent speed
-      else if(result.AverageSpeedMbps < 30)
-         score -= 10;  // -10 for very slow
-
-      // Ensure 0-100 range
-      return Math.Max(0, Math.Min(100, score));
-   }
 }

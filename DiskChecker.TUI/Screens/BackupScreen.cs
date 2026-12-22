@@ -1,4 +1,5 @@
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Services;
 using Spectre.Console;
 
@@ -35,10 +36,14 @@ public sealed class BackupScreen : ITuiScreen
         if (disk is null)
         {
             context.Dialogs.Warning(context.L("Backup.Title"), context.L("Tui.Backup.NoDisk"));
-            context.Io.Choose(
+            var noDiskChoice = context.Io.Choose(
                 context.L("Common.Confirmation"),
-                new[] { new TuiChoice(TuiKeys.Back, context.L("Common.Back")) });
-            return ScreenResult.Back();
+                new[]
+                {
+                    new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")),
+                    new TuiChoice(TuiKeys.Back, context.L("Common.Back"))
+                });
+            return noDiskChoice == TuiKeys.MainMenu ? ScreenResult.Menu() : ScreenResult.Back();
         }
 
         var targets = TuiImageBackupService.GetWritableTargets(disk.Path);
@@ -57,6 +62,7 @@ public sealed class BackupScreen : ITuiScreen
                 new(ActionTarget, context.L("Tui.Backup.Action.Target"), targetRoot ?? context.L("Common.NotAvailable")),
                 new(ActionStart, context.L("Backup.StartButton")),
                 new(ActionRestore, context.L("Backup.RestoreButton")),
+                new(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")),
                 new(TuiKeys.Back, context.L("Common.Back")),
             };
 
@@ -85,6 +91,9 @@ public sealed class BackupScreen : ITuiScreen
 
                 case ActionRestore:
                     return ScreenResult.Navigate(ScreenIds.Restore);
+
+                case TuiKeys.MainMenu:
+                    return ScreenResult.Menu();
 
                 default:
                     return ScreenResult.Back();
@@ -262,6 +271,7 @@ public sealed class BackupScreen : ITuiScreen
                                 TargetRoot = targetRoot,
                                 SourceDirectory = sourceDirectory,
                                 EstimatedBytes = required,
+                                SourceIsUsb = disk.BusType == CoreBusType.Usb,
                             },
                             report,
                             operation.Token).ConfigureAwait(false);
@@ -287,7 +297,15 @@ public sealed class BackupScreen : ITuiScreen
 
         if (failure is not null || result is null)
         {
-            context.StatusMessage = context.L("Tui.Backup.Failed", failure?.Message ?? string.Empty);
+            string failureMessage = failure?.Message ?? string.Empty;
+            if (failure is not null)
+            {
+                failureMessage = TuiDiskFailureText.AppendAdvice(
+                    context,
+                    failureMessage,
+                    DiskFailureClassifier.Classify(failure, disk.BusType == CoreBusType.Usb).AdviceKey);
+            }
+            context.StatusMessage = context.L("Tui.Backup.Failed", failureMessage);
             context.Dialogs.Error(context.L("Common.Error"), context.StatusMessage);
             return null;
         }

@@ -46,26 +46,137 @@
                             <TextBlock Grid.Column="2" Text="{Binding L[Settings.ChartWidth]}"/>
                             <TextBlock Grid.Column="3" Text="{Binding L[Settings.ChartPattern]}"/>
                         <TextBlock Grid.Row="1" Text="{Binding L[Settings.ChartActiveWrite]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ActiveWriteStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                            <TextBox Text="{Binding ActiveWriteStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB" MinWidth="78"/>
+                            <ComboBox Width="56"
+                                      ItemsSource="{Binding ActiveWriteStyle.PaletteColors}"
+                                      SelectedItem="{Binding ActiveWriteStyle.SelectedPaletteColor, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding L[Settings.ChartColor]}"
+                                      ToolTip.Tip="{Binding L[Settings.ChartColor]}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="18" Height="18" CornerRadius="3" Background="{Binding Brush}"
+                                                BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                                                AutomationProperties.Name="{Binding Hex}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
                         <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding ActiveWriteStyle.Width, Mode=TwoWay}"/>
                         <ComboBox Grid.Row="1" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding ActiveWriteStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
                         <TextBlock Grid.Row="2" Text="{Binding L[Settings.ChartPreviousWrite]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PreviousWriteStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                            <TextBox Text="{Binding PreviousWriteStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB" MinWidth="78"/>
+                            <ComboBox Width="56"
+                                      ItemsSource="{Binding PreviousWriteStyle.PaletteColors}"
+                                      SelectedItem="{Binding PreviousWriteStyle.SelectedPaletteColor, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding L[Settings.ChartColor]}"
+                                      ToolTip.Tip="{Binding L[Settings.ChartColor]}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="18" Height="18" CornerRadius="3" Background="{Binding Brush}"
+                                                BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                                                AutomationProperties.Name="{Binding Hex}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
                         <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding PreviousWriteStyle.Width, Mode=TwoWay}"/>
                         <ComboBox Grid.Row="2" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding PreviousWriteStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
                         <TextBlock Grid.Row="3" Text="{Binding L[Settings.ChartActiveRead]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ActiveReadStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                            <TextBox Text="{Binding ActiveReadStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB" MinWidth="78"/>
+                            <ComboBox Width="56"
+                                      ItemsSource="{Binding ActiveReadStyle.PaletteColors}"
+                                      SelectedItem="{Binding ActiveReadStyle.SelectedPaletteColor, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding L[Settings.ChartColor]}"
+                                      ToolTip.Tip="{Binding L[Settings.ChartColor]}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="18" Height="18" CornerRadius="3" Background="{Binding Brush}"
+                                                BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                                                AutomationProperties.Name="{Binding Hex}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
                         <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding ActiveReadStyle.Width, Mode=TwoWay}"/>
                         <ComboBox Grid.Row="3" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding ActiveReadStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
                         <TextBlock Grid.Row="4" Text="{Binding L[Settings.ChartPreviousRead]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding PreviousReadStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                            <TextBox Text="{Binding PreviousReadStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB" MinWidth="78"/>
+                            <ComboBox Width="56"
+                                      ItemsSource="{Binding PreviousReadStyle.PaletteColors}"
+                                      SelectedItem="{Binding PreviousReadStyle.SelectedPaletteColor, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding L[Settings.ChartColor]}"
+                                      ToolTip.Tip="{Binding L[Settings.ChartColor]}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="18" Height="18" CornerRadius="3" Background="{Binding Brush}"
+                                                BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                                                AutomationProperties.Name="{Binding Hex}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
                         <TextBox Grid.Row="4" Grid.Column="2" Text="{Binding PreviousReadStyle.Width, Mode=TwoWay}"/>
                         <ComboBox Grid.Row="4" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding PreviousReadStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
                         <TextBlock Grid.Row="5" Text="{Binding L[Settings.ChartSeek]}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                        <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding SeekStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB"/>
+                        <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                            <TextBox Text="{Binding SeekStyle.Color, Mode=TwoWay}" Watermark="#RRGGBB" MinWidth="78"/>
+                            <ComboBox Width="56"
+                                      ItemsSource="{Binding SeekStyle.PaletteColors}"
+                                      SelectedItem="{Binding SeekStyle.SelectedPaletteColor, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding L[Settings.ChartColor]}"
+                                      ToolTip.Tip="{Binding L[Settings.ChartColor]}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="18" Height="18" CornerRadius="3" Background="{Binding Brush}"
+                                                BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1"
+                                                AutomationProperties.Name="{Binding Hex}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
                         <TextBox Grid.Row="5" Grid.Column="2" Text="{Binding SeekStyle.Width, Mode=TwoWay}"/>
                         <ComboBox Grid.Row="5" Grid.Column="3" ItemsSource="{Binding ChartPatternNames}" SelectedIndex="{Binding SeekStyle.PatternIndex, Mode=TwoWay}" HorizontalAlignment="Stretch"/>
                         </Grid>
+                        <TextBlock Text="{Binding L[Settings.ChartPreview]}" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                        <Border Background="{DynamicResource ThemeCardBackgroundBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8">
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="180,*" ColumnSpacing="8">
+                                    <TextBlock Text="{Binding L[Settings.ChartActiveWrite]}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Path Grid.Column="1" Data="M 0,6 L 100,6" Stroke="{Binding ActiveWriteStyle.PreviewBrush}"
+                                          StrokeThickness="{Binding ActiveWriteStyle.PreviewThickness}"
+                                          StrokeDashArray="{Binding ActiveWriteStyle.PreviewDashArray}"
+                                          StrokeLineCap="Round" Height="14" Stretch="Fill" HorizontalAlignment="Stretch"/>
+                                </Grid>                                <Grid ColumnDefinitions="180,*" ColumnSpacing="8">
+                                    <TextBlock Text="{Binding L[Settings.ChartPreviousWrite]}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Path Grid.Column="1" Data="M 0,6 L 100,6" Stroke="{Binding PreviousWriteStyle.PreviewBrush}"
+                                          StrokeThickness="{Binding PreviousWriteStyle.PreviewThickness}"
+                                          StrokeDashArray="{Binding PreviousWriteStyle.PreviewDashArray}"
+                                          StrokeLineCap="Round" Height="14" Stretch="Fill" HorizontalAlignment="Stretch"/>
+                                </Grid>                                <Grid ColumnDefinitions="180,*" ColumnSpacing="8">
+                                    <TextBlock Text="{Binding L[Settings.ChartActiveRead]}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Path Grid.Column="1" Data="M 0,6 L 100,6" Stroke="{Binding ActiveReadStyle.PreviewBrush}"
+                                          StrokeThickness="{Binding ActiveReadStyle.PreviewThickness}"
+                                          StrokeDashArray="{Binding ActiveReadStyle.PreviewDashArray}"
+                                          StrokeLineCap="Round" Height="14" Stretch="Fill" HorizontalAlignment="Stretch"/>
+                                </Grid>                                <Grid ColumnDefinitions="180,*" ColumnSpacing="8">
+                                    <TextBlock Text="{Binding L[Settings.ChartPreviousRead]}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Path Grid.Column="1" Data="M 0,6 L 100,6" Stroke="{Binding PreviousReadStyle.PreviewBrush}"
+                                          StrokeThickness="{Binding PreviousReadStyle.PreviewThickness}"
+                                          StrokeDashArray="{Binding PreviousReadStyle.PreviewDashArray}"
+                                          StrokeLineCap="Round" Height="14" Stretch="Fill" HorizontalAlignment="Stretch"/>
+                                </Grid>                                <Grid ColumnDefinitions="180,*" ColumnSpacing="8">
+                                    <TextBlock Text="{Binding L[Settings.ChartSeek]}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    <Path Grid.Column="1" Data="M 0,6 L 100,6" Stroke="{Binding SeekStyle.PreviewBrush}"
+                                          StrokeThickness="{Binding SeekStyle.PreviewThickness}"
+                                          StrokeDashArray="{Binding SeekStyle.PreviewDashArray}"
+                                          StrokeLineCap="Round" Height="14" Stretch="Fill" HorizontalAlignment="Stretch"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                         <Button Content="{Binding L[Settings.ChartReset]}" Command="{Binding ResetChartAppearanceCommand}" HorizontalAlignment="Left"/>
                     </StackPanel>
                 </Border>
@@ -88,13 +199,13 @@
                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
                             <ComboBox Grid.Column="1"
                                       ItemsSource="{Binding AvailableLanguages}"
-                                      SelectedItem="{Binding Language}"
+                                      SelectedItem="{Binding SelectedLanguageItem}"
                                       HorizontalAlignment="Stretch"
                                       Background="{DynamicResource ThemeCardBackgroundBrush}"
                                       BorderBrush="{DynamicResource ThemeBorderBrush}">
                                 <ComboBox.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}"/>
+                                        <TextBlock Text="{Binding DisplayName}"/>
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
@@ -106,6 +217,21 @@
                                        Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
                             <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableReportLanguages}"
                                       SelectedItem="{Binding ReportLanguage}" HorizontalAlignment="Stretch"/>
+                        </Grid>
+
+                        <Grid ColumnDefinitions="200,*" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding L[Settings.EnableLogging]}"
+                                       TextWrapping="Wrap" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                            <CheckBox Grid.Column="1" IsChecked="{Binding EnableLogging}"
+                                      Content="{Binding L[Settings.LoggingHint]}"/>
+                        </Grid>
+                        <Grid ColumnDefinitions="200,*" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding L[Settings.LogLevel]}"
+                                       TextWrapping="Wrap" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ThemeTextSecondaryBrush}"/>
+                            <ComboBox Grid.Column="1" ItemsSource="{Binding AvailableLogLevels}"
+                                      SelectedItem="{Binding LogLevel}" HorizontalAlignment="Stretch"/>
                         </Grid>
 
                         <Grid ColumnDefinitions="200,*,Auto" ColumnSpacing="8">

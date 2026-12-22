@@ -1,5 +1,6 @@
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Core.Services;
 using DiskChecker.TUI.Screens;
 using DiskChecker.TUI.Services;
 using DiskChecker.Tui.Tests.Support;
@@ -15,11 +16,13 @@ public sealed class AbsoluteDestructiveScreenTests
         FakeSmartaProvider provider,
         FakeSanitizationService sanitization,
         FakeSeekExecutor seekExecutor,
-        out FakeDiskDetectionService detection)
+        out FakeDiskDetectionService detection,
+        FakePowerManagementService? power = null)
     {
         var fakeDetection = new FakeDiskDetectionService();
         fakeDetection.Drives.Add(FakeDiskDetectionService.Sample());
         detection = fakeDetection;
+        var powerService = power ?? new FakePowerManagementService();
 
         return TestHarness.Create(configure: services =>
         {
@@ -31,6 +34,8 @@ public sealed class AbsoluteDestructiveScreenTests
             services.AddSingleton<IDiskSanitizationService>(sanitization);
             services.RemoveAll<ISeekTestExecutor>();
             services.AddSingleton<ISeekTestExecutor>(seekExecutor);
+            services.RemoveAll<IPowerManagementService>();
+            services.AddSingleton<IPowerManagementService>(powerService);
         });
     }
 
@@ -70,6 +75,110 @@ public sealed class AbsoluteDestructiveScreenTests
         var progress = harness.Io.LastProgress!.Snapshot();
         Assert.Equal(8, progress.Phases.Count);
         Assert.All(progress.Phases, phase => Assert.NotEqual(TuiPhaseState.Pending, phase.State));
+    }
+
+    [Fact]
+    public async Task DestructiveWorkflowStartsAndRestoresPowerSession()
+    {
+        var power = new FakePowerManagementService();
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            new FakeSanitizationService(),
+            new FakeSeekExecutor(),
+            out var detection,
+            power);
+        harness.Context.Selection.SelectedDisk = detection.Drives[0];
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Equal(1, power.DisposeCalls);
+        Assert.Equal(0, power.ActiveCount);
+        Assert.Contains("Aktivováno řízení napájení", harness.Io.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AbortedSeekStopsAbsoluteWorkflowAndShowsUsbAdvice()
+    {
+        var sanitization = new FakeSanitizationService();
+        var seek = new FakeSeekExecutor
+        {
+            ReturnAbortedResult = true,
+            AbortedFailureKind = DiskFailureKind.DeviceDisappeared,
+            AbortedFailureSide = DiskFailureSide.UsbBridgeOrCable,
+            AbortedAdviceKey = DiskFailureClassifier.AdviceUsbDisconnected,
+            AbortedNotes = "Seek test aborted at sample 3: DeviceDisappeared",
+        };
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            sanitization,
+            seek,
+            out var detection);
+        var disk = detection.Drives[0];
+        disk.BusType = CoreBusType.Usb;
+        harness.Context.Selection.SelectedDisk = disk;
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        var screen = CreateScreen();
+        await screen.ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, sanitization.SanitizeCalls);
+        Assert.Equal(0, sanitization.PartitionCalls);
+        Assert.Contains("Seek test selhal", harness.Io.Output, StringComparison.Ordinal);
+        Assert.Contains("USB", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Test selhal", harness.Io.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FailedDestructiveWorkflowStillRestoresPowerSession()
+    {
+        var power = new FakePowerManagementService();
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            new FakeSanitizationService { ThrowOnSanitize = true },
+            new FakeSeekExecutor(),
+            out var detection,
+            power);
+        harness.Context.Selection.SelectedDisk = detection.Drives[0];
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Equal(1, power.DisposeCalls);
+        Assert.Equal(0, power.ActiveCount);
+        Assert.Contains("simulované selhání", harness.Io.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PowerWarningIsSurfacedAndWorkflowContinues()
+    {
+        var power = new FakePowerManagementService { WarningMessage = "sleep inhibitor unavailable" };
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            new FakeSanitizationService(),
+            new FakeSeekExecutor(),
+            out var detection,
+            power);
+        harness.Context.Selection.SelectedDisk = detection.Drives[0];
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, power.BeginCalls);
+        Assert.Equal(1, power.RestoreCalls);
+        Assert.Contains("sleep inhibitor unavailable", harness.Io.Output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -183,6 +292,35 @@ public sealed class AbsoluteDestructiveScreenTests
     }
 
     [Fact]
+    public async Task ChangedDiskIdentityAbortsBeforeDestructiveSanitization()
+    {
+        var sanitization = new FakeSanitizationService();
+        using var harness = CreateHarness(
+            new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() },
+            sanitization,
+            new FakeSeekExecutor(),
+            out var detection);
+
+        var original = detection.Drives[0];
+        harness.Context.Selection.SelectedDisk = original;
+        // The selected/displayed disk was swapped for another unit at the same path
+        // before the workflow started; the fresh identity guard must refuse I/O.
+        detection.Drives[0] = FakeDiskDetectionService.Sample(
+            path: original.Path, name: original.Name, size: original.TotalSize);
+        detection.Drives[0].SerialNumber = "SWAPPED-FIXTURE-9999";
+
+        harness.Io.EnqueueChoice("start");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await CreateScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, sanitization.SanitizeCalls);
+        Assert.Equal(0, sanitization.PartitionCalls);
+        Assert.Contains("refused", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task SanitizationFailureAbortsTheWorkflowButKeepsTheUi()
     {
         var sanitization = new FakeSanitizationService { ThrowOnSanitize = true };
@@ -201,6 +339,7 @@ public sealed class AbsoluteDestructiveScreenTests
         var result = await screen.ShowAsync(harness.Context, TestContext.Current.CancellationToken);
 
         Assert.Equal(ScreenAction.Back, result.Action);
-        Assert.Contains("přerušen", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Test selhal", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("simulované selhání zařízení", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
     }
 }

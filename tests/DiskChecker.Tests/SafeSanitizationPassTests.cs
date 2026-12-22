@@ -39,6 +39,20 @@ public sealed class SafeSanitizationPassTests
     }
 
     [Fact]
+    public async Task ForwardsConfirmedTargetIdentityToSanitizer()
+    {
+        var service = Substitute.For<IDiskSanitizationService>();
+        var ct = TestContext.Current.CancellationToken;
+        var expectedIdentity = new DiskChecker.Core.Models.SanitizationTargetIdentity("test-device", 4096, "ABC123");
+        var expected = new SanitizationResult { Success = true, BytesWritten = 4096, BytesRead = 4096 };
+        service.SanitizeDiskAsync("test-device", 4096, false, false, string.Empty, null, ct, expectedIdentity)
+            .Returns(Task.FromResult(expected));
+
+        Assert.Same(expected, await SafeSanitizationPass.RunAsync(service, "test-device", 4096, null, ct, expectedIdentity));
+        await service.Received(1).SanitizeDiskAsync("test-device", 4096, false, false, string.Empty, null, ct, expectedIdentity);
+    }
+
+    [Fact]
     public async Task CancellationDoesNotReleaseCallerBeforeServiceReturns()
     {
         using var cts = new CancellationTokenSource();

@@ -75,6 +75,12 @@ public sealed class SafeDestructiveScreen : ITuiScreen
     /// <summary>Backup volumes offered by the screen; tests inject a temporary folder.</summary>
     internal IReadOnlyList<TuiSafeBackupTarget>? BackupTargetsOverride { get; set; }
 
+    /// <summary>Image format of the safe backup: raw sector image or fixed VHDx (default raw).</summary>
+    internal TuiBackupMode ImageFormat { get; set; } = TuiBackupMode.RawImage;
+
+    /// <summary>Backup target independence check; tests can force a same-disk refusal.</summary>
+    internal Func<string, string, bool> TargetSafetyCheck { get; set; } = TuiBackupDestinationSafety.IsIndependent;
+
     public async Task<ScreenResult> ShowAsync(TuiContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -102,6 +108,9 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 case "mode":
                     ShowModeSelector(context);
                     break;
+                case "format":
+                    ShowFormatSelector(context);
+                    break;
                 case "target":
                     ShowTargetSelector(context);
                     break;
@@ -127,7 +136,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
 
     private void LoadTargets(TuiContext context)
     {
-        long required = _disk?.TotalSize ?? 0;
+        long required = TuiImageBackupService.GetRequiredBytes(_disk?.TotalSize ?? 0, ImageFormat);
         _targets = BackupTargetsOverride ?? TuiSafeWorkflowService.DiscoverTargets(_disk?.Path);
 
         _selectedTarget = _targets
@@ -171,6 +180,29 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             default:
                 break;
         }
+    }
+
+    private void ShowFormatSelector(TuiContext context)
+    {
+        var choices = new List<TuiChoice>
+        {
+            new("raw", context.L("Backup.Mode.Raw"), context.L("Tui.SafeDestructive.Format.RawDesc")),
+            new("vhdx", context.L("Backup.Mode.Vhdx"), context.L("Tui.SafeDestructive.Format.VhdxDesc")),
+        };
+
+        switch (context.Io.Choose(context.L("Tui.SafeDestructive.FormatTitle"), choices))
+        {
+            case "raw":
+                ImageFormat = TuiBackupMode.RawImage;
+                break;
+            case "vhdx":
+                ImageFormat = TuiBackupMode.VhdxImage;
+                break;
+            default:
+                return;
+        }
+
+        LoadTargets(context);
     }
 
     private void ShowTargetSelector(TuiContext context)
@@ -226,6 +258,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             (context.L("Tui.SafeDestructive.Label.Path"), TuiFormats.Ellipsis(_disk.Path, valueWidth)),
             (context.L("Tui.SafeDestructive.Label.Size"), TuiFormats.Bytes(_disk.TotalSize)),
             (context.L("Tui.SafeDestructive.Label.Mode"), ModeLabel(context)),
+            (context.L("Tui.SafeDestructive.Label.Format"), FormatLabel(context)),
             (context.L("Tui.SafeDestructive.Label.Target"),
                 _selectedTarget is null
                     ? context.L("Tui.SafeDestructive.Target.None")
@@ -262,6 +295,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         ? context.L("Tui.SafeDestructive.Mode.BackupOnly")
         : context.L("SafeDestructive.Mode.BackupRestore");
 
+    private string FormatLabel(TuiContext context) => ImageFormat == TuiBackupMode.VhdxImage
+        ? context.L("Backup.Mode.Vhdx")
+        : context.L("Backup.Mode.Raw");
+
     private string ModeDescription(TuiContext context) => _mode == TuiSafeMode.BackupOnly
         ? context.L("Tui.SafeDestructive.Notice.BackupOnly")
         : context.L("Tui.SafeDestructive.Notice.BackupRestore");
@@ -283,6 +320,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             new("start", context.L("Tui.SafeDestructive.Action.Start"), Enabled: canStart),
             new("mode", context.L("Tui.SafeDestructive.Action.Mode")),
+            new("format", context.L("Tui.SafeDestructive.Action.Format")),
             new("target", context.L("Tui.SafeDestructive.Action.Target")),
         };
 
@@ -354,6 +392,23 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             return;
         }
 
+        if (!TargetSafetyCheck(_disk.Path, _selectedTarget.Root))
+        {
+            string unsafeMessage = context.L("Tui.SafeDestructive.Error.TargetNotIndependent");
+            context.Dialogs.Error(context.L("SafeDestructive.Title"), unsafeMessage);
+            _status = unsafeMessage;
+            return;
+        }
+
+        long requiredBytes = TuiImageBackupService.GetRequiredBytes(_disk.TotalSize, ImageFormat);
+        if (!_selectedTarget.HasRoomFor(requiredBytes))
+        {
+            string noSpace = context.L("Tui.SafeDestructive.Targets.NotEnough", TuiFormats.Bytes(requiredBytes));
+            context.Dialogs.Error(context.L("SafeDestructive.Title"), noSpace);
+            _status = noSpace;
+            return;
+        }
+
         string backupFolder = Path.Combine(
             _selectedTarget.Root,
             TuiSafeWorkflowService.BackupFolderPrefix + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
@@ -365,7 +420,8 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                     _disk.Name,
                     _disk.Path,
                     TuiFormats.Bytes(_disk.TotalSize),
-                    backupFolder),
+                    backupFolder,
+                    FormatLabel(context)),
                 danger: true))
         {
             _status = context.L("Tui.SafeDestructive.Status.Declined");
@@ -433,67 +489,91 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         _status = context.L("Tui.SafeDestructive.Status.Running");
         bool aborted = false;
         string? failure = null;
-
-        await context.Io.RunLiveAsync(context.L("SafeDestructive.Title"), progress, async state =>
+        IPowerManagementSession? powerSession = null;
+        string? powerStatusMessage = null;
+        try
         {
-            try
+            (powerSession, powerStatusMessage) = await TuiPowerSession
+                .StartAsync(context, linked.Token).ConfigureAwait(false);
+
+            await context.Io.RunLiveAsync(context.L("SafeDestructive.Title"), progress, async state =>
             {
-                await RunPrepareAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
-                await RunBackupAsync(context, state, weights, bases, target, backupSeries, linked.Token).ConfigureAwait(false);
-                await RunVerifyBackupAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
-
-                if (_mode == TuiSafeMode.BackupOnly)
+                try
                 {
-                    string skipped = context.L("Tui.SafeDestructive.Phase.Skipped");
-                    state.SetPhaseState(PhaseTest, TuiPhaseState.Skipped, skipped);
-                    state.SetPhaseState(PhaseRestore, TuiPhaseState.Skipped, skipped);
-                    state.SetPhaseState(PhaseVerifyRestore, TuiPhaseState.Skipped, skipped);
-                }
-                else
-                {
-                    await VerifyTargetAsync(context, linked.Token).ConfigureAwait(false);
-                    _destructivePhaseStarted = true;
-                    await RunTestAsync(context, state, weights, bases, writeSeries, readSeries, linked.Token).ConfigureAwait(false);
-                    await RunRestoreAsync(context, state, weights, bases, writeSeries, linked.Token).ConfigureAwait(false);
-                    await RunVerifyRestoreAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
-                }
+                    if (!string.IsNullOrWhiteSpace(powerStatusMessage))
+                        state.AddLog(powerStatusMessage!);
+                    await RunPrepareAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
+                    await RunBackupAsync(context, state, weights, bases, target, backupSeries, linked.Token).ConfigureAwait(false);
+                    await RunVerifyBackupAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
 
-                await RunFinaliseAsync(context, state, weights, bases, startedAt, linked.Token).ConfigureAwait(false);
-                state.Percent = 100;
-            }
-            catch (OperationCanceledException)
+                    if (_mode == TuiSafeMode.BackupOnly)
+                    {
+                        string skipped = context.L("Tui.SafeDestructive.Phase.Skipped");
+                        state.SetPhaseState(PhaseTest, TuiPhaseState.Skipped, skipped);
+                        state.SetPhaseState(PhaseRestore, TuiPhaseState.Skipped, skipped);
+                        state.SetPhaseState(PhaseVerifyRestore, TuiPhaseState.Skipped, skipped);
+                    }
+                    else
+                    {
+                        await VerifyTargetAsync(context, linked.Token).ConfigureAwait(false);
+                        _destructivePhaseStarted = true;
+                        await RunTestAsync(context, state, weights, bases, writeSeries, readSeries, linked.Token).ConfigureAwait(false);
+                        await RunRestoreAsync(context, state, weights, bases, writeSeries, linked.Token).ConfigureAwait(false);
+                        await RunVerifyRestoreAsync(context, state, weights, bases, linked.Token).ConfigureAwait(false);
+                    }
+
+                    await RunFinaliseAsync(context, state, weights, bases, startedAt, linked.Token).ConfigureAwait(false);
+                    state.Percent = 100;
+                }
+                catch (OperationCanceledException)
+                {
+                    aborted = true;
+                    if (_destructivePhaseStarted && !_restoreCompleted)
+                    {
+                        await EmergencyRestoreAsync(context, state, weights, bases,
+                            context.L("SafeDestructive.Emergency.CancelledAfterDestructive")).ConfigureAwait(false);
+                    }
+
+                    state.AddLog(context.L("SafeDestructive.Log.OperationCancelled"));
+                }
+                catch (Exception ex)
+                {
+                    aborted = true;
+                    var isUsb = _disk?.BusType == CoreBusType.Usb;
+                    var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
+                    failure = TuiDiskFailureText.AppendAdvice(
+                        context,
+                        DiskChecker.Core.Services.PowerSessionGuard.Describe(ex),
+                        diagnosis.AdviceKey);
+                    if (_destructivePhaseStarted && !_restoreCompleted)
+                    {
+                        await EmergencyRestoreAsync(context, state, weights, bases,
+                            context.L("SafeDestructive.Emergency.ErrorAfterDestructive", failure)).ConfigureAwait(false);
+                    }
+
+                    state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", failure));
+                }
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (!aborted)
             {
-                aborted = true;
-                if (_destructivePhaseStarted && !_restoreCompleted)
-                {
-                    await EmergencyRestoreAsync(context, state, weights, bases,
-                        context.L("SafeDestructive.Emergency.CancelledAfterDestructive")).ConfigureAwait(false);
-                }
-
-                state.AddLog(context.L("SafeDestructive.Log.OperationCancelled"));
+                return;
             }
-            catch (Exception ex)
-            {
-                aborted = true;
-                failure = ex.Message;
-                if (_destructivePhaseStarted && !_restoreCompleted)
-                {
-                    await EmergencyRestoreAsync(context, state, weights, bases,
-                        context.L("SafeDestructive.Emergency.ErrorAfterDestructive", ex.Message)).ConfigureAwait(false);
-                }
 
-                state.AddLog(context.L("Tui.SafeDestructive.Log.Failed", ex.Message));
-            }
-        }, cancellationToken).ConfigureAwait(false);
-
-        if (!aborted)
-        {
-            return;
+            _status = failure is null
+                ? context.L("Tui.SafeDestructive.Status.Cancelled")
+                : context.L("Tui.SafeDestructive.Status.Error", failure);
         }
-
-        _status = failure is null
-            ? context.L("Tui.SafeDestructive.Status.Cancelled")
-            : context.L("Tui.SafeDestructive.Status.Error", failure);
+        finally
+        {
+            string? restoreWarning = await TuiPowerSession.StopAsync(context, powerSession).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(restoreWarning))
+            {
+                _status = string.IsNullOrWhiteSpace(_status)
+                    ? restoreWarning!
+                    : _status + " " + restoreWarning;
+            }
+        }
     }
 
     private async Task RunPrepareAsync(
@@ -541,6 +621,8 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 disk.TotalSize,
                 disk.Name,
                 reporter,
+                ImageFormat,
+                disk.BusType == CoreBusType.Usb,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -577,6 +659,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 backup.Sha256,
                 backup.TotalBytes,
                 reporter,
+                backup.Manifest.DataStartOffset,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -623,6 +706,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         if (disk is null)
         {
             throw new InvalidOperationException(context.L("Tui.SafeDestructive.Error.NoDisk"));
+        }
+        if (_backup is null || !_backup.Verified || string.IsNullOrWhiteSpace(_backup.Sha256))
+        {
+            throw new InvalidOperationException(context.L("SafeDestructive.Error.BackupNotVerified"));
         }
 
         state.SetPhaseState(PhaseTest, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.Test"));
@@ -679,7 +766,9 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         try
         {
             _sanitize = await Task.Run(
-                    () => SafeSanitizationPass.RunAsync(sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken),
+                    () => SafeSanitizationPass.RunAsync(
+                        sanitization, disk.Path, disk.TotalSize, reporter, cancellationToken,
+                        ExpectedSanitizationTarget()),
                     cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -717,6 +806,17 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                     cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
+            if (!result.IsCompleted || result.WasAborted)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string failureMessage = context.L(
+                    "Tui.SafeDestructive.Detail.SeekFailed", result.Notes ?? string.Empty);
+                failureMessage = TuiDiskFailureText.AppendAdvice(context, failureMessage, result.FailureAdviceKey);
+                state.SetPhaseState(PhaseTest, TuiPhaseState.Failed, failureMessage);
+                throw new IOException(failureMessage);
+            }
+
             _seeks[current] = result;
         }
 
@@ -744,19 +844,35 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             throw new InvalidOperationException(context.L("Tui.SafeDestructive.Error.NoBackup"));
         }
+        if (!backup.Verified || string.IsNullOrWhiteSpace(backup.Sha256))
+        {
+            throw new InvalidOperationException(context.L("SafeDestructive.Error.BackupNotVerified"));
+        }
 
         state.SetPhaseState(PhaseRestore, TuiPhaseState.Running, context.L("Tui.SafeDestructive.Detail.Restore"));
         state.Phase = context.L("Tui.SafeDestructive.Phase.Restore");
 
         await VerifyTargetAsync(context, cancellationToken).ConfigureAwait(false);
         var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, series, null);
-        var restored = await Workflow.RestoreAsync(
-                backup.ImagePath,
-                disk.Path,
-                backup.TotalBytes,
-                reporter,
-                cancellationToken)
-            .ConfigureAwait(false);
+        TuiSafeRestoreResult restored;
+        try
+        {
+            restored = await Workflow.RestoreVerifiedAsync(
+                    backup.ImagePath,
+                    disk.Path,
+                    backup.TotalBytes,
+                    backup.Sha256,
+                    reporter,
+                    backup.Manifest.DataStartOffset,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (InvalidDataException)
+        {
+            string message = context.L("Tui.SafeDestructive.Error.BackupChanged");
+            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, message);
+            throw new IOException(message);
+        }
 
         state.SetPhaseState(
             PhaseRestore,
@@ -860,6 +976,13 @@ public sealed class SafeDestructiveScreen : ITuiScreen
             provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
     }
 
+    private DiskChecker.Core.Models.SanitizationTargetIdentity? ExpectedSanitizationTarget() =>
+        _confirmedTarget is { } target
+            ? new DiskChecker.Core.Models.SanitizationTargetIdentity(
+                target.Path, target.Capacity, target.Serial, target.SerialFromSmart, target.OsSerial,
+                target.UseEliminationIdentity)
+            : null;
+
     private async Task EmergencyRestoreAsync(
         TuiContext context,
         TuiProgress state,
@@ -884,7 +1007,8 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         {
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
             var reporter = CreateTransferReporter(state, weights, bases, PhaseRestore, null, null);
-            await Workflow.RestoreAsync(backup.ImagePath, disk.Path, backup.TotalBytes, reporter, CancellationToken.None)
+            await Workflow.RestoreVerifiedAsync(backup.ImagePath, disk.Path, backup.TotalBytes,
+                    backup.Sha256, reporter, backup.Manifest.DataStartOffset, CancellationToken.None)
                 .ConfigureAwait(false);
 
             await VerifyTargetAsync(context, CancellationToken.None).ConfigureAwait(false);
@@ -909,8 +1033,14 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         }
         catch (Exception ex)
         {
-            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, ex.Message);
-            state.AddLog(context.L("Tui.SafeDestructive.Emergency.Failed", ex.Message));
+            var isUsb = _disk?.BusType == CoreBusType.Usb;
+            var diagnosis = DiskFailureClassifier.Classify(ex, isUsb);
+            string message = ex is InvalidDataException
+                ? context.L("Tui.SafeDestructive.Error.BackupChanged")
+                : ex.Message;
+            message = TuiDiskFailureText.AppendAdvice(context, message, diagnosis.AdviceKey);
+            state.SetPhaseState(PhaseRestore, TuiPhaseState.Failed, message);
+            state.AddLog(context.L("Tui.SafeDestructive.Emergency.Failed", message));
         }
     }
 
@@ -928,15 +1058,10 @@ public sealed class SafeDestructiveScreen : ITuiScreen
 
         var smart = _smartAfter ?? _smartBefore;
         using var scope = context.CreateScope();
-        var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
-        var repository = scope.ServiceProvider.GetRequiredService<IDiskCardRepository>();
-        var certificateGenerator = scope.ServiceProvider.GetRequiredService<ICertificateGenerator>();
-
-        var card = await cardService.GetOrCreateCardAsync(disk, smart, cancellationToken).ConfigureAwait(false);
+        var persistence = scope.ServiceProvider.GetRequiredService<SafeDestructiveResultPersistenceService>();
 
         var session = new TestSession
         {
-            DiskCardId = card.Id,
             SessionId = Guid.NewGuid(),
             TestType = TestType.AbsoluteDestructive,
             StartedAt = startedAt,
@@ -968,39 +1093,44 @@ public sealed class SafeDestructiveScreen : ITuiScreen
                 : _smartAfter?.Temperature,
         };
 
-        session = await repository.CreateTestSessionAsync(session).ConfigureAwait(false);
+        var outcome = await persistence.PersistAsync(
+            disk,
+            smart,
+            session,
+            (savedSession, card, certificate) =>
+            {
+                certificate.CertificateNumber = BuildCertificateNumber();
+                certificate.TestType = context.L("Tui.SafeDestructive.Certificate.TestType");
+                certificate.Grade = _grade;
+                certificate.Score = _score;
+                certificate.TestDuration = savedSession.Duration;
+                certificate.SanitizationPerformed = _sanitize is not null;
+                certificate.SanitizationMethod = _sanitize is null ? null : context.L("Tui.SafeDestructive.Certificate.SanitizeMethod");
+                certificate.DataVerified = _backup?.Verified == true && _backup.UnreadableBytes == 0;
+                certificate.Recommended = _score >= 70;
+                certificate.Notes = BuildNotes(context, smart);
+                certificate.TemperatureRange = _maxTemperature > 0
+                    ? string.Create(CultureInfo.InvariantCulture, $"{_minTemperature}-{_maxTemperature}°C")
+                    : "N/A";
+                certificate.ErrorCount = _sanitize?.ErrorsDetected ?? 0;
+                certificate.SeekAvgLatencyMs = _seeks.Count == 0
+                    ? null
+                    : _seeks.Values.SelectMany(result => result.Samples).Select(sample => sample.LatencyMs).DefaultIfEmpty(0).Average();
+                certificate.SeekTestSummary = _seeks.Count == 0
+                    ? null
+                    : string.Join(" | ", _seeks.Select(pair => string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{pair.Key}: {pair.Value.AverageLatencyMs:F2} ms")));
+                certificate.RecommendationNotes = _results;
+                return certificate;
+            },
+            cancellationToken).ConfigureAwait(false);
 
-        var certificate = await certificateGenerator.GenerateCertificateAsync(session, card).ConfigureAwait(false);
-        certificate.CertificateNumber = BuildCertificateNumber();
-        certificate.TestType = context.L("Tui.SafeDestructive.Certificate.TestType");
-        certificate.Grade = _grade;
-        certificate.Score = _score;
-        certificate.TestDuration = session.Duration;
-        certificate.SanitizationPerformed = _sanitize is not null;
-        certificate.SanitizationMethod = _sanitize is null ? null : context.L("Tui.SafeDestructive.Certificate.SanitizeMethod");
-        certificate.DataVerified = _backup?.Verified ?? false;
-        certificate.Recommended = _score >= 70;
-        certificate.Notes = BuildNotes(context, smart);
-        certificate.TemperatureRange = _maxTemperature > 0
-            ? string.Create(CultureInfo.InvariantCulture, $"{_minTemperature}-{_maxTemperature}°C")
-            : "N/A";
-        certificate.ErrorCount = _sanitize?.ErrorsDetected ?? 0;
-        certificate.SeekAvgLatencyMs = _seeks.Count == 0
-            ? null
-            : _seeks.Values.SelectMany(result => result.Samples).Select(sample => sample.LatencyMs).DefaultIfEmpty(0).Average();
-        certificate.SeekTestSummary = _seeks.Count == 0
-            ? null
-            : string.Join(" | ", _seeks.Select(pair => string.Create(
-                CultureInfo.InvariantCulture,
-                $"{pair.Key}: {pair.Value.AverageLatencyMs:F2} ms")));
-        certificate.RecommendationNotes = _results;
-
-        certificate = await repository.CreateCertificateAsync(certificate).ConfigureAwait(false);
-
+        var certificate = outcome.Certificate;
         _certificate = certificate;
-        _sessionId = session.Id;
-        context.Selection.SelectedDiskCardId = card.Id;
-        context.Selection.SelectedTestSessionId = session.Id;
+        _sessionId = outcome.SessionId;
+        context.Selection.SelectedDiskCardId = outcome.CardId;
+        context.Selection.SelectedTestSessionId = outcome.SessionId;
         context.Selection.SelectedCertificateId = certificate.Id;
         _status = context.L("Tui.SafeDestructive.Status.Saved", certificate.CertificateNumber, _grade, _score);
     }
@@ -1019,46 +1149,11 @@ public sealed class SafeDestructiveScreen : ITuiScreen
     private int CalculateSafeScore()
     {
         double averageWrite = _sanitize?.WriteSpeedMBps ?? _backupSpeedMBps;
-        double score = averageWrite switch
-        {
-            >= 250 => 95,
-            >= 200 => 85,
-            >= 150 => 70,
-            >= 100 => 55,
-            >= 60 => 40,
-            >= 30 => 25,
-            _ => 10,
-        };
-
-        var smart = _smartAfter ?? _smartBefore;
-        if (smart is not null)
-        {
-            int reallocated = smart.ReallocatedSectorCount ?? 0;
-            int pending = smart.PendingSectorCount ?? 0;
-            int uncorrectable = smart.UncorrectableErrorCount ?? 0;
-            int media = smart.MediaErrors ?? 0;
-
-            score -= Math.Min(40, reallocated * 3.0);
-            score -= Math.Min(55, pending * 18.0);
-            score -= Math.Min(55, uncorrectable * 15.0);
-            score -= Math.Min(55, media * 15.0);
-
-            if (pending > 0 || uncorrectable > 0 || media > 0 || smart.IsFailing)
-            {
-                score = Math.Min(score, 34);
-            }
-            else if (reallocated > 50)
-            {
-                score = Math.Min(score, 49);
-            }
-            else if (reallocated > 0)
-            {
-                score = Math.Min(score, 79);
-            }
-        }
-
-        return (int)Math.Clamp(score, 0, 100);
+        return DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateScore(
+            averageWrite, _smartAfter ?? _smartBefore);
     }
+
+    private string CalculateSafeGrade() => DiskChecker.Core.Scoring.SafeDestructiveScoring.CalculateGrade(CalculateSafeScore());
 
     private string BuildResults(TuiContext context, DateTime startedAt)
     {
@@ -1068,6 +1163,7 @@ public sealed class SafeDestructiveScreen : ITuiScreen
         builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Path"), _disk?.Path ?? "—")).Append('\n');
         builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Size"), TuiFormats.Bytes(_disk?.TotalSize ?? 0))).Append('\n');
         builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Mode"), ModeLabel(context))).Append('\n');
+        builder.Append(ResultLine(context, context.L("Tui.SafeDestructive.Label.Format"), FormatLabel(context))).Append('\n');
 
         if (_backup is not null)
         {

@@ -13,11 +13,23 @@ public class QualityCalculator : IQualityCalculator
     // Product policy, not a guaranteed safe sector count.
     public const int ReallocationWarningLimit = 10;
 
+    private readonly ILocaleProvider? _locale;
+
+    /// <summary>Creates the calculator; an optional locale provider localizes explanatory warnings.</summary>
+    public QualityCalculator(ILocaleProvider? locale = null)
+    {
+        _locale = locale;
+    }
+
     private const string HistoricalThermalFailureExplanation =
         "SMART zaznamenal v minulosti překročení povoleného teplotního limitu. " +
         "Tato událost je historická a zůstává zaznamenána. " +
         "Aktuální měření a kompletní fyzické testy však neprokázaly chybu média ani aktuální kritický stav disku. " +
         "Hodnocení bylo proto sníženo kvůli historii tepelného namáhání, nikoli klasifikováno jako aktuální selhání.";
+
+    private string GetHistoricalThermalFailureExplanation() =>
+        _locale?.GetString("Quality.Warning.HistoricalThermalFailure",
+            HistoricalThermalFailureExplanation) ?? HistoricalThermalFailureExplanation;
 
     private enum MediaCategory
     {
@@ -73,7 +85,7 @@ public class QualityCalculator : IQualityCalculator
         if (IsHistoricalTemperatureOnlyFailure(smartaData))
         {
             score = Math.Clamp(score - 15, 0, 100);
-            warnings.Add(HistoricalThermalFailureExplanation);
+            warnings.Add(GetHistoricalThermalFailureExplanation());
         }
 
         var grade = score switch
@@ -86,25 +98,78 @@ public class QualityCalculator : IQualityCalculator
             _ => QualityGrade.F
         };
 
-        grade = ApplyGradeCeilings(smartaData, category, grade);
-        return new QualityRating(grade, score) { Warnings = warnings };
+        var ceilingReasons = new List<string>();
+        grade = ApplyGradeCeilings(smartaData, category, grade, ceilingReasons);
+        return new QualityRating(grade, score)
+        {
+            Warnings = warnings,
+            GradeCeilingReasons = ceilingReasons
+        };
+    }
+
+    private string Localize(string key, string fallback, params object[] args)
+    {
+        var template = _locale?.GetString(key, fallback) ?? fallback;
+        return args.Length == 0
+            ? template
+            : string.Format(System.Globalization.CultureInfo.InvariantCulture, template, args);
     }
 
     private static MediaCategory GetMediaCategory(SmartaData smartaData)
     {
-        if (!string.IsNullOrWhiteSpace(smartaData.DeviceType) &&
-            smartaData.DeviceType.Contains("nvme", StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(smartaData.DeviceType))
         {
-            return MediaCategory.Nvme;
+            var declared = smartaData.DeviceType;
+            if (declared.Contains("nvme", StringComparison.OrdinalIgnoreCase))
+                return MediaCategory.Nvme;
+            if (declared.Contains("ssd", StringComparison.OrdinalIgnoreCase) ||
+                declared.Contains("solid", StringComparison.OrdinalIgnoreCase))
+                return MediaCategory.SataSsd;
+            if (declared.Contains("hdd", StringComparison.OrdinalIgnoreCase) ||
+                declared.Contains("rotational", StringComparison.OrdinalIgnoreCase))
+                return MediaCategory.Hdd;
         }
 
-        if (smartaData.AvailableSpare.HasValue || smartaData.PercentageUsed.HasValue || smartaData.WearLevelingCount.HasValue)
+        // smartctl reports rotation_rate=0 for solid-state media and >0 for spinning disks.
+        if (smartaData.RotationRate is > 0)
+            return MediaCategory.Hdd;
+        if (smartaData.RotationRate == 0)
+            return MediaCategory.SataSsd;
+
+        var names = smartaData.Attributes?
+            .Select(attribute => attribute.Name ?? string.Empty)
+            .ToArray() ?? Array.Empty<string>();
+
+        // Rotational evidence wins over vendor wear-looking attributes on HDDs.
+        if (HasAttribute(names, "Spin_Up_Time") ||
+            HasAttribute(names, "Head_Flying_Hours") ||
+            HasAttribute(names, "Seek_Error_Rate") ||
+            HasAttribute(names, "Rotation_Rate"))
+        {
+            return MediaCategory.Hdd;
+        }
+
+        if (smartaData.AvailableSpare.HasValue ||
+            smartaData.PercentageUsed.HasValue ||
+            smartaData.WearLevelingCount.HasValue ||
+            HasAttribute(names, "Media_Wearout_Indicator") ||
+            HasAttribute(names, "SSD_Life_Left") ||
+            HasAttribute(names, "Available_Reservd_Space") ||
+            HasAttribute(names, "Endurance_Remaining") ||
+            HasAttribute(names, "Total_LBAs_Written") ||
+            HasAttribute(names, "NAND_Writes_1GiB") ||
+            HasAttribute(names, "Host_Writes_32MiB") ||
+            HasAttribute(names, "Host_Reads_32MiB") ||
+            HasAttribute(names, "Percent_Lifetime_Remain"))
         {
             return MediaCategory.SataSsd;
         }
 
         return MediaCategory.Hdd;
     }
+
+    private static bool HasAttribute(IReadOnlyList<string> names, string name) =>
+        names.Any(candidate => string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase));
 
     private static void ApplyAgePenalty(SmartaData smartaData, MediaCategory category, List<string> warnings, ref double score)
     {
@@ -376,42 +441,75 @@ public class QualityCalculator : IQualityCalculator
         }
     }
 
-    private static QualityGrade ApplyGradeCeilings(SmartaData smartaData, MediaCategory category, QualityGrade grade)
+    private QualityGrade ApplyGradeCeilings(
+        SmartaData smartaData,
+        MediaCategory category,
+        QualityGrade grade,
+        List<string> reasons)
     {
+        QualityGrade Cap(QualityGrade max, string reason)
+        {
+            var capped = MaxGrade(grade, max);
+            if (capped > grade)
+                reasons.Add(reason);
+            return capped;
+        }
+
         if (!smartaData.IsHealthy)
         {
-            grade = MaxGrade(grade, QualityGrade.E);
+            grade = Cap(QualityGrade.E, Localize(
+                "Quality.Ceiling.SmartUnhealthy",
+                "SMART overall health reports a problem (grade capped at E)."));
         }
 
         if (smartaData.PendingSectorCount is > 0 || smartaData.UncorrectableErrorCount is > 0 || smartaData.MediaErrors is > 0)
         {
-            grade = MaxGrade(grade, QualityGrade.E);
+            grade = Cap(QualityGrade.E, Localize(
+                "Quality.Ceiling.PendingOrMediaErrors",
+                "Pending reallocated sectors, uncorrectable errors or media errors were reported (grade capped at E)."));
         }
 
         if (category == MediaCategory.Hdd)
         {
             if (smartaData.ReallocatedSectorCount is >= ReallocationWarningLimit)
             {
-                grade = MaxGrade(grade, QualityGrade.E);
+                grade = Cap(QualityGrade.E, Localize(
+                    "Quality.Ceiling.HddReallocated",
+                    "Reallocated sector count reached {0} (grade capped at E).",
+                    smartaData.ReallocatedSectorCount.Value));
             }
             if (smartaData.PowerOnHours is > 45_000)
             {
-                grade = MaxGrade(grade, QualityGrade.D);
+                grade = Cap(QualityGrade.D, Localize(
+                    "Quality.Ceiling.HddAge",
+                    "Power-on hours {0} exceed 45,000 (grade capped at D).",
+                    smartaData.PowerOnHours.Value));
             }
         }
         else
         {
+            var used = smartaData.PercentageUsed.HasValue
+                ? smartaData.PercentageUsed.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "N/A";
+            var spare = smartaData.AvailableSpare.HasValue
+                ? smartaData.AvailableSpare.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "N/A";
+            string WearReason(string cap) => Localize(
+                "Quality.Ceiling.SsdWear",
+                "SSD wear {0} % / available spare {1} % (grade capped at {2}).",
+                used, spare, cap);
+
             if (smartaData.PercentageUsed is > 50 || smartaData.AvailableSpare is < 90)
             {
-                grade = MaxGrade(grade, QualityGrade.C);
+                grade = Cap(QualityGrade.C, WearReason("C"));
             }
             if (smartaData.PercentageUsed is > 70 || smartaData.AvailableSpare is < 85)
             {
-                grade = MaxGrade(grade, QualityGrade.D);
+                grade = Cap(QualityGrade.D, WearReason("D"));
             }
             if (smartaData.PercentageUsed is > 85 || smartaData.AvailableSpare is < 80)
             {
-                grade = MaxGrade(grade, QualityGrade.E);
+                grade = Cap(QualityGrade.E, WearReason("E"));
             }
         }
 

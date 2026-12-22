@@ -209,7 +209,9 @@ public sealed class CertificateModalityTests
     [Fact]
     public async Task CombinedPdf_RejectsDifferentPhysicalDiskIdentity()
     {
-        var generator = NewGenerator();
+        var settings = Substitute.For<ISettingsService>();
+        settings.GetCertificatePathAsync().Returns(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var generator = new CertificateGenerator(settingsService: settings);
         var first = new DiskCertificate
         {
             DiskCardId = 101, TestSessionId = 401, GeneratedAt = DateTime.UtcNow,
@@ -220,5 +222,6 @@ public sealed class CertificateModalityTests
             }
         };
         await Assert.ThrowsAsync<InvalidOperationException>(() => generator.GeneratePdfAsync(first));
+        await settings.DidNotReceive().GetCertificatePathAsync();
     }
 }

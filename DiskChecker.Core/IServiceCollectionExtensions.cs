@@ -13,7 +13,8 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddCoreServices(this IServiceCollection services)
     {
         // Register core services
-        services.AddSingleton<Interfaces.IQualityCalculator, Services.QualityCalculator>();
+        services.AddSingleton<Interfaces.IQualityCalculator>(sp =>
+            new Services.QualityCalculator(sp.GetService<Interfaces.ILocaleProvider>()));
         services.AddSingleton<Services.SmartTrendService>();
         
         return services;

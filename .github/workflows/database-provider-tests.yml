@@ -1,0 +1,71 @@
+name: Database provider integration tests
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'DiskChecker.Infrastructure/**'
+      - 'tests/DiskChecker.Tests/DatabaseProviderIntegrationTests.cs'
+      - 'tests/DiskChecker.Tests/DatabaseSchemaInitializerTests.cs'
+      - 'tests/DiskChecker.Tests/ProviderNeutralSqlTests.cs'
+      - '.github/workflows/database-provider-tests.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'DiskChecker.Infrastructure/**'
+      - 'tests/DiskChecker.Tests/DatabaseProviderIntegrationTests.cs'
+      - 'tests/DiskChecker.Tests/DatabaseSchemaInitializerTests.cs'
+      - 'tests/DiskChecker.Tests/ProviderNeutralSqlTests.cs'
+      - '.github/workflows/database-provider-tests.yml'
+
+jobs:
+  server-providers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: diskchecker
+          POSTGRES_PASSWORD: diskchecker_test_only
+          POSTGRES_DB: diskchecker_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U diskchecker -d diskchecker_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "DiskChecker_Test_Only_1!"
+        ports:
+          - 1433:1433
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Wait for SQL Server
+        shell: bash
+        run: |
+          for i in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/1433) 2>/dev/null; then
+              echo "SQL Server is accepting connections"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "SQL Server did not become ready" >&2
+          exit 1
+      - name: Run live PostgreSQL and SQL Server integration tests
+        env:
+          DISKCHECKER_TEST_POSTGRES: "Host=127.0.0.1;Port=5432;Database=diskchecker_test;Username=diskchecker;Password=diskchecker_test_only;Include Error Detail=false"
+          DISKCHECKER_TEST_SQLSERVER: "Server=127.0.0.1,1433;Database=DiskCheckerTest;User Id=sa;Password=DiskChecker_Test_Only_1!;TrustServerCertificate=True;Encrypt=False"
+        run: dotnet test tests/DiskChecker.Tests/DiskChecker.Tests.csproj -c Release --filter "FullyQualifiedName~DatabaseProviderIntegrationTests"

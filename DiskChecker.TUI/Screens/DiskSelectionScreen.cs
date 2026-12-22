@@ -124,7 +124,7 @@ public sealed class DiskSelectionScreen : ITuiScreen
             bool isSystemDisk = drive.IsSystemDisk;
 
             // The system disk is implicitly locked and can never be unlocked.
-            bool isLocked = isSystemDisk || lockedDisks.Any(identifier => IsSameDisk(identifier, drive.Path));
+            bool isLocked = isSystemDisk || DiskChecker.Application.Services.DriveIdentityResolver.IsLockedByAny(lockedDisks, drive);
 
             board.Entries.Add(new DiskEntry
             {
@@ -187,7 +187,10 @@ public sealed class DiskSelectionScreen : ITuiScreen
 
         if (DriveIdentityResolver.IsReliableSerialNumber(smart.SerialNumber))
         {
+            if (string.IsNullOrWhiteSpace(drive.OsSerialNumber))
+                drive.OsSerialNumber = drive.SerialNumber;
             drive.SerialNumber = DriveIdentityResolver.NormalizeSerial(smart.SerialNumber);
+            drive.SerialNumberFromSmart = true;
         }
 
         if (!string.IsNullOrWhiteSpace(smart.FirmwareVersion))
@@ -252,45 +255,8 @@ public sealed class DiskSelectionScreen : ITuiScreen
     /// Finds the stored disk card. Serial numbers are the identity; a device path is a
     /// transient OS slot, so it may only be reused when the model and capacity still match.
     /// </summary>
-    private static async Task<DiskCard?> FindCardAsync(IDiskCardRepository repository, CoreDriveInfo drive, SmartaData? smart)
-    {
-        string serial = DriveIdentityResolver.IsReliableSerialNumber(smart?.SerialNumber)
-            ? smart!.SerialNumber
-            : drive.SerialNumber ?? string.Empty;
-        string model = !string.IsNullOrWhiteSpace(smart?.DeviceModel) ? smart!.DeviceModel : drive.Name ?? "Unknown";
-        string firmware = !string.IsNullOrWhiteSpace(smart?.FirmwareVersion) ? smart!.FirmwareVersion : drive.FirmwareVersion ?? string.Empty;
-
-        string identityKey = DriveIdentityResolver.BuildIdentityKey(drive.Path, serial, model, firmware);
-        DiskCard? bySerial = await repository.GetBySerialNumberAsync(identityKey).ConfigureAwait(false);
-        if (bySerial is not null)
-        {
-            return bySerial;
-        }
-
-        if (DriveIdentityResolver.IsReliableSerialNumber(serial))
-        {
-            return null;
-        }
-
-        DiskCard? byPath = await repository.GetByDevicePathAsync(drive.Path).ConfigureAwait(false);
-        if (byPath is null)
-        {
-            return null;
-        }
-
-        bool sameModel = string.Equals(
-            NormalizeToken(byPath.ModelName),
-            NormalizeToken(model),
-            StringComparison.Ordinal);
-        bool sameCapacity = byPath.Capacity <= 0
-            || drive.TotalSize <= 0
-            || Math.Abs(byPath.Capacity - drive.TotalSize) < 32L * 1024L * 1024L;
-        bool pathFallbackAllowed = sameModel && sameCapacity && !DriveIdentityResolver.IsReliableSerialNumber(byPath.SerialNumber);
-        return pathFallbackAllowed ? byPath : null;
-    }
-
-    private static string NormalizeToken(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToUpperInvariant();
+    private static Task<DiskCard?> FindCardAsync(IDiskCardRepository repository, CoreDriveInfo drive, SmartaData? smart) =>
+        TuiDiskCardLookup.FindAsync(repository, drive, smart);
 
     private static string BuildVolumesDisplay(CoreDriveInfo drive)
     {
@@ -320,38 +286,6 @@ public sealed class DiskSelectionScreen : ITuiScreen
         }
 
         return result;
-    }
-
-    /// <summary>Path comparison used by the desktop lock list (path or drive number).</summary>
-    internal static bool IsSameDisk(string? first, string? second)
-    {
-        if (string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(second))
-        {
-            return false;
-        }
-
-        if (string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        int? firstNumber = ExtractDriveNumber(first);
-        int? secondNumber = ExtractDriveNumber(second);
-        return firstNumber is not null && secondNumber is not null && firstNumber.Value == secondNumber.Value;
-    }
-
-    private static int? ExtractDriveNumber(string path)
-    {
-        var digits = new StringBuilder(path.Length);
-        foreach (char character in path)
-        {
-            if (char.IsDigit(character))
-            {
-                digits.Append(character);
-            }
-        }
-
-        return int.TryParse(digits.ToString(), NumberStyles.Integer, Invariant, out int number) ? number : null;
     }
 
     // --------------------------------------------------------------- rendering
@@ -744,13 +678,26 @@ public sealed class DiskSelectionScreen : ITuiScreen
                 return;
             }
 
-            await context.GetRequiredService<ISettingsService>().UnlockDiskAsync(entry.Drive.Path).ConfigureAwait(false);
+            var lockIdentifier = DiskChecker.Application.Services.DriveIdentityResolver.BuildLockIdentifier(entry.Drive);
+            var settings = context.GetRequiredService<ISettingsService>();
+            await settings.UnlockDiskAsync(entry.Drive.Path).ConfigureAwait(false);
+            if (!string.Equals(lockIdentifier, entry.Drive.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                await settings.UnlockDiskAsync(lockIdentifier).ConfigureAwait(false);
+            }
             entry.IsLocked = false;
             context.StatusMessage = context.L("Tui.DiskSelection.Unlocked", entry.DisplayName);
             return;
         }
 
-        await context.GetRequiredService<ISettingsService>().LockDiskAsync(entry.Drive.Path).ConfigureAwait(false);
+        var identifier = DiskChecker.Application.Services.DriveIdentityResolver.BuildLockIdentifier(entry.Drive);
+        var lockSettings = context.GetRequiredService<ISettingsService>();
+        // Replace any legacy path lock with the stable identity when available.
+        if (await lockSettings.IsDiskLockedAsync(entry.Drive.Path).ConfigureAwait(false))
+        {
+            await lockSettings.UnlockDiskAsync(entry.Drive.Path).ConfigureAwait(false);
+        }
+        await lockSettings.LockDiskAsync(identifier).ConfigureAwait(false);
         entry.IsLocked = true;
         context.StatusMessage = context.L("Tui.DiskSelection.Locked", entry.DisplayName);
     }

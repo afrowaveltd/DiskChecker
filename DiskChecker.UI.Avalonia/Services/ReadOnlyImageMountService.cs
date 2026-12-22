@@ -16,6 +16,14 @@ namespace DiskChecker.UI.Avalonia.Services;
 /// </summary>
 public static class ReadOnlyImageMountService
 {
+    private static string Loc(string key, string fallback, params object[] args)
+    {
+        var loc = App.GetService<LocaleService>();
+        if (loc != null)
+            return loc.Get(key, args);
+        return args.Length == 0 ? fallback : string.Format(System.Globalization.CultureInfo.InvariantCulture, fallback, args);
+    }
+
     public sealed record MountedImage(
         string ImagePath, string AccessPath, string? LinuxDevice,
         IReadOnlyList<string> LinuxMountDirectories, bool OwnedByDiskChecker);
@@ -26,7 +34,7 @@ public static class ReadOnlyImageMountService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
         if (!File.Exists(imagePath))
-            return new MountAttempt(false, "Soubor obrazu neexistuje.", null);
+            return new MountAttempt(false, Loc("Mount.ImageMissing", "Soubor obrazu neexistuje."), null);
 
         try
         {
@@ -34,13 +42,13 @@ public static class ReadOnlyImageMountService
                 return await AttachWindowsAsync(imagePath, ct);
             if (OperatingSystem.IsLinux())
                 return await AttachLinuxAsync(imagePath, ct);
-            return new MountAttempt(false, "Ověření systémovým připojením není na této platformě implementováno.", null);
+            return new MountAttempt(false, Loc("Mount.PlatformUnsupported", "Ověření systémovým připojením není na této platformě implementováno."), null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             return new MountAttempt(false,
-                $"Systém odmítl obraz připojit jen pro čtení: {ex.Message}", null);
+                Loc("Mount.SystemRejectedReadOnly", "Systém odmítl obraz připojit jen pro čtení: {0}", ex.Message), null);
         }
     }
 
@@ -75,7 +83,7 @@ public static class ReadOnlyImageMountService
         if (!string.Equals(Path.GetExtension(imagePath), ".vhdx", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(Path.GetExtension(imagePath), ".vhd", StringComparison.OrdinalIgnoreCase))
             return new MountAttempt(false,
-                "Windows neumí tento RAW .img obraz přímo připojit jako virtuální disk. Pro ověření použij VHDX nebo Debian/qemu-nbd.",
+                Loc("Mount.WindowsRawUnsupported", "Windows neumí tento RAW .img obraz přímo připojit jako virtuální disk. Pro ověření použij VHDX nebo Debian/qemu-nbd."),
                 null);
 
         var quoted = PsString(Path.GetFullPath(imagePath));
@@ -106,12 +114,11 @@ public static class ReadOnlyImageMountService
         var existing = response.StartsWith("EXISTING|", StringComparison.Ordinal);
         var volumes = response.Contains('|') ? response[(response.IndexOf('|') + 1)..].Trim() : "";
         var access = string.IsNullOrWhiteSpace(volumes)
-            ? "Správa disků (obraz je připojen, ale oddíl nemá písmeno)"
+            ? Loc("Mount.DiskManagementAccess", "Správa disků (obraz je připojen, ale oddíl nemá písmeno)")
             : volumes;
 
         return new MountAttempt(true,
-            $"Windows obraz připojil pouze pro čtení. Přístup: {access}. " +
-            "Tím je ověřeno připojení obrazu, nikoli správnost všech zálohovaných souborů.",
+            Loc("Mount.WindowsAttachedReadOnly", "Windows obraz připojil pouze pro čtení. Přístup: {0}. Tím je ověřeno připojení obrazu, nikoli správnost všech zálohovaných souborů.", access),
             new MountedImage(imagePath, access, null, Array.Empty<string>(), !existing));
     }
 
@@ -126,7 +133,7 @@ public static class ReadOnlyImageMountService
         var device = Enumerable.Range(0, 16).Select(i => $"/dev/nbd{i}")
             .FirstOrDefault(IsUnusedNbd);
         if (device == null)
-            return new MountAttempt(false, "Není dostupné volné zařízení /dev/nbdX. Ověř instalaci qemu-utils a modul nbd (sudo modprobe nbd max_part=16).", null);
+            return new MountAttempt(false, Loc("Mount.NoFreeNbd", "Není dostupné volné zařízení /dev/nbdX. Ověř instalaci qemu-utils a modul nbd (sudo modprobe nbd max_part=16)."), null);
 
         var format = string.Equals(Path.GetExtension(imagePath), ".vhdx", StringComparison.OrdinalIgnoreCase)
             ? "vhdx" : "raw";
@@ -154,7 +161,7 @@ public static class ReadOnlyImageMountService
                     await Task.Delay(250, ct);
             }
             if (size <= 0)
-                throw new InvalidDataException("NBD zařízení nehlásí platnou virtuální kapacitu.");
+                throw new InvalidDataException(Loc("Mount.NbdNoCapacity", "NBD zařízení nehlásí platnou virtuální kapacitu."));
 
             // Mount supported filesystems read-only where possible. If they
             // are encrypted or unknown, expose the verified /dev/nbdX instead.
@@ -192,8 +199,7 @@ public static class ReadOnlyImageMountService
             catch (Exception) { /* A block-device attach is still a valid format check. */ }
 
             return new MountAttempt(true,
-                $"Linux připojil obraz jen pro čtení jako {device} ({size} B). " +
-                $"Přístup: {access}. Připojení samo o sobě neověřuje obsah každého souboru.",
+                Loc("Mount.LinuxAttachedReadOnly", "Linux připojil obraz jen pro čtení jako {0} ({1} B). Přístup: {2}. Připojení samo o sobě neověřuje obsah každého souboru.", device, size, access),
                 new MountedImage(imagePath, access, device, directories, true));
         }
         catch
@@ -240,7 +246,7 @@ public static class ReadOnlyImageMountService
         };
         foreach (var arg in args) psi.ArgumentList.Add(arg);
         using var process = Process.Start(psi) ??
-            throw new IOException($"Nástroj {fileName} se nepodařilo spustit.");
+            throw new IOException(Loc("Mount.ToolStartFailed", "Nástroj {0} se nepodařilo spustit.", fileName));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(90));
         try

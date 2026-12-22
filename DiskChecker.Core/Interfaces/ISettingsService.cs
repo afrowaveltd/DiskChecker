@@ -23,6 +23,10 @@ public interface ISettingsService
     Task<string> GetReportLanguageAsync() => Task.FromResult("follow");
     /// <summary>Persist a certificate language independently of the UI language.</summary>
     Task SetReportLanguageAsync(string language) => Task.CompletedTask;
+    /// <summary>Terminal theme preference: auto (environment), dark, light or contrast.</summary>
+    Task<string> GetTuiThemeAsync() => Task.FromResult("auto");
+    /// <summary>Persist the terminal theme preference.</summary>
+    Task SetTuiThemeAsync(string theme) => Task.CompletedTask;
     Task<bool> GetEnableLoggingAsync();
     Task SetEnableLoggingAsync(bool value);
     Task<string> GetLogLevelAsync();
@@ -85,13 +89,12 @@ public interface ISettingsService
 
     // SMART probe configuration (persisted)
     Task<int> GetSmartCacheTtlMinutesAsync();
+    /// <summary>Sets and persists SMART cache TTL in minutes (clamped to at least 1).</summary>
     Task SetSmartCacheTtlMinutesAsync(int minutes);
     Task<int> GetSmartProbeTimeoutSecondsAsync();
     Task SetSmartProbeTimeoutSecondsAsync(int seconds);
     Task<int> GetSmartProbeParallelismAsync();
     Task SetSmartProbeParallelismAsync(int parallelism);
-    // Persisted setter for SMART cache TTL
-    Task SetSmartCacheTtlMinutesAsyncPersistent(int minutes);
     
     // Disk Lock Management
     /// <summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DiskChecker.Core.Services;
 
 namespace DiskChecker.Core.Models;
 
@@ -357,6 +358,18 @@ public class SeekTestResult
     /// Human-readable notes/summary.
     /// </summary>
     public string? Notes { get; set; }
+
+    /// <summary>Classified failure kind when the test aborted because of a device or I/O failure.</summary>
+    public DiskFailureKind? FailureKind { get; set; }
+
+    /// <summary>Likely side of the I/O path that caused the failure.</summary>
+    public DiskFailureSide? FailureSide { get; set; }
+
+    /// <summary>Stable failure code or native error code for diagnostics.</summary>
+    public string? FailureCode { get; set; }
+
+    /// <summary>Localization key of actionable advice for the classified failure.</summary>
+    public string? FailureAdviceKey { get; set; }
 
     /// <summary>
     /// The SMART-informed recommendation that was used.

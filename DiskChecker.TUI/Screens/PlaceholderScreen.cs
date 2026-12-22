@@ -15,7 +15,7 @@ public sealed class PlaceholderScreen : ITuiScreen
         context.Io.Line("[yellow]Tato obrazovka je zatím ve výstavbě.[/]");
         var choice = context.Io.Choose("Co dál?", new[]
         {
-            new TuiChoice(TuiKeys.MainMenu, "☰ Navigace"),
+            new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")),
         }, allowCancel: true);
         return Task.FromResult(choice == TuiKeys.MainMenu ? ScreenResult.Menu() : ScreenResult.Back());
     }

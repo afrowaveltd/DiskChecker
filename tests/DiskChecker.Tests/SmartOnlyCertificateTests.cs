@@ -184,9 +184,12 @@ public class SmartOnlyCertificateTests
     private static DiskCheckerDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<DiskCheckerDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .UseSqlite("Data Source=:memory:")
             .Options;
-        return new DiskCheckerDbContext(options);
+        var context = new DiskCheckerDbContext(options);
+        context.Database.OpenConnection();
+        context.Database.EnsureCreated();
+        return context;
     }
 
     private static DiskCardTestService CreateService(DiskCheckerDbContext context)

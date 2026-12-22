@@ -433,12 +433,12 @@ public class DataExportImportService : IDataExportImportService
         }
         catch (OperationCanceledException)
         {
-            result = new ImportResult { Success = false, ErrorMessage = "Import byl zrušen." };
+            result = new ImportResult { Success = false, ErrorMessage = UiText.Loc("Service.Import.Cancelled", "Import byl zrušen.") };
         }
         catch (Exception ex)
         {
             result = new ImportResult { Success = false, ErrorMessage = ex.Message };
-            result.Warnings.Add($"Chyba při importu: {ex.Message}");
+            result.Warnings.Add(UiText.Loc("Service.Import.Error", "Chyba při importu: {0}", ex.Message));
         }
 
         return result;

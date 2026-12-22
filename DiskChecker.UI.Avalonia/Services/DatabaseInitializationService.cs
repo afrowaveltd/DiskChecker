@@ -22,11 +22,8 @@ public class DatabaseInitializationService : IHostedService
         using var scope = _serviceProvider.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<DiskCheckerDbContext>();
         
-        // Ensure database is created
-        await dbContext.Database.EnsureCreatedAsync(cancellationToken);
-        
-        // Apply any pending migrations (if using migrations)
-        // await dbContext.Database.MigrateAsync(cancellationToken);
+        // Create/upgrade the database through EF Core migrations (with legacy SQLite baseline).
+        await DatabaseSchemaInitializer.InitializeAsync(dbContext, cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

@@ -19,10 +19,10 @@ public partial class PerformanceGauge : UserControl
     }
 
     public static readonly StyledProperty<string> TitleProperty =
-        AvaloniaProperty.Register<PerformanceGauge, string>(nameof(Title), "Výkon disku");
+        AvaloniaProperty.Register<PerformanceGauge, string>(nameof(Title), Services.UiText.Loc("Gauge.DefaultTitle", "Výkon disku"));
 
     public static readonly StyledProperty<string> SubtitleProperty =
-        AvaloniaProperty.Register<PerformanceGauge, string>(nameof(Subtitle), "Aktuální telemetrie testu");
+        AvaloniaProperty.Register<PerformanceGauge, string>(nameof(Subtitle), Services.UiText.Loc("Gauge.DefaultSubtitle", "Aktuální telemetrie testu"));
 
     public static readonly StyledProperty<string> UnitProperty =
         AvaloniaProperty.Register<PerformanceGauge, string>(nameof(Unit), "MB/s");
@@ -77,7 +77,7 @@ public partial class PerformanceGauge : UserControl
         AvaloniaProperty.Register<PerformanceGauge, string>(nameof(EtaText), "--:--");
 
     public static readonly StyledProperty<string> StatusTextProperty =
-        AvaloniaProperty.Register<PerformanceGauge, string>(nameof(StatusText), "Připraveno");
+        AvaloniaProperty.Register<PerformanceGauge, string>(nameof(StatusText), Services.UiText.Loc("Gauge.DefaultStatus", "Připraveno"));
 
     public static readonly StyledProperty<bool> IsOverheatedProperty =
         AvaloniaProperty.Register<PerformanceGauge, bool>(nameof(IsOverheated));

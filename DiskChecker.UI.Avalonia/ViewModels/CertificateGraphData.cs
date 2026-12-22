@@ -34,5 +34,5 @@ public readonly record struct CertificateGraphData(
         "N/A",
         "N/A",
         "N/A",
-        "Pro tento test nejsou dostupné jednotlivé grafové vzorky.");
+        App.GetService<DiskChecker.UI.Avalonia.Services.LocaleService>()?.GetString("CertificateGraph.NoSamples", "Pro tento test nejsou dostupné jednotlivé grafové vzorky.") ?? "Pro tento test nejsou dostupné jednotlivé grafové vzorky.");
 }

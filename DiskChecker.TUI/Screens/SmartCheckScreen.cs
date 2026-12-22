@@ -192,7 +192,7 @@ public sealed class SmartCheckScreen : ITuiScreen
             new("raw", "🧾 Raw smartctl výstup"),
             new("cache", "🧹 Vyčistit SMART cache"),
             new("back", "↩ Zpět"),
-            new(TuiKeys.MainMenu, "☰ Navigace"),
+            new(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")),
         };
 
         if (_smart is not null && _result?.Rating is not null)

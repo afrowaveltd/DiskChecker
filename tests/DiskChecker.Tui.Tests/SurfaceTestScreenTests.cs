@@ -1,9 +1,11 @@
 using DiskChecker.Core.Interfaces;
 using DiskChecker.Core.Models;
+using DiskChecker.Infrastructure.Persistence;
 using NSubstitute;
 using DiskChecker.TUI.Screens;
 using DiskChecker.TUI.Services;
 using DiskChecker.Tui.Tests.Support;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
@@ -63,6 +65,47 @@ public sealed class SurfaceTestScreenTests
     }
 
     [Fact]
+    public async Task SwappedDiskIdentityAbortsDestructiveWriteAndSanitization()
+    {
+        var provider = new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() };
+        var runner = new FakeSurfaceRunner();
+        var sanitization = new FakeSanitizationService();
+        var detection = new FakeDiskDetectionService();
+        var original = FakeDiskDetectionService.Sample();
+        detection.Drives.Add(original);
+
+        using var harness = TestHarness.Create(configure: services =>
+        {
+            services.RemoveAll<ISmartaProvider>();
+            services.AddSingleton<ISmartaProvider>(provider);
+            services.RemoveAll<IDiskDetectionService>();
+            services.AddSingleton<IDiskDetectionService>(detection);
+            services.RemoveAll<ITuiSurfaceTestRunner>();
+            services.AddSingleton<ITuiSurfaceTestRunner>(runner);
+            services.RemoveAll<IDiskSanitizationService>();
+            services.AddSingleton<IDiskSanitizationService>(sanitization);
+        });
+
+        harness.Context.Selection.SelectedDisk = original;
+        // Simulate the disk being replaced by another unit at the same device path.
+        var swapped = FakeDiskDetectionService.Sample(path: original.Path, name: original.Name, size: original.TotalSize);
+        swapped.SerialNumber = "SWAPPED-SURFACE-9999";
+        detection.Drives[0] = swapped;
+
+        harness.Io.EnqueueChoice("write");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("sanitize");
+        harness.Io.EnqueueConfirm(true);
+        harness.Io.EnqueueChoice("back");
+
+        await new SurfaceTestScreen().ShowAsync(harness.Context, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, runner.RunCalls);
+        Assert.Equal(0, sanitization.SanitizeCalls);
+        Assert.Contains("refused", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task SanitizationRunsThroughSanitizationService()
     {
         var provider = new FakeSmartaProvider { Data = FakeSmartaProvider.Sample() };
@@ -92,6 +135,13 @@ public sealed class SurfaceTestScreenTests
 
         Assert.Equal(1, sanitization.SanitizeCalls);
         Assert.Contains("Sanitizace", harness.Io.Output, StringComparison.OrdinalIgnoreCase);
+        using var verificationScope = harness.Services.CreateScope();
+        var db = verificationScope.ServiceProvider.GetRequiredService<DiskCheckerDbContext>();
+        var storedSession = await db.TestSessions.AsNoTracking()
+            .Include(s => s.WriteSamples).Include(s => s.ReadSamples)
+            .OrderByDescending(s => s.Id).FirstAsync(TestContext.Current.CancellationToken);
+        Assert.NotEmpty(storedSession.WriteSamples);
+        Assert.NotEmpty(storedSession.ReadSamples);
     }
 
     [Fact]

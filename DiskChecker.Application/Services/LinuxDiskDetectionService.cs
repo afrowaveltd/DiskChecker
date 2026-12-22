@@ -10,9 +10,13 @@ using Microsoft.Extensions.Logging;
 
 namespace DiskChecker.Application.Services;
 
+internal delegate Task<string?> LinuxCommandRunnerAsync(
+    string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
+
 public class LinuxDiskDetectionService : IDiskDetectionService
 {
     private readonly ISmartaProvider? _smartaProvider;
+    private readonly LinuxCommandRunnerAsync _commandRunner;
 
     /// <summary>
     /// Creates a new LinuxDiskDetectionService.
@@ -20,8 +24,14 @@ public class LinuxDiskDetectionService : IDiskDetectionService
     /// initial disk detection and stored in CoreDriveInfo.SupportsSmart.
     /// </summary>
     public LinuxDiskDetectionService(ISmartaProvider? smartaProvider = null)
+        : this(smartaProvider, SystemCommandRunner.RunAsync)
+    {
+    }
+
+    internal LinuxDiskDetectionService(ISmartaProvider? smartaProvider, LinuxCommandRunnerAsync commandRunner)
     {
         _smartaProvider = smartaProvider;
+        _commandRunner = commandRunner ?? throw new ArgumentNullException(nameof(commandRunner));
     }
 
     public async Task<IReadOnlyList<CoreDriveInfo>> GetDrivesAsync(CancellationToken cancellationToken = default)
@@ -30,7 +40,10 @@ public class LinuxDiskDetectionService : IDiskDetectionService
         
         try
         {
-            var lsblkOutput = await ExecuteCommandAsync("lsblk", "-J -b -o NAME,SIZE,TYPE,MOUNTPOINT,MODEL,SERIAL,FSTYPE,LABEL,PARTLABEL,ROTA,TRAN,WWN", cancellationToken);
+            var lsblkOutput = await _commandRunner(
+                "lsblk",
+                new[] { "-J", "-b", "-o", "NAME,SIZE,TYPE,MOUNTPOINT,MODEL,SERIAL,FSTYPE,LABEL,PARTLABEL,ROTA,TRAN,WWN" },
+                cancellationToken);
             
             if (!string.IsNullOrEmpty(lsblkOutput))
             {
@@ -250,7 +263,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
         return drives;
     }
     
-    private static bool IsRealWholeBlockDeviceName(string? name)
+    internal static bool IsRealWholeBlockDeviceName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
             return false;
@@ -295,7 +308,10 @@ public class LinuxDiskDetectionService : IDiskDetectionService
         try
         {
             var deviceName = Path.GetFileName(drive.Path);
-            var lsblkOutput = await ExecuteCommandAsync("lsblk", $"-J -b -o NAME,MOUNTPOINT,FSTYPE,LABEL,PARTLABEL,SIZE {deviceName}", cancellationToken);
+            var lsblkOutput = await _commandRunner(
+                "lsblk",
+                new[] { "-J", "-b", "-o", "NAME,MOUNTPOINT,FSTYPE,LABEL,PARTLABEL,SIZE", deviceName },
+                cancellationToken);
             
             if (string.IsNullOrEmpty(lsblkOutput))
                 return;
@@ -540,110 +556,110 @@ public class LinuxDiskDetectionService : IDiskDetectionService
 
     private async Task MarkSystemDiskAsync(List<CoreDriveInfo> drives, CancellationToken cancellationToken)
     {
+        if (drives.Count == 0)
+        {
+            return;
+        }
+
+        string? rootSource = null;
         try
         {
-            var findmntOutput = await ExecuteCommandAsync("findmnt", "-n -o SOURCE /", cancellationToken);
-            
-            if (!string.IsNullOrEmpty(findmntOutput))
-            {
-                var rootPartition = findmntOutput.Trim();
-                var rootDisk = GetParentDiskFromPartition(rootPartition);
-                
-                foreach (var drive in drives)
-                {
-                    if (string.Equals(drive.Path, rootDisk, StringComparison.OrdinalIgnoreCase))
-                    {
-                        drive.IsSystemDisk = true;
-                    }
-                    
-                    if (!drive.IsSystemDisk && drive.Volumes.Any(v => v.Path == "/"))
-                    {
-                        drive.IsSystemDisk = true;
-                    }
-                }
-            }
+            rootSource = await _commandRunner("findmnt", new[] { "-n", "-o", "SOURCE", "/" }, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch
         {
-            var systemDisk = drives.FirstOrDefault(d => 
-                d.Path.Contains("sda", StringComparison.OrdinalIgnoreCase) || 
-                d.Path.Contains("nvme0n1", StringComparison.OrdinalIgnoreCase));
-            if (systemDisk != null)
-            {
-                systemDisk.IsSystemDisk = true;
-            }
+            rootSource = null;
         }
-    }
 
-    private static string GetParentDiskFromPartition(string partitionPath)
-    {
-        var match = Regex.Match(partitionPath, @"^(/dev/(?:nvme\d+n\d+|sd[a-z]|vd[a-z]|hd[a-z]))", RegexOptions.IgnoreCase);
-        if (match.Success)
+        rootSource = NormalizeRootSource(rootSource);
+        if (string.IsNullOrWhiteSpace(rootSource))
         {
-            return match.Groups[1].Value;
+            ProtectAllDrives(drives, "root mount source could not be determined");
+            return;
         }
-        
-        var parentPath = Regex.Replace(partitionPath, @"p?\d+$", "");
-        return parentPath;
-    }
 
-    private static async Task<string?> ExecuteCommandAsync(string command, string arguments, CancellationToken cancellationToken = default)
-    {
+        string? inverseJson = null;
         try
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = command,
-                Arguments = arguments,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            
-            using var process = Process.Start(psi);
-            if (process == null) return null;
-            
-            // Read output and error concurrently to avoid deadlocks
-            var outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            var errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            
-            // Wait for process to exit with a timeout to prevent hanging on unresponsive disks
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromSeconds(30));
-            
-            try
-            {
-                await process.WaitForExitAsync(cts.Token);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                // Timeout reached - kill the process
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch
-                {
-                    // Ignore errors killing the process
-                }
-                
-                Debug.WriteLine($"[LinuxDiskDetectionService] Command timed out: {command} {arguments}");
-                return null;
-            }
-            
-            var output = await outputTask;
-            return output;
+            inverseJson = await _commandRunner(
+                "lsblk",
+                new[] { "-J", "-s", "-b", "-o", "NAME,TYPE", rootSource },
+                cancellationToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            // External cancellation - propagate
-            return null;
+            throw;
         }
         catch
         {
+            inverseJson = null;
+        }
+
+        var resolvedDisks = LinuxSystemDiskResolver.ResolveFromInverseLsblkJson(inverseJson);
+        if (resolvedDisks.Count == 0)
+        {
+            ProtectAllDrives(drives, $"root source {rootSource} could not be mapped to whole disks");
+            return;
+        }
+
+        var marked = 0;
+        foreach (var drive in drives)
+        {
+            var kernelName = Path.GetFileName(drive.Path);
+            if (resolvedDisks.Contains(kernelName))
+            {
+                drive.IsSystemDisk = true;
+                marked++;
+            }
+        }
+
+        if (marked == 0)
+        {
+            ProtectAllDrives(drives,
+                $"resolved root disks ({string.Join(",", resolvedDisks)}) were not found among detected drives");
+        }
+    }
+
+    private static string? NormalizeRootSource(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
             return null;
         }
+
+        var line = raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Trim())
+            .FirstOrDefault(part => part.Length > 0);
+        if (string.IsNullOrWhiteSpace(line))
+        {
+            return null;
+        }
+
+        // Btrfs subvolumes are reported as /dev/sda2[/@]; the block device is the part before '['.
+        var bracket = line.IndexOf('[');
+        if (bracket > 0)
+        {
+            line = line[..bracket].Trim();
+        }
+
+        return line.Length > 0 ? line : null;
+    }
+
+    private static void ProtectAllDrives(List<CoreDriveInfo> drives, string reason)
+    {
+        // Ambiguous root mapping must fail closed: protect every detected physical drive
+        // instead of guessing which one is the system disk.
+        foreach (var drive in drives)
+        {
+            drive.IsSystemDisk = true;
+        }
+
+        Debug.WriteLine(
+            $"[LinuxDiskDetectionService] System disk resolution failed ({reason}); protecting all detected drives.");
     }
 
     public async Task<CoreDriveInfo?> GetDriveAsync(string path, CancellationToken cancellationToken = default)
@@ -685,7 +701,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[LinuxDiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (32000, "NVMe (až 32 000 Mbps)");
         }
 
@@ -709,7 +725,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[LinuxDiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (480, "USB 2.0 Hi-Speed (480 Mbps) – předpokládáno");
         }
 
@@ -729,7 +745,7 @@ public class LinuxDiskDetectionService : IDiskDetectionService
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { Debug.WriteLine($"[LinuxDiskDetection] Best-effort probe failed: {ex.Message}"); }
             return (6000, "SATA 6 Gb/s (6 000 Mbps)");
         }
 

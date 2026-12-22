@@ -1,5 +1,6 @@
 using System.Globalization;
 using DiskChecker.Core.Interfaces;
+using DiskChecker.TUI.App;
 using DiskChecker.TUI.Services;
 
 namespace DiskChecker.TUI.Screens;
@@ -136,7 +137,7 @@ public sealed class SeekTestScreen : ITuiScreen
         }
 
         actions.Add(new TuiChoice("back", "↩ Zpět"));
-        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ Navigace"));
+        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")));
         return actions;
     }
 
@@ -334,9 +335,7 @@ public sealed class SeekTestScreen : ITuiScreen
 
         _status = result.IsCompleted
             ? $"Test dokončen – průměrná latence {TuiFormats.Latency(result.AverageLatencyMs)}."
-            : result.WasAborted
-                ? "Test byl přerušen: " + (result.Notes ?? "bez dokončení")
-                : "Test nedokončen.";
+            : TuiSeekModel.FormatOutcomeStatus(result, linked.IsCancellationRequested, context);
 
         if (result.IsCompleted)
         {
@@ -354,58 +353,19 @@ public sealed class SeekTestScreen : ITuiScreen
         try
         {
             using var scope = context.CreateScope();
-            var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
-            var repository = scope.ServiceProvider.GetRequiredService<IDiskCardRepository>();
-            var certificateGenerator = scope.ServiceProvider.GetRequiredService<ICertificateGenerator>();
+            var persister = scope.ServiceProvider.GetRequiredService<SeekResultPersistenceService>();
+            var outcome = await persister.PersistAsync(_disk, _smart, result, cancellationToken)
+                .ConfigureAwait(false);
 
-            var card = await cardService.GetOrCreateCardAsync(_disk, _smart, cancellationToken).ConfigureAwait(false);
-            var grade = SeekGrade.Calculate(result);
-            var session = new TestSession
+            _lastSessionId = outcome.SessionId;
+            context.Selection.SelectedDiskCardId = outcome.CardId;
+            context.Selection.SelectedTestSessionId = outcome.SessionId;
+            context.Selection.SelectedCertificateId = outcome.CertificateId;
+            _status += $" Výsledek uložen (známka {outcome.Grade}).";
+
+            if (!string.IsNullOrWhiteSpace(outcome.PdfPath))
             {
-                DiskCardId = card.Id,
-                SessionId = Guid.NewGuid(),
-                TestType = TestType.Seek,
-                StartedAt = result.StartedAtUtc,
-                CompletedAt = DateTime.UtcNow,
-                Duration = result.Duration,
-                Status = TestStatus.Completed,
-                IsDestructive = false,
-                Result = TestResult.Pass,
-                Grade = grade.Grade,
-                Score = (int)Math.Round(grade.Score),
-                Notes = $"Seek test: {result.TestType}, {result.SeekCount} seeků, avg {result.AverageLatencyMs:F2} ms",
-                SmartBefore = _smart,
-                AverageReadSpeedMBps = 0,
-            };
-
-            session = await repository.CreateTestSessionAsync(session).ConfigureAwait(false);
-            await repository.CreateSeekSamplesAsync(session.Id, result.TestType, result.Samples).ConfigureAwait(false);
-
-            var certificate = await certificateGenerator.GenerateCertificateAsync(session, card).ConfigureAwait(false);
-            certificate.CertificateNumber = $"SEEK-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid():N}"[..24];
-            certificate.TestType = "Seek test (" + result.TestType + ")";
-            certificate.SeekAvgLatencyMs = result.AverageLatencyMs;
-            certificate.SeekMinLatencyMs = result.MinLatencyMs;
-            certificate.SeekMaxLatencyMs = result.MaxLatencyMs;
-            certificate.SeekStdDevLatencyMs = result.LatencyStdDevMs;
-            certificate.SeekMedianLatencyMs = result.MedianLatencyMs;
-            certificate.SeekP95LatencyMs = result.P95LatencyMs;
-            certificate.SeekP99LatencyMs = result.P99LatencyMs;
-            certificate.SeekTotalCount = result.Samples.Count;
-            certificate.SeekErrorCount = result.ErrorCount;
-            certificate.SeekTestSummary =
-                $"{result.TestType}: {result.SeekCount} seeků, avg {result.AverageLatencyMs:F2} ms, p95 {result.P95LatencyMs:F2} ms";
-            await repository.CreateCertificateAsync(certificate).ConfigureAwait(false);
-
-            _lastSessionId = session.Id;
-            context.Selection.SelectedDiskCardId = card.Id;
-            context.Selection.SelectedTestSessionId = session.Id;
-            context.Selection.SelectedCertificateId = certificate.Id;
-            _status += $" Výsledek uložen (známka {grade.Grade}).";
-
-            if (!string.IsNullOrWhiteSpace(certificate.PdfPath))
-            {
-                _status += " PDF: " + certificate.PdfPath;
+                _status += " PDF: " + outcome.PdfPath;
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
@@ -431,46 +391,7 @@ public static class SeekGrade
 {
     public static (string Grade, double Score) Calculate(SeekTestResult result)
     {
-        ArgumentNullException.ThrowIfNull(result);
-        var samples = result.Samples.Where(sample => !sample.HasError).Select(sample => sample.LatencyMs).ToList();
-        if (!result.IsCompleted || result.WasAborted || samples.Count == 0)
-        {
-            return ("F", 0);
-        }
-
-        double average = samples.Average();
-        if (result.TestType == SeekTestType.FullStroke)
-        {
-            return average switch
-            {
-                < 15 => ("A", 90 + (15 - average) * 0.6),
-                < 20 => ("B", 75 + (20 - average)),
-                < 25 => ("C", 60 + (25 - average) * 2),
-                < 30 => ("D", 45 + (30 - average) * 2),
-                _ => ("E", Math.Max(1, 25 - (average - 30) * 0.5)),
-            };
-        }
-
-        double score = 100;
-        double errorRate = result.Samples.Count == 0 ? 0 : result.ErrorCount / (double)result.Samples.Count;
-        if (errorRate > 0.10) score -= 40;
-        else if (errorRate > 0.05) score -= 25;
-        else if (errorRate > 0.02) score -= 15;
-        else if (errorRate > 0) score -= 5;
-
-        if (average > 100) score -= 15;
-        else if (average > 60) score -= 5;
-
-        score = Math.Clamp(score, 0, 100);
-        string grade = score switch
-        {
-            >= 90 => "A",
-            >= 80 => "B",
-            >= 70 => "C",
-            >= 55 => "D",
-            >= 40 => "E",
-            _ => "F",
-        };
-        return (grade, score);
+        var evaluation = DiskChecker.Core.Scoring.SeekScoring.Evaluate(result);
+        return (evaluation.Grade, evaluation.Score);
     }
 }

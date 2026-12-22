@@ -141,6 +141,34 @@ public interface IDiskCardRepository
     /// <summary>Načte kompletní seek vzorky pro test session.</summary>
     Task<List<SeekSampleRecord>> GetSeekSamplesAsync(int sessionId, SeekTestType? testType = null);
 
+    /// <summary>Counts telemetry rows without materializing the collection (default fallback for fakes).</summary>
+    async Task<int> GetTelemetrySampleCountAsync(int sessionId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return (await GetTelemetrySamplesAsync(sessionId)).Count;
+    }
+
+    /// <summary>Counts anomaly rows without materializing the collection.</summary>
+    async Task<int> GetAnomalyEventCountAsync(int sessionId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return (await GetAnomalyEventsAsync(sessionId)).Count;
+    }
+
+    /// <summary>Counts stall rows without materializing the collection.</summary>
+    async Task<int> GetStallEventCountAsync(int sessionId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return (await GetStallEventsAsync(sessionId)).Count;
+    }
+
+    /// <summary>Counts seek sample rows without materializing the collection.</summary>
+    async Task<int> GetSeekSampleCountAsync(int sessionId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return (await GetSeekSamplesAsync(sessionId)).Count;
+    }
+
     /// <summary>
     /// Načte maximálně <paramref name="maxPoints"/> seek sample záznamů pomocí SQL
     /// Id-modulo downsamplingu.  Zabraňuje OOM při zobrazení certifikátu pro testy

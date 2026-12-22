@@ -1,6 +1,8 @@
 using DiskChecker.Application.Services;
 using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Models;
 using DiskChecker.TUI.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DiskChecker.TUI.Screens;
 
@@ -137,7 +139,7 @@ public sealed class SurfaceTestScreen : ITuiScreen
         {
             new("read", "📖 Čtení celého disku (nedestruktivní)", "změří propustnost všech sektorů"),
             new("quick", "⚡ Rychlý test (512 MB)", "vzorek ze začátku disku"),
-            new("write", "✍ Zápis + ověření (DESTRUKTIVNÍ)", "přepíše celý disk"),
+            new("write", "✍ Plný test: zápis nul + ověření (DESTRUKTIVNÍ)", "jednou zapíše nuly, ověří a nabídne vytvoření oddílu"),
             new("sanitize", "🧹 Sanitizace (DESTRUKTIVNÍ)", "nuly, ověření, volitelně oddíl"),
         };
 
@@ -148,7 +150,7 @@ public sealed class SurfaceTestScreen : ITuiScreen
 
         actions.Add(new TuiChoice("refresh", "🔄 " + context.L("Common.Refresh")));
         actions.Add(new TuiChoice("back", "↩ Zpět"));
-        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ Navigace"));
+        actions.Add(new TuiChoice(TuiKeys.MainMenu, "☰ " + context.L("Tui.Common.Menu")));
         return actions;
     }
 
@@ -224,8 +226,15 @@ public sealed class SurfaceTestScreen : ITuiScreen
         }
 
         bool destructive = operation == TuiSurfaceOperation.WriteVerify;
+        PhysicalTargetIdentity? expectedIdentity = null;
         if (destructive)
         {
+            if (_disk.IsSystemDisk)
+            {
+                context.Dialogs.Error("Test povrchu", "Systémový disk nelze destruktivně přepsat.");
+                return;
+            }
+            expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
             if (!context.Dialogs.Confirm(
                     "Destruktivní test povrchu",
                     $"Test ZAPÍŠE data na celý disk a přepíše veškerý jeho obsah.\n\n" +
@@ -234,10 +243,22 @@ public sealed class SurfaceTestScreen : ITuiScreen
             {
                 return;
             }
+            try
+            {
+                await VerifyTargetAsync(context, expectedIdentity, cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                context.Dialogs.Error("Test povrchu", ex.Message);
+                return;
+            }
         }
 
         var runner = context.GetRequiredService<ITuiSurfaceTestRunner>();
-        var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes);
+        var options = new TuiSurfaceTestOptions(operation, Megabyte, maxBytes)
+        {
+            IsUsb = _disk.BusType == CoreBusType.Usb,
+        };
         var progress = new TuiProgress();
         var chart = new TuiChart { MinX = 0, MaxX = 100, XSuffix = " %", YFormat = "F0" };
         var series = chart.AddSeries(operation == TuiSurfaceOperation.ReadScan ? "Čtení" : "Zápis", TuiTheme.ReadSeries);
@@ -289,7 +310,8 @@ public sealed class SurfaceTestScreen : ITuiScreen
             state.SpeedText = TuiFormats.Speed(report.AverageSpeedMbps);
             state.AddLog(report.Completed
                 ? "Test dokončen: " + TuiFormats.Speed(report.AverageSpeedMbps)
-                : report.Cancelled ? "Test přerušen." : "Test selhal: " + (report.FailureMessage ?? "neznámá chyba"));
+                : report.Cancelled ? "Test přerušen." : TuiDiskFailureText.AppendAdvice(
+                    context, "Test selhal: " + (report.FailureMessage ?? "neznámá chyba"), report.FailureAdviceKey));
         }, cancellationToken).ConfigureAwait(false);
 
         _report = report;
@@ -300,9 +322,33 @@ public sealed class SurfaceTestScreen : ITuiScreen
 
         _status = report.Completed
             ? $"Test dokončen – průměr {TuiFormats.Speed(report.AverageSpeedMbps)}, chyby {report.ErrorCount}."
-            : report.Cancelled ? "Test byl přerušen." : "Test selhal: " + (report.FailureMessage ?? "neznámá chyba");
+            : report.Cancelled
+                ? "Test byl přerušen."
+                : TuiDiskFailureText.AppendAdvice(
+                    context, "Test selhal: " + (report.FailureMessage ?? "neznámá chyba"), report.FailureAdviceKey);
 
         await PersistAsync(context, report, cancellationToken).ConfigureAwait(false);
+
+        if (destructive && report.Completed && report.ErrorCount == 0 &&
+            _lastSessionId.HasValue && _disk != null && expectedIdentity != null)
+        {
+            try
+            {
+                var sanitizer = context.GetRequiredService<IDiskSanitizationService>();
+                var prepared = await PostTestPartitionPreparation.OfferAsync(
+                    context, sanitizer, _disk.Path, _disk.Name, cancellationToken,
+                    DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
+                    (devicePath, ct) => VerifyTargetAsync(context, expectedIdentity, ct)).ConfigureAwait(false);
+                if (prepared?.Success == true)
+                    _status += $" GPT / {prepared.FileSystem} (SCCM) vytvořen.";
+                else if (prepared is { Success: false })
+                    _status += " Příprava disku selhala: " + prepared.ErrorMessage;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                _status += " Příprava disku selhala: " + ex.Message;
+            }
+        }
     }
 
     private async Task PersistAsync(TuiContext context, TuiSurfaceTestReport report, CancellationToken cancellationToken)
@@ -312,50 +358,32 @@ public sealed class SurfaceTestScreen : ITuiScreen
             return;
         }
 
-        try
-        {
-            var result = new SurfaceTestResult
+            try
             {
-                StartedAtUtc = DateTime.UtcNow - report.Duration,
-                CompletedAtUtc = DateTime.UtcNow,
-                DriveModel = _disk.Name,
-                DriveSerialNumber = _disk.SerialNumber,
-                DriveTotalBytes = _disk.TotalSize,
-                DriveInterface = TuiFormats.BusTypeDisplay(_disk),
-                Operation = report.Operation == TuiSurfaceOperation.WriteVerify
-                    ? SurfaceTestOperation.WritePattern : SurfaceTestOperation.ReadOnly,
-                FullDiskRead = report.Operation == TuiSurfaceOperation.ReadScan
-                    && report.TotalBytes == _disk.TotalSize && report.Completed,
-                Technology = _smart?.DeviceType?.Contains("nvme", StringComparison.OrdinalIgnoreCase) == true
-                    ? DriveTechnology.Nvme
-                    : _smart?.DeviceType?.Contains("ssd", StringComparison.OrdinalIgnoreCase) == true
-                        ? DriveTechnology.Ssd
-                        : DriveTechnology.Unknown,
-                TotalBytesTested = report.ProcessedBytes,
-                AverageSpeedMbps = report.AverageSpeedMbps,
-                PeakSpeedMbps = report.MaxSpeedMbps,
-                MinSpeedMbps = report.MinSpeedMbps,
-                ErrorCount = report.ErrorCount,
-                CurrentTemperatureCelsius = _smart?.Temperature,
-                PowerOnHours = _smart?.PowerOnHours,
-                ReallocatedSectors = _smart?.ReallocatedSectorCount,
-                Samples = report.Samples,
-            };
+                var result = TuiSurfaceResultMapper.Create(_disk, _smart, report);
 
-            using var scope = context.CreateScope();
-            var cardService = scope.ServiceProvider.GetRequiredService<DiskCardTestService>();
-            var card = await cardService.GetOrCreateCardAsync(_disk, _smart, cancellationToken).ConfigureAwait(false);
-            var session = await cardService.SaveSurfaceTestAsync(card, result, _smart, cancellationToken).ConfigureAwait(false);
-            _lastSessionId = session.Id;
-            context.Selection.SelectedDiskCardId = card.Id;
-            context.Selection.SelectedTestSessionId = session.Id;
-            _status += " Výsledek uložen do historie.";
+                using var scope = context.CreateScope();
+                var persister = scope.ServiceProvider.GetRequiredService<SurfaceResultPersistenceService>();
+                var outcome = await persister.PersistAsync(_disk, _smart, result, cancellationToken)
+                    .ConfigureAwait(false);
+                _lastSessionId = outcome.SessionId;
+                context.Selection.SelectedDiskCardId = outcome.CardId;
+                context.Selection.SelectedTestSessionId = outcome.SessionId;
+                _status += " Výsledek uložen do historie.";
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
+            {
+                _status += " Uložení do historie selhalo: " + ex.Message;
+            }
+    }
 
-        }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or Microsoft.EntityFrameworkCore.DbUpdateException)
-        {
-            _status += " Uložení do historie selhalo: " + ex.Message;
-        }
+    private Task VerifyTargetAsync(TuiContext context, PhysicalTargetIdentity expected, CancellationToken ct)
+    {
+        var path = _disk?.Path ?? throw new InvalidOperationException("Surface target is unavailable.");
+        return context.UseScopedAsync(provider => new PhysicalTargetGuard(
+            provider.GetRequiredService<IDiskDetectionService>(),
+            provider.GetRequiredService<ISettingsService>(),
+            provider.GetService<ISmartaProvider>()).VerifyAsync(expected, path, ct));
     }
 
     private async Task RunSanitizationAsync(TuiContext context, CancellationToken cancellationToken)
@@ -364,6 +392,12 @@ public sealed class SurfaceTestScreen : ITuiScreen
         {
             return;
         }
+        if (_disk.IsSystemDisk)
+        {
+            context.Dialogs.Error("Sanitizace disku", "Systémový disk nelze sanitizovat.");
+            return;
+        }
+        var sanitizeTargetIdentity = PhysicalTargetIdentity.Capture(_disk);
 
         if (!context.Dialogs.Confirm(
                 "Sanitizace disku",
@@ -390,6 +424,16 @@ public sealed class SurfaceTestScreen : ITuiScreen
             return;
         }
 
+        try
+        {
+            await VerifyTargetAsync(context, sanitizeTargetIdentity, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            context.Dialogs.Error("Sanitizace disku", ex.Message);
+            return;
+        }
+
         var sanitization = context.GetRequiredService<IDiskSanitizationService>();
         var progress = new TuiProgress();
         var chart = new TuiChart { MinX = 0, MaxX = 100, XSuffix = " %", YFormat = "F0" };
@@ -403,11 +447,15 @@ public sealed class SurfaceTestScreen : ITuiScreen
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(operationScope.Token, cancellationToken);
         using var navigationLock = context.LockNavigation("Probíhá sanitizace – navigace je zablokovaná.");
 
+        var writeSamples = new List<SpeedSample>();
+        var readSamples = new List<SpeedSample>();
+        double lastWritePercent = double.NegativeInfinity;
+        double lastReadPercent = double.NegativeInfinity;
         SanitizationResult? result = null;
         bool sanitizationFinished = false;
         await context.Io.RunLiveAsync("Sanitizace disku", progress, async state =>
         {
-            var reporter = new Progress<SanitizationProgress>(update =>
+            var reporter = new InlineProgress<SanitizationProgress>(update =>
             {
                 if (Volatile.Read(ref sanitizationFinished))
                 {
@@ -432,6 +480,30 @@ public sealed class SurfaceTestScreen : ITuiScreen
                 if (update.CurrentSpeedMBps > 0)
                 {
                     target.Add(update.ProgressPercent, Math.Min(update.CurrentSpeedMBps, 2000));
+                    if (update.IsWritePhase || update.IsReadVerifyPhase)
+                    {
+                        bool read = update.IsReadVerifyPhase;
+                        double last = read ? lastReadPercent : lastWritePercent;
+                        if (update.IsStalled || update.ProgressPercent - last >= 0.5d)
+                        {
+                            if (read) lastReadPercent = update.ProgressPercent;
+                            else lastWritePercent = update.ProgressPercent;
+                            var samples = read ? readSamples : writeSamples;
+                            if (samples.Count < 4096)
+                            {
+                                samples.Add(new SpeedSample
+                                {
+                                    Timestamp = DateTime.UtcNow,
+                                    ProgressPercent = update.ProgressPercent,
+                                    SpeedMBps = update.CurrentSpeedMBps,
+                                    BytesProcessed = update.BytesProcessed,
+                                    Elapsed = update.TotalElapsed,
+                                    Phase = read ? "Read" : "Write",
+                                    IsStalled = update.IsStalled
+                                });
+                            }
+                        }
+                    }
                 }
 
                 if (!string.IsNullOrWhiteSpace(update.StatusDetail))
@@ -447,10 +519,12 @@ public sealed class SurfaceTestScreen : ITuiScreen
                     () => pacing is null
                         ? sanitization.SanitizeDiskAsync(
                             _disk.Path, _disk.TotalSize, false, false,
-                            "SCCM", reporter, linked.Token)
+                            "SCCM", reporter, linked.Token,
+                            DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk))
                         : sanitization.SanitizeDiskPacedAsync(
                             _disk.Path, _disk.TotalSize, false, false,
-                            "SCCM", pacing, reporter, linked.Token),
+                            "SCCM", pacing, reporter, linked.Token,
+                            DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk)),
                     linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -476,12 +550,18 @@ public sealed class SurfaceTestScreen : ITuiScreen
             ? $"Sanitizace dokončena – zápis {TuiFormats.Speed(result.WriteSpeedMBps)}, čtení {TuiFormats.Speed(result.ReadSpeedMBps)}."
             : "Sanitizace selhala: " + (result.ErrorMessage ?? "neznámá chyba");
 
-        await PersistSanitizationAsync(context, result, cancellationToken).ConfigureAwait(false);
+        await PersistSanitizationAsync(context, result, writeSamples, readSamples, cancellationToken).ConfigureAwait(false);
 
-        if (result.Success && _lastSessionId.HasValue && _lastCertificatePdfSaved)
+        if (result.Success && _lastSessionId.HasValue && _lastCertificatePdfSaved && _disk != null)
         {
+            var expectedIdentity = PhysicalTargetIdentity.Capture(_disk);
             var prepared = await PostTestPartitionPreparation.OfferAsync(
-                context, sanitization, _disk.Path, _disk.Name, cancellationToken).ConfigureAwait(false);
+                context, sanitization, _disk.Path, _disk.Name, cancellationToken,
+                DiskChecker.Core.Models.SanitizationTargetIdentity.FromDrive(_disk),
+                (devicePath, ct) => context.UseScopedAsync(provider => new PhysicalTargetGuard(
+                    provider.GetRequiredService<IDiskDetectionService>(),
+                    provider.GetRequiredService<ISettingsService>(),
+                    provider.GetService<ISmartaProvider>()).VerifyAsync(expectedIdentity, devicePath, ct))).ConfigureAwait(false);
             if (prepared?.Success == true)
                 _status += $" GPT / {prepared.FileSystem} (SCCM) vytvořen.";
             else if (prepared is { Success: false })
@@ -489,7 +569,12 @@ public sealed class SurfaceTestScreen : ITuiScreen
         }
     }
 
-    private async Task PersistSanitizationAsync(TuiContext context, SanitizationResult result, CancellationToken cancellationToken)
+    private async Task PersistSanitizationAsync(
+        TuiContext context,
+        SanitizationResult result,
+        IReadOnlyList<SpeedSample> writeSamples,
+        IReadOnlyList<SpeedSample> readSamples,
+        CancellationToken cancellationToken)
     {
         if (_disk is null)
         {
@@ -504,8 +589,8 @@ public sealed class SurfaceTestScreen : ITuiScreen
             var session = await cardService.SaveSanitizationAsync(
                 card,
                 result,
-                writeSamples: null,
-                readSamples: null,
+                writeSamples: writeSamples,
+                readSamples: readSamples,
                 smartaData: _smart,
                 smartAfter: result.SmartAfter,
                 cancellationToken).ConfigureAwait(false);
@@ -572,5 +657,10 @@ public sealed class SurfaceTestScreen : ITuiScreen
 
         context.Selection.SelectedCertificateId = null;
         return ScreenResult.Navigate(ScreenIds.Certificate);
+    }
+
+    private sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 }

@@ -12,7 +12,7 @@ public class DiskCacheService : IDiskCacheService
     private IReadOnlyList<CoreDriveInfo>? _cachedDrives;
     private DateTime _cacheTimestamp;
     private readonly TimeSpan _cacheDuration = TimeSpan.FromSeconds(30); // Short cache to detect disk swaps quickly
-    private bool _isRefreshing;
+    private Task<IReadOnlyList<CoreDriveInfo>>? _refreshTask;
 
     public event EventHandler? CacheInvalidated;
 
@@ -23,24 +23,31 @@ public class DiskCacheService : IDiskCacheService
 
     public async Task<IReadOnlyList<CoreDriveInfo>> GetDrivesAsync(bool forceRefresh = false)
     {
+        Task<IReadOnlyList<CoreDriveInfo>> refreshTask;
         lock (_lock)
         {
             if (!forceRefresh && _cachedDrives != null && DateTime.UtcNow - _cacheTimestamp < _cacheDuration)
             {
                 return _cachedDrives;
             }
+
+            // Single-flight: concurrent callers share one detection request instead of
+            // returning an empty list while a refresh is still in progress.
+            if (_refreshTask == null || _refreshTask.IsCompleted)
+            {
+                _refreshTask = RefreshAsync();
+            }
+            refreshTask = _refreshTask;
         }
 
-        if (_isRefreshing)
-        {
-            await Task.Delay(50);
-            return _cachedDrives ?? Array.Empty<CoreDriveInfo>();
-        }
+        return await refreshTask.ConfigureAwait(false);
+    }
 
-        _isRefreshing = true;
+    private async Task<IReadOnlyList<CoreDriveInfo>> RefreshAsync()
+    {
         try
         {
-            var drives = await _diskDetectionService.GetDrivesAsync();
+            var drives = await _diskDetectionService.GetDrivesAsync().ConfigureAwait(false);
             var immutableDrives = drives.ToImmutableList();
 
             lock (_lock)
@@ -54,7 +61,10 @@ public class DiskCacheService : IDiskCacheService
         }
         finally
         {
-            _isRefreshing = false;
+            lock (_lock)
+            {
+                _refreshTask = null;
+            }
         }
     }
 

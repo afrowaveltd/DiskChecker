@@ -10,6 +10,11 @@ namespace DiskChecker.Infrastructure.Persistence;
 public class DiskCheckerDbContext : DbContext
 {
     public DiskCheckerDbContext(DbContextOptions<DiskCheckerDbContext> options)
+        : this((DbContextOptions)options)
+    {
+    }
+
+    protected DiskCheckerDbContext(DbContextOptions options)
         : base(options)
     {
     }
@@ -91,10 +96,11 @@ public class DiskCheckerDbContext : DbContext
                 .HasForeignKey(t => t.DiskCardId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            // SQL Server allows only one cascade path via DiskCard -> TestSession -> Certificate.
             entity.HasMany(e => e.Certificates)
                 .WithOne(c => c.DiskCard)
                 .HasForeignKey(c => c.DiskCardId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .OnDelete(Database.IsSqlServer() ? DeleteBehavior.ClientCascade : DeleteBehavior.Cascade);
         });
 
         // TestSession - individual test run
@@ -110,14 +116,13 @@ public class DiskCheckerDbContext : DbContext
             entity.Property(e => e.Grade).HasMaxLength(1);
             entity.Property(e => e.Notes).HasMaxLength(2000);
 
-            entity.Property(e => e.SmartBeforeJson).HasColumnType("TEXT");
-            entity.Property(e => e.SmartAfterJson).HasColumnType("TEXT");
-
-            // JSON columns for test results and anomaly detection
-            entity.Property(e => e.SeekResultsJson).HasColumnType("TEXT");
-            entity.Property(e => e.Sanitize1ResultJson).HasColumnType("TEXT");
-            entity.Property(e => e.Sanitize2ResultJson).HasColumnType("TEXT");
-            entity.Property(e => e.AnomaliesJson).HasColumnType("TEXT");
+            // Let each provider choose its unbounded Unicode type for JSON data.
+            entity.Property(e => e.SmartBeforeJson);
+            entity.Property(e => e.SmartAfterJson);
+            entity.Property(e => e.SeekResultsJson);
+            entity.Property(e => e.Sanitize1ResultJson);
+            entity.Property(e => e.Sanitize2ResultJson);
+            entity.Property(e => e.AnomaliesJson);
 
             entity.HasIndex(e => e.SessionId).IsUnique();
             entity.HasIndex(e => e.DiskCardId);
@@ -322,7 +327,8 @@ public class DiskCheckerDbContext : DbContext
             entity.HasOne(e => e.TestSession)
                 .WithMany()
                 .HasForeignKey(e => e.TestSessionId)
-                .OnDelete(DeleteBehavior.SetNull);
+                // DiskCard already cascades to snapshots on SQL Server.
+                .OnDelete(Database.IsSqlServer() ? DeleteBehavior.ClientSetNull : DeleteBehavior.SetNull);
         });
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Avalonia.Data.Converters;
+using DiskChecker.UI.Avalonia.Services;
 
 namespace DiskChecker.UI.Avalonia.Converters;
 
@@ -80,21 +81,24 @@ public class EnumDisplayConverter : IValueConverter
 {
     public static readonly EnumDisplayConverter Instance = new();
 
+    private static string Loc(string key, string fallback) =>
+        App.GetService<LocaleService>()?.GetString(key, fallback) ?? fallback;
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is Enum enumValue)
         {
             return enumValue.ToString() switch
             {
-                "Idle" => "Nečinný",
-                "Scanning" => "Skenování",
-                "Ready" => "Připraven",
-                "Running" => "Probíhá",
-                "Verifying" => "Ověřování",
-                "Completed" => "Dokončeno",
-                "Failed" => "Selhalo",
-                "Cancelled" => "Přerušeno",
-                "Calculating" => "Kalkulace",
+                "Idle" => Loc("Enum.Phase.Idle", "Nečinný"),
+                "Scanning" => Loc("Enum.Phase.Scanning", "Skenování"),
+                "Ready" => Loc("Enum.Phase.Ready", "Připraven"),
+                "Running" => Loc("Enum.Phase.Running", "Probíhá"),
+                "Verifying" => Loc("Enum.Phase.Verifying", "Ověřování"),
+                "Completed" => Loc("Enum.Phase.Completed", "Dokončeno"),
+                "Failed" => Loc("Enum.Phase.Failed", "Selhalo"),
+                "Cancelled" => Loc("Enum.Phase.Cancelled", "Přerušeno"),
+                "Calculating" => Loc("Enum.Phase.Calculating", "Kalkulace"),
                 _ => enumValue.ToString()
             };
         }

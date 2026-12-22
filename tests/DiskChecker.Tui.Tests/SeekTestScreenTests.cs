@@ -1,4 +1,5 @@
 using DiskChecker.Core.Interfaces;
+using DiskChecker.Core.Models;
 using DiskChecker.TUI.Screens;
 using DiskChecker.Tui.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,6 +103,30 @@ public sealed class SeekTestScreenTests
         };
 
         Assert.Equal(expected, SeekGrade.Calculate(result).Grade);
+    }
+
+    [Fact]
+    public void SeekGrade_RandomUsesSharedSeekCountAndConsistencyRules()
+    {
+        var result = new SeekTestResult
+        {
+            TestType = SeekTestType.Random,
+            IsCompleted = true,
+            SeekCount = 100,
+            ErrorCount = 3,
+            AverageLatencyMs = 12,
+            MedianLatencyMs = 12,
+            P99LatencyMs = 12,
+            Samples = new List<SeekLatencySample> { new() { LatencyMs = 12, HasError = false } }
+        };
+
+        var tui = SeekGrade.Calculate(result);
+        var shared = DiskChecker.Core.Scoring.SeekScoring.Evaluate(result);
+
+        Assert.Equal(shared.Grade, tui.Grade);
+        Assert.Equal(shared.Score, tui.Score);
+        Assert.Equal("B", tui.Grade);
+        Assert.Equal(85, tui.Score);
     }
 
     [Fact]
