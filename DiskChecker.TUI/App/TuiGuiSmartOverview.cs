@@ -133,6 +133,46 @@ public static class TuiSmartOverviewModel
         value.HasValue
             ? value.Value.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             : "N/A";
+
+    /// <summary>Maps a SMART self-test status to its localized description.</summary>
+    public static string DescribeSelfTestStatus(SmartaSelfTestStatus? status, TuiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return status switch
+        {
+            null => context.L("Tui.Smart.Overview.SelfTest.Unavailable"),
+            SmartaSelfTestStatus.NoTest => context.L("Tui.Smart.Overview.SelfTest.Status.None"),
+            SmartaSelfTestStatus.InProgress => context.L("Tui.Smart.Overview.SelfTest.Status.InProgress"),
+            SmartaSelfTestStatus.CompletedWithoutError => context.L("Tui.Smart.Overview.SelfTest.Status.Completed"),
+            SmartaSelfTestStatus.AbortedByUser or SmartaSelfTestStatus.AbortedByHost =>
+                context.L("Tui.Smart.Overview.SelfTest.Status.Aborted"),
+            SmartaSelfTestStatus.Unknown or SmartaSelfTestStatus.FatalError =>
+                context.L("Tui.Smart.Overview.SelfTest.Status.Failed"),
+            _ => context.L("Tui.Smart.Overview.SelfTest.Status.CompletedError")
+        };
+    }
+
+    /// <summary>Formats the latest stored SMART self-test entry or an explicit missing state.</summary>
+    public static string DescribeSelfTest(SmartaData? smart, TuiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (smart == null)
+            return context.L("Tui.Smart.Overview.SelfTest.Unavailable");
+        var latest = smart.SelfTests.FirstOrDefault();
+        if (latest == null)
+            return context.L("Tui.Smart.Overview.SelfTest.NoRecord");
+        string type = latest.Type switch
+        {
+            SmartaSelfTestType.ShortTest or SmartaSelfTestType.Quick =>
+                context.L("Tui.Smart.Overview.SelfTest.Type.Short"),
+            SmartaSelfTestType.Extended or SmartaSelfTestType.LongTest =>
+                context.L("Tui.Smart.Overview.SelfTest.Type.Extended"),
+            SmartaSelfTestType.Abort => context.L("Tui.Smart.Overview.SelfTest.Type.Abort"),
+            _ => context.L("Tui.Smart.Overview.SelfTest.Type.Other")
+        };
+        return context.L("Tui.Smart.Overview.SelfTest.Last", type,
+            DescribeSelfTestStatus(latest.Status, context));
+    }
 }
 
 /// <summary>
@@ -178,7 +218,7 @@ public static class TuiGuiSmartOverview
         var attributesFrame = new FrameView
         {
             Title = context.L("Tui.Smart.Overview.Attributes"),
-            X = 0, Y = Pos.Bottom(trends), Width = Dim.Fill(), Height = Dim.Fill(5),
+            X = 0, Y = Pos.Bottom(trends), Width = Dim.Fill(), Height = Dim.Fill(15),
             CanFocus = true
         };
         var attributesBody = TuiGuiLayout.CreateBody(attributesFrame);
@@ -187,7 +227,7 @@ public static class TuiGuiSmartOverview
 
         var actions = new FrameView
         {
-            X = 0, Y = Pos.AnchorEnd(4), Width = Dim.Fill(), Height = 4
+            X = 0, Y = Pos.AnchorEnd(6), Width = Dim.Fill(), Height = 6
         };
         var actionsBody = TuiGuiLayout.CreateBody(actions);
         var refreshButton = new Button
@@ -201,17 +241,38 @@ public static class TuiGuiSmartOverview
             X = Pos.Right(refreshButton) + 1, Y = 0,
             Enabled = false
         };
+        var shortSelfTestButton = new Button
+        {
+            Text = context.L("Tui.Smart.Overview.SelfTest.Short"),
+            X = 1, Y = 1
+        };
+        var extendedSelfTestButton = new Button
+        {
+            Text = context.L("Tui.Smart.Overview.SelfTest.Extended"),
+            X = Pos.Right(shortSelfTestButton) + 1, Y = 1
+        };
+        var abortSelfTestButton = new Button
+        {
+            Text = context.L("Tui.Smart.Overview.SelfTest.Abort"),
+            X = Pos.Right(extendedSelfTestButton) + 1, Y = 1
+        };
         var classicButton = new Button
         {
             Text = context.L("Tui.Smart.Overview.MoreActions"),
-            X = 1, Y = 1
+            X = 1, Y = 2
         };
         var closeButton = new Button
         {
             Text = context.L("Tui.Smart.Overview.Close"),
-            X = Pos.Right(classicButton) + 1, Y = 1
+            X = Pos.Right(classicButton) + 1, Y = 2
         };
-        TuiGuiLayout.AddActionButtons(actionsBody, refreshButton, certificateButton, classicButton, closeButton);
+        TuiGuiLayout.AddActionButtons(actionsBody, refreshButton, certificateButton,
+            shortSelfTestButton, extendedSelfTestButton, abortSelfTestButton, classicButton, closeButton);
+        var selfTestStatusLabel = new Label
+        {
+            X = 1, Y = 3, Width = Dim.Fill(2), Height = 1
+        };
+        actionsBody.Add(selfTestStatusLabel);
         window.Add(actions);
 
         string? nextScreen = null;
@@ -219,13 +280,39 @@ public static class TuiGuiSmartOverview
         int loadGeneration = 0;
         CancellationTokenSource? loadCts = null;
         SmartaData? currentSmart = null;
+        bool selfTestBusy = false;
+        bool selfTestRunning = false;
+        bool selfTestPollInFlight = false;
+        object? selfTestTimerToken = null;
+
+        void StopPollingSelfTest()
+        {
+            selfTestRunning = false;
+            if (selfTestTimerToken != null)
+            {
+                app.RemoveTimeout(selfTestTimerToken);
+                selfTestTimerToken = null;
+            }
+        }
 
         void StopForNavigation(string? target)
         {
             disposed = true;
             loadCts?.Cancel();
+            StopPollingSelfTest();
             nextScreen = target;
             app.RequestStop(window);
+        }
+
+        void UpdateSelfTestControls()
+        {
+            bool hasSmart = currentSmart != null;
+            bool idle = !selfTestBusy && !selfTestRunning;
+            shortSelfTestButton.Enabled = hasSmart && idle;
+            extendedSelfTestButton.Enabled = hasSmart && idle;
+            abortSelfTestButton.Enabled = hasSmart && !selfTestBusy;
+            refreshButton.Enabled = !selfTestBusy && !selfTestRunning;
+            certificateButton.Enabled = hasSmart && idle;
         }
 
         void Close() => StopForNavigation(null);
@@ -270,6 +357,18 @@ public static class TuiGuiSmartOverview
         };
         classicButton.Accepted += (_, _) => StopForNavigation(Screens.ScreenIds.SmartCheck);
         closeButton.Accepted += (_, _) => Close();
+        shortSelfTestButton.Accepted += async (_, _) =>
+        {
+            await StartSelfTestAsync(SmartaSelfTestType.ShortTest);
+        };
+        extendedSelfTestButton.Accepted += async (_, _) =>
+        {
+            await StartSelfTestAsync(SmartaSelfTestType.Extended);
+        };
+        abortSelfTestButton.Accepted += async (_, _) =>
+        {
+            await AbortSelfTestAsync();
+        };
         window.KeyDown += (_, key) =>
         {
             if (TuiDashboardShortcuts.Map(key.KeyCode) == TuiDashboardShortcut.Exit)
@@ -282,13 +381,155 @@ public static class TuiGuiSmartOverview
         void Apply(TuiSmartOverviewData data, SmartaData? smart, IReadOnlyList<string> trendLines)
         {
             currentSmart = smart;
-            certificateButton.Enabled = smart != null;
             header.Text = data.Header;
             summary.Text = string.Join(Environment.NewLine, data.SummaryLines);
             trends.Text = string.Join(Environment.NewLine, trendLines);
+            if (!selfTestRunning)
+                selfTestStatusLabel.Text = TuiSmartOverviewModel.DescribeSelfTest(smart, context);
+            UpdateSelfTestControls();
             attributes.SetSource(new ObservableCollection<string>(data.AttributeRows));
             attributes.SelectedItem = 0;
             app.LayoutAndDraw();
+        }
+
+        async Task StartSelfTestAsync(SmartaSelfTestType type)
+        {
+            var disk = context.Selection.SelectedDisk;
+            if (disk == null || currentSmart == null || selfTestBusy || selfTestRunning)
+                return;
+            if (disk.IsSystemDisk)
+            {
+                TuiGuiDialogs.Error(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
+                    context.L("Tui.Smart.Overview.SelfTest.SystemDisk"));
+                return;
+            }
+
+            string typeLabel = type == SmartaSelfTestType.ShortTest
+                ? context.L("Tui.Smart.Overview.SelfTest.Short")
+                : context.L("Tui.Smart.Overview.SelfTest.Extended");
+            if (!TuiGuiDialogs.Confirm(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
+                    context.L("Tui.Smart.Overview.SelfTest.Confirm", typeLabel, disk.Name, disk.Path)))
+                return;
+
+            selfTestBusy = true;
+            UpdateSelfTestControls();
+            app.LayoutAndDraw();
+            bool started = false;
+            string? error = null;
+            try
+            {
+                started = await context.UseScopedAsync(services =>
+                    services.GetRequiredService<SmartCheckService>()
+                        .StartSelfTestAsync(disk, type, CancellationToken.None));
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                error = ex.Message;
+            }
+            selfTestBusy = false;
+            if (!started)
+            {
+                UpdateSelfTestControls();
+                app.LayoutAndDraw();
+                string message = context.L("Tui.Smart.Overview.SelfTest.StartFailed");
+                if (!string.IsNullOrWhiteSpace(error))
+                    message += " " + error;
+                TuiGuiDialogs.Error(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"), message);
+                return;
+            }
+
+            selfTestRunning = true;
+            selfTestStatusLabel.Text = context.L("Tui.Smart.Overview.SelfTest.Started", typeLabel);
+            UpdateSelfTestControls();
+            app.LayoutAndDraw();
+            selfTestTimerToken = app.AddTimeout(TimeSpan.FromSeconds(3), () =>
+            {
+                if (disposed || !selfTestRunning) return false;
+                _ = PollSelfTestOnceAsync(disk, typeLabel);
+                return true;
+            });
+            _ = PollSelfTestOnceAsync(disk, typeLabel);
+        }
+
+        async Task PollSelfTestOnceAsync(CoreDriveInfo disk, string typeLabel)
+        {
+            if (selfTestPollInFlight) return;
+            selfTestPollInFlight = true;
+            SmartaSelfTestStatus? status = null;
+            try
+            {
+                status = await context.UseScopedAsync(services =>
+                    services.GetRequiredService<SmartCheckService>()
+                        .GetSelfTestStatusAsync(disk, CancellationToken.None));
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                status = null;
+            }
+            finally
+            {
+                selfTestPollInFlight = false;
+            }
+
+            if (disposed || !selfTestRunning) return;
+            string statusText = TuiSmartOverviewModel.DescribeSelfTestStatus(status, context);
+            selfTestStatusLabel.Text = context.L("Tui.Smart.Overview.SelfTest.Running", typeLabel, statusText);
+            if (!status.HasValue)
+            {
+                StopPollingSelfTest();
+                UpdateSelfTestControls();
+                app.LayoutAndDraw();
+                return;
+            }
+            if (status.Value != SmartaSelfTestStatus.InProgress)
+            {
+                StopPollingSelfTest();
+                UpdateSelfTestControls();
+                LoadSmart();
+                return;
+            }
+            app.LayoutAndDraw();
+        }
+
+        async Task AbortSelfTestAsync()
+        {
+            var disk = context.Selection.SelectedDisk;
+            if (disk == null || currentSmart == null || selfTestBusy)
+                return;
+            if (!TuiGuiDialogs.Confirm(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
+                    context.L("Tui.Smart.Overview.SelfTest.AbortConfirm")))
+                return;
+
+            selfTestBusy = true;
+            UpdateSelfTestControls();
+            app.LayoutAndDraw();
+            bool aborted = false;
+            try
+            {
+                aborted = await context.UseScopedAsync(services =>
+                    services.GetRequiredService<SmartCheckService>()
+                        .StartSelfTestAsync(disk, SmartaSelfTestType.Abort, CancellationToken.None));
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                aborted = false;
+            }
+            selfTestBusy = false;
+            if (aborted)
+                StopPollingSelfTest();
+            UpdateSelfTestControls();
+            app.LayoutAndDraw();
+            if (aborted)
+            {
+                TuiGuiDialogs.Info(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
+                    context.L("Tui.Smart.Overview.SelfTest.Aborted"));
+                LoadSmart();
+            }
+            else
+            {
+                TuiGuiDialogs.Error(app, context, context.L("Tui.Smart.Overview.SelfTest.Title"),
+                    context.L("Tui.Smart.Overview.SelfTest.AbortFailed"));
+            }
         }
 
         void LoadSmart()
