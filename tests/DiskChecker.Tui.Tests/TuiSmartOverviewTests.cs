@@ -154,4 +154,59 @@ public sealed class TuiSmartOverviewTests
         Assert.Contains("No degradation trend detected", stable);
         Assert.DoesNotContain("metrics show degradation", stable);
     }
+
+    [Fact]
+    public void SelfTestDescriptionMapsLatestEntryAndExplicitMissingStates()
+    {
+        using var harness = TestHarness.Create(language: "en");
+
+        Assert.Contains("Self-test status unavailable",
+            TuiSmartOverviewModel.DescribeSelfTest(null, harness.Context));
+        Assert.Contains("No self-test recorded",
+            TuiSmartOverviewModel.DescribeSelfTest(new SmartaData(), harness.Context));
+
+        var smart = new SmartaData
+        {
+            SelfTests = new List<SmartaSelfTestEntry>
+            {
+                new() { Number = 2, Type = SmartaSelfTestType.ShortTest, Status = SmartaSelfTestStatus.CompletedWithoutError },
+                new() { Number = 1, Type = SmartaSelfTestType.Extended, Status = SmartaSelfTestStatus.InProgress }
+            }
+        };
+        var text = TuiSmartOverviewModel.DescribeSelfTest(smart, harness.Context);
+
+        Assert.Contains("Last self-test: Short (completed without errors)", text);
+        Assert.DoesNotContain("In progress", text);
+    }
+
+    [Fact]
+    public void SelfTestStatusDescriptionCoversAllStatesAcrossShippedLocales()
+    {
+        using var cs = TestHarness.Create(language: "cs");
+        using var en = TestHarness.Create(language: "en");
+        using var ar = TestHarness.Create(language: "ar");
+
+        foreach (var harness in new[] { cs, en, ar })
+        {
+            var values = new[]
+            {
+                TuiSmartOverviewModel.DescribeSelfTestStatus(null, harness.Context),
+                TuiSmartOverviewModel.DescribeSelfTestStatus(SmartaSelfTestStatus.InProgress, harness.Context),
+                TuiSmartOverviewModel.DescribeSelfTestStatus(SmartaSelfTestStatus.CompletedWithoutError, harness.Context),
+                TuiSmartOverviewModel.DescribeSelfTestStatus(SmartaSelfTestStatus.ErrorRead, harness.Context),
+                TuiSmartOverviewModel.DescribeSelfTestStatus(SmartaSelfTestStatus.AbortedByUser, harness.Context),
+                TuiSmartOverviewModel.DescribeSelfTestStatus(SmartaSelfTestStatus.Unknown, harness.Context)
+            };
+            Assert.All(values, value =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(value));
+                Assert.DoesNotContain("[[", value, StringComparison.Ordinal);
+            });
+        }
+
+        Assert.Equal("in progress", TuiSmartOverviewModel.DescribeSelfTestStatus(
+            SmartaSelfTestStatus.InProgress, en.Context));
+        Assert.Equal("completed without errors", TuiSmartOverviewModel.DescribeSelfTestStatus(
+            SmartaSelfTestStatus.CompletedWithoutError, en.Context));
+    }
 }
