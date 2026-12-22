@@ -4199,7 +4199,7 @@
   "Tui.Seek.StartSelected": "Start: {0} ({1} seeks)",
   "Tui.Surface.FullTest": "Full test: write zeros + verify (DESTRUCTIVE)",
   "Tui.Surface.FullTestTitle": "Full surface test",
-  "Tui.Surface.FullTestConfirm": "The test WRITES zeros to the whole disk and then verifies by reading. All disk contents will be overwritten.\\n\\n{0}\\n{1}\\n{2}\\n\\nContinue?",
+  "Tui.Surface.FullTestConfirm": "The test WRITES zeros to the whole disk and then verifies by reading. All disk contents will be overwritten.\n\n{0}\n{1}\n{2}\n\nContinue?",
   "Tui.Surface.SystemDiskBlocked": "The system disk cannot be destructively overwritten.",
   "Tui.Surface.PartitionCreated": "GPT / {0} (SCCM) created.",
   "Tui.Surface.PartitionFailed": "Disk preparation failed: {0}",

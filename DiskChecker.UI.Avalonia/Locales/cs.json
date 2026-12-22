@@ -4199,7 +4199,7 @@
   "Tui.Seek.StartSelected": "Spustit: {0} ({1} seeků)",
   "Tui.Surface.FullTest": "Plný test: zápis nul + ověření (DESTRUKTIVNÍ)",
   "Tui.Surface.FullTestTitle": "Plný test povrchu",
-  "Tui.Surface.FullTestConfirm": "Test ZAPÍŠE nuly na celý disk a poté ověří čtením. Veškerý obsah disku bude přepsán.\\n\\n{0}\\n{1}\\n{2}\\n\\nPokračovat?",
+  "Tui.Surface.FullTestConfirm": "Test ZAPÍŠE nuly na celý disk a poté ověří čtením. Veškerý obsah disku bude přepsán.\n\n{0}\n{1}\n{2}\n\nPokračovat?",
   "Tui.Surface.SystemDiskBlocked": "Systémový disk nelze destruktivně přepsat.",
   "Tui.Surface.PartitionCreated": "GPT / {0} (SCCM) vytvořen.",
   "Tui.Surface.PartitionFailed": "Příprava disku selhala: {0}",
