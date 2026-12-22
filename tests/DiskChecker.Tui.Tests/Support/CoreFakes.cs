@@ -109,6 +109,9 @@ public sealed class FakeSanitizationService : IDiskSanitizationService
 
     public bool ThrowOnSanitize { get; set; }
 
+    /// <summary>When set, the fake overwrites this file with zeros during sanitization (synthetic destructive pass).</summary>
+    public string? CorruptPath { get; set; }
+
     public int SanitizeCalls { get; private set; }
 
     public int? LastPacingSeconds { get; private set; }
@@ -138,6 +141,20 @@ public sealed class FakeSanitizationService : IDiskSanitizationService
         DiskChecker.Core.Models.SanitizationTargetIdentity? expectedTarget = null)
     {
         SanitizeCalls++;
+        if (!string.IsNullOrWhiteSpace(CorruptPath) && File.Exists(CorruptPath))
+        {
+            long length = new FileInfo(CorruptPath).Length;
+            using var corruption = new FileStream(CorruptPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            var zeros = new byte[Math.Min(length, 1024 * 1024)];
+            long remaining = length;
+            while (remaining > 0)
+            {
+                int chunk = (int)Math.Min(zeros.Length, remaining);
+                corruption.Write(zeros, 0, chunk);
+                remaining -= chunk;
+            }
+            corruption.Flush(flushToDisk: true);
+        }
         if (ThrowOnSanitize)
         {
             throw new IOException("simulované selhání zařízení");
